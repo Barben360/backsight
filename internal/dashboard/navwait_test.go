@@ -2,7 +2,9 @@ package dashboard
 
 import (
 	"net/http"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -57,23 +59,38 @@ func TestEveryPageCarriesTheWaitingBar(t *testing.T) {
 	})
 }
 
-// The script reveals the bar on a navigation (a link or a form) and hides
-// it again on a page restored from the back-forward cache; the stylesheet
-// never displays it on its own (the hidden attribute rules), stills it for
-// a reader who asked for less motion and keeps it visible in forced colours.
+// The bar's style, checked without a browser (its behaviour is
+// TestWaitingBarInChrome's): the stylesheet never displays it on its own
+// (the hidden attribute decides, so no script means no bar), stills it for a
+// reader who asked for less motion, keeps it visible in forced colours, and
+// fades it out once the shipped render bound has passed, before the server's
+// WriteTimeout: by then the answer, a page or "took too long", has come.
+// The script selects the class the frame renders.
 func TestWaitingBarScriptAndStyle(t *testing.T) {
 	b, err := assetFS.ReadFile("assets/copy.js")
 	if err != nil {
 		t.Fatal(err)
 	}
-	js := string(b)
-	for _, want := range []string{"'.navwait'", "addEventListener('click'", "addEventListener('submit'", "addEventListener('pageshow'", "removeAttribute('hidden')", "setAttribute('hidden'", "defaultPrevented"} {
-		if !strings.Contains(js, want) {
-			t.Errorf("copy.js lacks %q", want)
-		}
+	if !strings.Contains(string(b), "querySelector('.navwait')") {
+		t.Error("copy.js does not select .navwait, the class the frame renders")
 	}
 
-	rules := cssRules(dashboardCSS(t))
+	css := dashboardCSS(t)
+	m := regexp.MustCompile(`\.navwait\s*\{[^}]*animation:[^;}]*navwait-out 0s linear (\d+)s forwards`).FindStringSubmatch(css)
+	if m == nil {
+		t.Error("dashboard.css: .navwait has no navwait-out animation (the cap)")
+	} else {
+		capAt, _ := strconv.Atoi(m[1])
+		limit := time.Duration(capAt) * time.Second
+		if limit <= prodRenderTimeout || limit >= prodRenderTimeout+15*time.Second {
+			t.Errorf("the bar fades out at %v, want past the render bound %v and before the WriteTimeout's %v", limit, prodRenderTimeout, prodRenderTimeout+15*time.Second)
+		}
+	}
+	if !regexp.MustCompile(`@keyframes navwait-out\s*\{\s*to\s*\{[^}]*visibility:\s*hidden;`).MatchString(css) {
+		t.Error("dashboard.css: navwait-out does not end hidden")
+	}
+
+	rules := cssRules(css)
 	var base, motion, forced bool
 	for _, r := range rules {
 		for _, s := range r.Sel {

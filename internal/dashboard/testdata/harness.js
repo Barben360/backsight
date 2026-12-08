@@ -210,14 +210,58 @@
       q('nav.nav a[href^="/quality"]').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }));
     }),
     waitskip: wait(function () { q('a.skip').click(); }),
+    waithash: wait(function () { link({ href: '#' }).click(); }),
+    waitdownload: wait(function () { link({ href: '/quality', download: '' }).click(); }),
+    waitblank: wait(function () { link({ href: '/quality', target: '_blank' }).click(); }),
+    waitcross: wait(function () { link({ href: 'https://example.invalid/' }).click(); }),
     waitsubmit: wait(function () { q('details.proj form').requestSubmit(); }),
-    waitback: wait(function () {
+    // Leaving the page (pagehide) and Esc (the browser's stop) hide it.
+    waitleave: wait(function () {
       q('nav.nav a[href^="/quality"]').click();
       var shown = getComputedStyle(q('.navwait')).display;
-      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
       return ';shown=' + shown;
+    }),
+    waitesc: wait(function () {
+      q('nav.nav a[href^="/quality"]').click();
+      var shown = getComputedStyle(q('.navwait')).display;
+      key('Escape');
+      return ';shown=' + shown;
+    }),
+    // The cap: the fade-out's clock moved to its end hides it; a new click
+    // starts it over.
+    waitcap: wait(function () {
+      var bar = q('.navwait');
+      var a = q('nav.nav a[href^="/quality"]');
+      a.click();
+      var shown = getComputedStyle(bar).visibility;
+      var end = 0;
+      bar.getAnimations().forEach(function (an) {
+        if (an.animationName === 'navwait-out') {
+          end = an.effect.getComputedTiming().endTime;
+          an.currentTime = end;
+        }
+      });
+      var capped = getComputedStyle(bar).visibility;
+      a.click();
+      return ';shown=' + shown + ';cap=' + end + ';capped=' + capped + ';again=' + getComputedStyle(bar).visibility;
+    }),
+    // A keyboard shortcut navigates with location.assign, which no listener
+    // can cancel: window.stop() ends it before the page goes.
+    waitkey: wait(function () {
+      key('g');
+      key('q');
+      window.stop();
     })
   };
+  // link is a new link in the page, with attrs.
+  function link(attrs) {
+    var a = document.createElement('a');
+    Object.keys(attrs).forEach(function (k) { a.setAttribute(k, attrs[k]); });
+    a.textContent = 'test link';
+    document.body.appendChild(a);
+    return a;
+  }
   function wait(act) {
     return function () {
       window.addEventListener('click', function (e) { e.preventDefault(); });

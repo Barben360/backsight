@@ -729,11 +729,13 @@ dialog.keys::backdrop { background: rgba(14, 17, 22, 0.5); }
    Waiting bar: a bar across the top of the window while the next
    page loads. Rendered hidden; the script shows it when a link or a form
    leaves the page, so without scripts it never shows. It fades in after
-   150 ms, so a fast page does not flash it.
+   150 ms, so a fast page does not flash it, and out after 35 s, past the
+   30 s a page waits, should no answer come.
    ========================================================================== */
-.navwait { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 60; overflow: hidden; pointer-events: none; opacity: 0; animation: navwait-in 0s linear 150ms forwards; }
+.navwait { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 60; overflow: hidden; pointer-events: none; opacity: 0; animation: navwait-in 0s linear 150ms forwards, navwait-out 0s linear 35s forwards; }
 .navwait::before { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 40%; background: var(--accent); animation: navwait-slide 1.2s ease-in-out infinite; }
 @keyframes navwait-in { to { opacity: 1; } }
+@keyframes navwait-out { to { opacity: 0; visibility: hidden; } }
 @keyframes navwait-slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 @media (prefers-reduced-motion: reduce) {
   .navwait::before { width: 100%; animation: none; }

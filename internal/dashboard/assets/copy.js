@@ -13,12 +13,21 @@ document.addEventListener('DOMContentLoaded', function () {
   // The waiting bar: shown when a link or a form leaves for another page of
   // the dashboard, so a slow page does not look like a dead click. A link
   // opened elsewhere (a modifier, a target, a download, another site) or
-  // within the page leaves it hidden; a page back from the back-forward
-  // cache hides it again.
+  // within the page leaves it hidden. Esc (the browser's stop) and leaving
+  // the page (so the back-forward cache keeps it hidden) hide it; the
+  // stylesheet fades it out past the render bound, should no answer come.
   var bar = doc.querySelector('.navwait');
+
+  function stopWaiting() {
+    if (bar) {
+      bar.setAttribute('hidden', '');
+    }
+  }
 
   function waiting() {
     if (bar) {
+      stopWaiting();
+      void bar.offsetWidth; // a style pass while hidden: its animations start over
       bar.removeAttribute('hidden');
     }
   }
@@ -30,14 +39,20 @@ document.addEventListener('DOMContentLoaded', function () {
     return t && t !== '_self';
   }
 
+  // Within the page: the same address but for a fragment ("#", "#main").
+  function within(href) {
+    var u = new URL(href, location.href);
+    return href.charAt(0) === '#' || href.indexOf('#') >= 0 && u.href.split('#')[0] === location.href.split('#')[0];
+  }
+
   doc.addEventListener('click', function (e) {
     var a = e.target.closest ? e.target.closest('a[href]') : null;
     if (!a || e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.shiftKey || e.altKey || e.metaKey ||
         away(a) || a.hasAttribute('download')) {
       return;
     }
-    var u = new URL(a.getAttribute('href'), location.href);
-    if (u.origin !== location.origin || u.hash && u.pathname === location.pathname && u.search === location.search) {
+    var href = a.getAttribute('href');
+    if (new URL(href, location.href).origin !== location.origin || within(href)) {
       return;
     }
     waiting();
@@ -47,11 +62,12 @@ document.addEventListener('DOMContentLoaded', function () {
       waiting();
     }
   });
-  window.addEventListener('pageshow', function (e) {
-    if (e.persisted && bar) {
-      bar.setAttribute('hidden', '');
+  doc.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') {
+      stopWaiting();
     }
   });
+  window.addEventListener('pagehide', stopWaiting);
 
   function restore() {
     if (!active) {
