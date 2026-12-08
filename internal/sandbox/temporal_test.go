@@ -193,7 +193,7 @@ func TestTemporalSet(t *testing.T) {
 	report := temporalset.EvaluateTiebreak(temporalset.Cases(), rankings, margin)
 	t.Logf("temporal set, the default ranking (recall.date_tiebreak %v):\n%s", margin, report.Table())
 	if out := os.Getenv("TEMPORAL_BASELINE_OUT"); out != "" {
-		b := report.Baseline(fmt.Sprintf("client ranking (reranker score + current-project boost; within recall.date_tiebreak %v of a group's best, the newer date first, then the hit's own score, then id; ids fixed by the gate) on the sandbox's pinned Hindsight", margin))
+		b := report.Baseline(fmt.Sprintf("client ranking (reranker score + current-project boost; within recall.date_tiebreak %v of a group's best, ordered newer date first, then own score, then id, taking the group's scores in that order; ids fixed by the gate) on the sandbox's pinned Hindsight", margin))
 		b.Recorded = time.Now().UTC().Format("2006-01-02")
 		data, _ := json.MarshalIndent(b, "", "  ")
 		if err := os.WriteFile(out, append(data, '\n'), 0o644); err != nil {

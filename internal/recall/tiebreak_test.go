@@ -84,12 +84,20 @@ func TestTiebreakGroupsFromTheFirstHit(t *testing.T) {
 	}
 }
 
-// The boosts are added after grouping: the date never outranks the
-// current project's boost or a learned boost.
+// The boosts are added to the slot scores: a boost that wins without the
+// tie-break still wins, the current project's or a learned one.
 func TestTiebreakNeverOutranksTheBoosts(t *testing.T) {
 	res := ranked(t, 0.01, Query{}, obs{"mine", "p", 0.990, "2026-10-01", nil}, obs{"theirs", "x", 0.995, "2026-12-01", nil})
 	if got := hitIDs(res.Hits); got != "mine,theirs" {
 		t.Errorf("project boost: %s, want mine,theirs", got)
+	}
+	// Without the boost (another current project) it loses: the boost is
+	// what makes it win.
+	var other []string
+	unboosted := kindsEngine(t, recallAnswer(obs{"mine", "p", 0.990, "2026-10-01", nil}, obs{"theirs", "x", 0.995, "2026-12-01", nil}), `{"results":[]}`, &other)
+	unboosted.DateTiebreak = 0.01
+	if got := hitIDs(unboosted.Search(context.Background(), Query{Queries: []string{"q"}, Current: "elsewhere", Provenance: true}).Hits); got != "theirs,mine" {
+		t.Errorf("without the project boost: %s, want theirs,mine", got)
 	}
 	var bodies []string
 	eng := kindsEngine(t, recallAnswer(obs{"old", "x", 0.995, "2026-10-01", nil}, obs{"new", "x", 0.990, "2026-12-01", nil}), `{"results":[]}`, &bodies)
@@ -105,8 +113,30 @@ func TestTiebreakNeverOutranksTheBoosts(t *testing.T) {
 	}
 }
 
-// Equal group scores: the newer date first, no date counting oldest,
-// then the id.
+// Slots, not a lift: within a group the date decides the order, and the
+// members take the group's own scores in that order (the newest the best
+// one). A hit outside the group with a learned boost smaller than the gap
+// to the group's best still passes the member that now holds the group's
+// lower score: the group lifts nobody.
+func TestTiebreakRanksBySlot(t *testing.T) {
+	var bodies []string
+	eng := kindsEngine(t, recallAnswer(
+		obs{"old", "x", 0.99, "2026-10-01", nil}, obs{"new", "x", 0.975, "2026-12-01", nil}, obs{"boosted", "x", 0.95, "2026-09-01", nil}), `{"results":[]}`, &bodies)
+	eng.DateTiebreak = 0.03
+	eng.Adjust = adjust(map[string]float64{"boosted": 0.03})
+	res := eng.Search(context.Background(), Query{Queries: []string{"q"}, Current: "p", Provenance: true})
+	if got := hitIDs(res.Hits); got != "new,boosted,old" {
+		t.Errorf("%s, want new,boosted,old", got)
+	}
+	// Without its boost the outside hit ranks last, the group in date
+	// order.
+	if got := []int{res.Hits[0].RankWithoutBoost, res.Hits[1].RankWithoutBoost, res.Hits[2].RankWithoutBoost}; got[0] != 1 || got[1] != 3 || got[2] != 2 {
+		t.Errorf("rank without boost %v, want [1 3 2]", got)
+	}
+}
+
+// Within a group: the newer date first, no date counting oldest, then
+// the id.
 func TestTiebreakUndatedCountsOldestThenID(t *testing.T) {
 	res := ranked(t, 0.01, Query{},
 		obs{"b-undated", "x", 0.99, "", nil}, obs{"a-undated", "x", 0.99, "", nil}, obs{"dated", "x", 0.985, "2020-01-01", nil})

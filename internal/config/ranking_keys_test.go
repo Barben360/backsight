@@ -11,15 +11,15 @@ import (
 // with their key.
 func TestRankingKeys(t *testing.T) {
 	def := Default(dirs, "/home/u").Recall
-	if def.DateTiebreak != 0.03 || !slices.Equal(def.PromptSkipKinds, []string{"state"}) {
-		t.Errorf("defaults %v %v, want 0.03 [state]", def.DateTiebreak, def.PromptSkipKinds)
+	if def.DateTiebreak != 0.01 || !slices.Equal(def.PromptSkipKinds, []string{"state"}) {
+		t.Errorf("defaults %v %v, want 0.01 [state]", def.DateTiebreak, def.PromptSkipKinds)
 	}
 	cfg, err := Load(write(t, "schema_version = 1\n[recall]\ndate_tiebreak = 0\nprompt_skip_kinds = []\n"), dirs, "/home/u")
 	if err != nil || cfg.Recall.DateTiebreak != 0 || len(cfg.Recall.PromptSkipKinds) != 0 {
 		t.Errorf("off: %v %v %v", err, cfg.Recall.DateTiebreak, cfg.Recall.PromptSkipKinds)
 	}
-	cfg, err = Load(write(t, "schema_version = 1\n[recall]\ndate_tiebreak = 0.01\nprompt_skip_kinds = [\"state\", \"lesson\"]\n"), dirs, "/home/u")
-	if err != nil || cfg.Recall.DateTiebreak != 0.01 || !slices.Equal(cfg.Recall.PromptSkipKinds, []string{"state", "lesson"}) {
+	cfg, err = Load(write(t, "schema_version = 1\n[recall]\ndate_tiebreak = 0.03\nprompt_skip_kinds = [\"state\", \"lesson\"]\n"), dirs, "/home/u")
+	if err != nil || cfg.Recall.DateTiebreak != 0.03 || !slices.Equal(cfg.Recall.PromptSkipKinds, []string{"state", "lesson"}) {
 		t.Errorf("set: %v %v %v", err, cfg.Recall.DateTiebreak, cfg.Recall.PromptSkipKinds)
 	}
 	for _, c := range []struct {

@@ -77,7 +77,7 @@ const DecidedMargin = 0.005
 // them (today the memory id: arbitrary, made stable by the gate, which
 // gives every memory a fixed id); reported, and judged by the order
 // shown like any other case. ByDate: the date tie-break grouped the two
-// (same group score), so the newer date ordered them. Decided:
+// (same group), so the newer date ordered them. Decided:
 // current-first with no superseded value shown, with a score over the
 // best one's by more than DecidedMargin, or by date with both values
 // within the tie-break's margin less DecidedMargin of their group's

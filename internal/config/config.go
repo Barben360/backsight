@@ -425,7 +425,7 @@ func Default(d paths.Dirs, home string) Config {
 		Recall: Recall{MinScore: 0.5, GlobalMinScore: 0.6, StoreSimilarMinScore: 0.8, StoreCorrectionMinScore: 0.6, PromptHits: 3, PromptHitsMax: 5, PromptConfidentScore: 0.8, QueryChars: 300, PromptChars: 1500, MinGap: 3,
 			RecallMinChars: 60, ReminderMinChars: 40, QuietPrompts: 3, StickyMax: 3, StickyBypass: 0.97,
 			StickyWindowH: 24, ProjectBoost: 0.05, SessionBudgetChars: 6000, Briefing: "model", BriefingRefreshInterval: Hours(6),
-			DateTiebreak: 0.03, PromptSkipKinds: []string{"state"}},
+			DateTiebreak: 0.01, PromptSkipKinds: []string{"state"}},
 		LLM:        LLM{Provider: "deepseek", Model: "deepseek-flash", Currency: "USD"},
 		Embeddings: Embeddings{Preset: "multilingual"},
 		Network:    Network{Exposure: "loopback", BreakerFailures: 3, BreakerPauseMin: 5},

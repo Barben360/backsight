@@ -52,9 +52,9 @@ type Engine struct {
 	// dropped, and no RankWithoutBoost.
 	Adjust func(ids []string) map[string]Adjustment
 	// DateTiebreak: hits whose reranker scores are within this of the
-	// best hit of their group rank with that hit's score, newer date
-	// first (decision 0096 §3, recall.date_tiebreak); 0 is off: score,
-	// then id, as before.
+	// best hit of their group are ordered among themselves newer date
+	// first, taking the group's scores in that order (decision 0096 §3,
+	// recall.date_tiebreak); 0 is off: score, then id, as before.
 	DateTiebreak float64
 }
 
@@ -147,9 +147,9 @@ type Hit struct {
 	// of the answer, or facts carrying no kind tag), never a guess. Not
 	// part of any output.
 	ShownKinds []string `json:"-"`
-	// Group: the reranker score the date tie-break ranked the hit with,
-	// its group's first hit's (Engine.DateTiebreak); 0 when it ranked
-	// with its own. Not part of any output.
+	// Group: the reranker score of the first hit of the group the date
+	// tie-break put the hit in (Engine.DateTiebreak); 0 when it was
+	// alone. Not part of any output.
 	Group float64 `json:"-"`
 }
 
@@ -396,7 +396,7 @@ func (e *Engine) adjust(best map[string]Hit, q Query) (hits []Hit, skipped int) 
 
 // scoredHit is a hit with the scores it ranks by: rank with the learned
 // boost, rankBase without; its real scores (Score, base) unless the date
-// tie-break is on (group).
+// tie-break is on (group: its slot's).
 type scoredHit struct {
 	hit            Hit
 	base           float64 // the score without the learned boost
@@ -405,10 +405,14 @@ type scoredHit struct {
 
 // group is the date tie-break's grouping (decision 0096 §3): by reranker
 // score, best first, the best hit not yet grouped opens a group, which
-// every following hit within DateTiebreak of that first one joins; each
-// hit then ranks with its group's first reranker score, plus its own
-// current-project boost and learned boost, rounded as Score is. The
-// floors still read the real scores.
+// every following hit within DateTiebreak of that first one joins. Within
+// a group the newer date (none counts oldest), then the own score, then
+// the id decide the order, and the members take the group's own reranker
+// scores in that order, best first: slots, so the group lends no score
+// and a hit outside it meets the same scores as without the tie-break.
+// Each hit then ranks with its slot's score plus its own current-project
+// and learned boosts, rounded as Score is. The floors still read the real
+// scores.
 func (e *Engine) group(all []scoredHit, current string) {
 	slices.SortFunc(all, func(a, b scoredHit) int {
 		if c := cmp.Compare(b.hit.Reranker, a.hit.Reranker); c != 0 {
@@ -416,24 +420,40 @@ func (e *Engine) group(all []scoredHit, current string) {
 		}
 		return strings.Compare(a.hit.ID, b.hit.ID)
 	})
-	lead := 0.0
-	for i := range all {
-		r := &all[i]
+	for start := 0; start < len(all); {
+		lead := all[start].hit.Reranker
+		end := start + 1
 		// a hair under the margin still joins: 0.995 − 0.985 is not
 		// 0.01 in floating point
-		if i == 0 || lead-r.hit.Reranker > e.DateTiebreak+1e-9 {
-			lead = r.hit.Reranker
+		for end < len(all) && lead-all[end].hit.Reranker <= e.DateTiebreak+1e-9 {
+			end++
 		}
-		if lead != r.hit.Reranker {
-			r.hit.Group = lead
+		members := all[start:end]
+		slots := make([]float64, len(members)) // the group's scores, best first
+		for i, r := range members {
+			slots[i] = r.hit.Reranker
 		}
-		// a group's first ranks the same way as the others, so that no
-		// rounding sets it apart from them
-		base := round4(lead + e.projectBoost(r.hit.Project, current))
-		r.rankBase, r.rank = base, base
-		if r.hit.Boost != 0 {
-			r.rank = round4(base + r.hit.Boost)
+		slices.SortFunc(members, func(a, b scoredHit) int {
+			if c := b.hit.Date.Compare(a.hit.Date); c != 0 {
+				return c
+			}
+			if c := cmp.Compare(b.hit.Reranker, a.hit.Reranker); c != 0 {
+				return c
+			}
+			return strings.Compare(a.hit.ID, b.hit.ID)
+		})
+		for i := range members {
+			r := &members[i]
+			if len(members) > 1 {
+				r.hit.Group = lead
+			}
+			base := round4(slots[i] + e.projectBoost(r.hit.Project, current))
+			r.rankBase, r.rank = base, base
+			if r.hit.Boost != 0 {
+				r.rank = round4(base + r.hit.Boost)
+			}
 		}
+		start = end
 	}
 }
 

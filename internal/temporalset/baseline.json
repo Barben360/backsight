@@ -1,8 +1,8 @@
 {
   "recorded": "2026-12-08",
-  "ranking": "client ranking (reranker score + current-project boost; within recall.date_tiebreak 0.03 of a group's best, the newer date first, then the hit's own score, then id; ids fixed by the gate) on the sandbox's pinned Hindsight 1.3.1",
+  "ranking": "client ranking (reranker score + current-project boost; within recall.date_tiebreak 0.01 of a group's best, ordered newer date first, then own score, then id, taking the group's scores in that order; ids fixed by the gate) on the sandbox's pinned Hindsight 1.3.1",
   "cases": 14,
-  "current_first_at_1": 0.8571,
+  "current_first_at_1": 0.7857,
   "stale_in_top_3": 1,
   "decided_current_first": [
     "bank-name",
@@ -12,7 +12,6 @@
     "go-toolchain",
     "golangci-lint",
     "hindsight-pin",
-    "instruction-set",
     "native-lock-overrides",
     "prompt-recall-cap",
     "race-slices",
