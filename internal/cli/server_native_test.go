@@ -173,7 +173,7 @@ func TestNativeCheckStopsAStrayPostgres(t *testing.T) {
 	testtool.SkipWindows(t, "linux-only: a fake /proc (TestStraysOnWindows covers Windows' scan)")
 	n, tools := nativeCheckHost(t)
 	withInstance(t, n, "111", "111")
-	pg := filepath.Join(n.Home(), ".pg0", "installation", "18.1.0", "bin", "postgres")
+	pg := filepath.Join(n.Home(), ".pg0", "installation", "18.7.0", "bin", "postgres")
 	writeProc(t, "4243", []string{pg, "-D", n.DataDir()}, "backsight-db.service", n.DataDir())
 	writeProc(t, "4244", []string{pg, "-D", "/elsewhere/data"}, "foo.scope", "/elsewhere/data")
 
@@ -206,7 +206,7 @@ func TestNativeCheckStopsAStrayPostgres(t *testing.T) {
 	if strings.Contains(out+errOut, "pid 4243") || strings.Contains(out+errOut, "pid 4244") {
 		t.Errorf("reported a postgres that is no stray:\n%s%s", out, errOut)
 	}
-	inst := filepath.Join(n.Home(), ".pg0", "installation", "18.1.0")
+	inst := filepath.Join(n.Home(), ".pg0", "installation", "18.7.0")
 	want := filepath.Join(inst, "bin", "pg_ctl") + " stop -D " + n.DataDir() + " -m fast"
 	i := slices.IndexFunc(tools.calls, func(c string) bool { return strings.HasPrefix(c, want) })
 	if i < 0 {
@@ -518,7 +518,7 @@ func TestServerSuperviseLogsTheStraysItStops(t *testing.T) {
 	p := "bs-test-" + strconv.Itoa(os.Getpid()) + "-cli-stray"
 	n, sc := superviseHost(t, p)
 	withInstance(t, n, "111", "111")
-	pg := filepath.Join(n.Home(), ".pg0", "installation", "18.1.0", "bin", "postgres")
+	pg := filepath.Join(n.Home(), ".pg0", "installation", "18.7.0", "bin", "postgres")
 	writeProc(t, "4242", []string{pg, "-D", n.DataDir()}, "foo.scope", n.DataDir())
 	writePidFile(t, n, "4242")
 	tools := nativeTools.(*checkTools)

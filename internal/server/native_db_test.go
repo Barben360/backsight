@@ -78,7 +78,7 @@ func TestNativeDatabaseToolsTakeThePasswordFromTheEnvironment(t *testing.T) {
 		}
 		return nil
 	}
-	inst := filepath.Join(n.Home(), ".pg0", "installation", "18.1.0")
+	inst := filepath.Join(n.Home(), ".pg0", "installation", "18.7.0")
 	work := t.TempDir()
 	db := n.Database()
 	if _, err := db.Query(ctx, "select 1"); err != nil {
@@ -341,7 +341,7 @@ func TestNativeVerifyDumpRunsItsOwnCluster(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "journalctl --user -u backsight-verify-") {
 		t.Errorf("a stopped unit: %v", err)
 	}
-	inst := filepath.Join(n.Home(), ".pg0", "installation", "18.1.0", "bin")
+	inst := filepath.Join(n.Home(), ".pg0", "installation", "18.7.0", "bin")
 	for _, w := range []string{inst + "/initdb -D ", " -U hindsight --pwfile=", " -A scram-sha-256 ", "&& rm -f ", inst + "/postgres -D ",
 		" -p 18890 ", "-c listen_addresses=127.0.0.1", "-c unix_socket_directories="} {
 		if !strings.Contains(script, w) {

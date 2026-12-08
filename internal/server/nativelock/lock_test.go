@@ -68,7 +68,7 @@ func TestNativeLockReadsItsHeaderAndVersions(t *testing.T) {
 // The embedded lock is what scripts/native-lock.sh writes: its header,
 // Python at the image's own patch (decision 0078 requirement 4, ruling
 // R24: uv 0.13.6 provides 3.11.18; 0.13.1 stopped at 3.11.17), every requirement hash-pinned,
-// pg0-embedded 0.15.2 and no torch. The comparison with the server's
+// pg0-embedded 0.18.1 and no torch. The comparison with the server's
 // pinned image lives in package server (TestNativeLockMatchesThePin):
 // this package never imports server (ruling R8).
 func TestNativeLockIsTheGeneratedOne(t *testing.T) {
@@ -86,7 +86,7 @@ func TestNativeLockIsTheGeneratedOne(t *testing.T) {
 		t.Errorf("python header %q: want %q, the image's own patch (R24)", lines[2], want)
 	}
 	v := p.Versions()
-	if v["pg0-embedded"] != PG0 || PG0 != "0.15.2" {
+	if v["pg0-embedded"] != PG0 || PG0 != "0.18.1" {
 		t.Errorf("pg0-embedded = %q, want %s", v["pg0-embedded"], PG0)
 	}
 	if _, ok := v["torch"]; ok {
@@ -119,8 +119,8 @@ func TestNativeLockIsTheGeneratedOne(t *testing.T) {
 // nothing may move the Linux one. A deliberate lock bump changes both
 // literals in the same commit.
 func TestLinuxLockUnchanged(t *testing.T) {
-	const wantSHA = "cbfc74ccba7d346b3d202582c6d51ad1c944d586a6ffb699f0599b0ae7d95b5a"
-	const wantHash12 = "cbfc74ccba7d"
+	const wantSHA = "f41653d2324e2a27b68252946a0678209feadcfb506d8cecf224fbe6e952a5d6"
+	const wantHash12 = "f41653d2324e"
 	sum := sha256.Sum256(Requirements)
 	if got := hex.EncodeToString(sum[:]); got != wantSHA {
 		t.Errorf("requirements-linux-amd64.txt sha256 %s, want %s", got, wantSHA)
@@ -128,7 +128,7 @@ func TestLinuxLockUnchanged(t *testing.T) {
 	if got := For("linux").Hash12(); got != wantHash12 {
 		t.Errorf("Hash12 %s, want %s", got, wantHash12)
 	}
-	if got := For("linux").Hindsight() + "-" + For("linux").Hash12(); got != "1.2.0-"+wantHash12 {
+	if got := For("linux").Hindsight() + "-" + For("linux").Hash12(); got != "1.3.1-"+wantHash12 {
 		t.Errorf("native version id %s", got)
 	}
 }
@@ -192,18 +192,17 @@ func TestNativeLocksHoldAndRecordTheirOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatalf("overrides.txt: %v", err)
 	}
-	// The security fix the native runtime takes ahead of the image
-	// (Hindsight 1.2.0 ships pyasn1 0.6.4).
-	if declared["pyasn1"] != "0.6.5" {
-		t.Errorf("overrides.txt pins pyasn1 at %q, want 0.6.5", declared["pyasn1"])
+	// Hindsight 1.3.1's image ships every fix the lock used to override
+	// (pyasn1, filelock, soupsieve, dnspython, OpenTelemetry): none left.
+	if len(declared) != 0 {
+		t.Errorf("overrides.txt declares %v: the pinned image ships every fix", declared)
 	}
 	for _, goos := range []string{"linux", "windows"} {
-		// Every security fix issue #130 took stays in the lock, whether
-		// the image ships it (Hindsight 1.2.0: authlib, fastmcp) or an
-		// override does (pyasn1, soupsieve, and dnspython and
-		// OpenTelemetry past the image's): a pin bump that lowers one
-		// fails here.
-		for name, v := range map[string]string{"authlib": "1.9.1", "dnspython": "2.9.2", "fastmcp": "3.4.11", "opentelemetry-api": "1.45.2", "pyasn1": "0.6.5", "soupsieve": "4.1"} {
+		// Every security fix issues #130 and later took stays in the lock,
+		// now at the image's own version: a pin bump that lowers one fails
+		// here.
+		for name, v := range map[string]string{"authlib": "1.9.1", "dnspython": "2.9.2", "fastmcp": "3.4.11", "filelock": "4.3.2",
+			"opentelemetry-api": "1.45.3", "pyasn1": "0.6.5", "soupsieve": "4.1.2"} {
 			if got := For(goos).Versions()[name]; got != v {
 				t.Errorf("the %s lock holds %s %q, want %s", goos, name, got, v)
 			}
@@ -211,44 +210,6 @@ func TestNativeLocksHoldAndRecordTheirOverrides(t *testing.T) {
 		if bad := checkOverrides(For(goos), declared); len(bad) > 0 {
 			t.Errorf("the %s lock strays from overrides.txt (run scripts/native-lock.sh):\n  %s", goos, strings.Join(bad, "\n  "))
 		}
-		// filelock's security fix (4.2.1) is forced past litellm 1.104.0's
-		// filelock<4.0 (FORCED in scripts/native-lock.sh): a pin bump that
-		// lowers it back to 3.x fails here.
-		if v := For(goos).Versions()["filelock"]; v != "4.2.1" {
-			t.Errorf("the %s lock holds filelock %q, want the forced 4.2.1", goos, v)
-		}
-	}
-	if declared["filelock"] != "4.2.1" {
-		t.Errorf("overrides.txt pins filelock at %q, want 4.2.1", declared["filelock"])
-	}
-	if declared["soupsieve"] != "4.1" {
-		t.Errorf("overrides.txt pins soupsieve at %q, want 4.1", declared["soupsieve"])
-	}
-	if declared["dnspython"] != "2.9.2" {
-		t.Errorf("overrides.txt pins dnspython at %q, want 2.9.2", declared["dnspython"])
-	}
-	// OpenTelemetry's packages move as one set (opentelemetry-sdk and
-	// opentelemetry-semantic-conventions pin opentelemetry-api exactly):
-	// every one the image ships is overridden at the 1.45.2/0.66b2 patch
-	// release, none left at the image's 1.45.1/0.66b1.
-	otel := 0
-	for name, v := range declared {
-		if !strings.HasPrefix(name, "opentelemetry-") {
-			continue
-		}
-		otel++
-		want := "0.66b2" // the contrib packages
-		switch name {
-		case "opentelemetry-api", "opentelemetry-sdk", "opentelemetry-proto",
-			"opentelemetry-exporter-otlp-proto-common", "opentelemetry-exporter-otlp-proto-http":
-			want = "1.45.2"
-		}
-		if v != want {
-			t.Errorf("overrides.txt pins %s at %q, want %s", name, v, want)
-		}
-	}
-	if otel != 13 {
-		t.Errorf("overrides.txt pins %d opentelemetry packages, want the image's 13", otel)
 	}
 
 	// The checker and the parser bite.
@@ -333,7 +294,7 @@ func TestWindowsLockSharesLinuxVersions(t *testing.T) {
 	if win["msvc-runtime"] != "14.44.35112" {
 		t.Errorf("msvc-runtime = %q, want 14.44.35112 (E34 W3)", win["msvc-runtime"])
 	}
-	if win["hindsight-api-slim"] != "1.2.0" || win["pg0-embedded"] != PG0 {
+	if win["hindsight-api-slim"] != "1.3.1" || win["pg0-embedded"] != PG0 {
 		t.Errorf("hindsight-api-slim %q, pg0-embedded %q", win["hindsight-api-slim"], win["pg0-embedded"])
 	}
 	// The checker itself bites: another version, an unlisted Windows-only
@@ -365,7 +326,7 @@ func TestWindowsLockHashesEveryLine(t *testing.T) {
 			t.Errorf("header line %d = %q, want %q", i+1, lines[i], w)
 		}
 	}
-	if win.Python() != "3.11.18" || win.Hindsight() != "1.2.0" {
+	if win.Python() != "3.11.18" || win.Hindsight() != "1.3.1" {
 		t.Errorf("Python %q, Hindsight %q", win.Python(), win.Hindsight())
 	}
 	reqs := requirementLines(win.Requirements)

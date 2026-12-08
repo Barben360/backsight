@@ -123,7 +123,7 @@ func TestDoctorWindowsChecks(t *testing.T) {
 		{"supervisor unread", func(n *NativeFacts) {
 			n.Supervisor, n.Unread = nil, map[string]error{"supervisor": errors.New("pipe busy")}
 		}, "supervisor", Error, "did not answer", "", nil},
-		{"a DLL missing", func(n *NativeFacts) { n.DLLProblems = []string{`C:\n\pg\18.1.0\bin\msvcp140.dll: missing`} }, "native-dlls", Error,
+		{"a DLL missing", func(n *NativeFacts) { n.DLLProblems = []string{`C:\n\pg\18.7.0\bin\msvcp140.dll: missing`} }, "native-dlls", Error,
 			`msvcp140.dll: missing`, `1.1.0-14d79a0a7914\.backsight-complete, then backsight server install`, nil},
 		{"dlls.json unread", func(n *NativeFacts) { n.Unread = map[string]error{"native-dlls": errors.New("no such file")} }, "native-dlls", Error,
 			"could not read", "backsight server install", nil},

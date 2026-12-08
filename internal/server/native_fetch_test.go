@@ -171,11 +171,11 @@ func TestNativeLockMatchesThePin(t *testing.T) {
 
 func TestNativeVersionAndOrder(t *testing.T) {
 	n := newNative(t, nil)
-	want := "1.2.0-" + nativelock.Hash12()
+	want := "1.3.1-" + nativelock.Hash12()
 	if n.Version() != want {
 		t.Errorf("Version() = %q, want %q", n.Version(), want)
 	}
-	if HindsightVersionOf(n.Version()) != "1.2.0" {
+	if HindsightVersionOf(n.Version()) != "1.3.1" {
 		t.Errorf("HindsightVersionOf(%q) = %q", n.Version(), HindsightVersionOf(n.Version()))
 	}
 	// Ruling R9: WithVersion is honoured as Docker's is.
@@ -647,7 +647,7 @@ func TestNativeDownloadsListsWhatIsMissing(t *testing.T) {
 	}
 	want := []string{"uv 0.13.6", "Python " + nativelock.Python(),
 		fmt.Sprintf("hindsight-api-slim %s (%d packages)", nativelock.Hindsight(), len(nativelock.Versions())),
-		"pg0's PostgreSQL 18.1, pgvector 0.8.5 (unpacked from the venv)",
+		"pg0's PostgreSQL 18.7, pgvector 0.8.5 (unpacked from the venv)",
 		"embedding and reranker models"}
 	if !slices.Equal(items, want) || !slices.Equal(want, []string{NativeUV, NativePython, NativeWheels, NativeUnpack, NativeModels}) {
 		t.Errorf("Downloads = %q, want %q", items, want)

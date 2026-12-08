@@ -332,7 +332,7 @@ func TestNativeRenderMeetsTheRequirements(t *testing.T) {
 	if got := unitLine(db, "ExecStartPre"); got != "/usr/bin/env HOME=/home/u /srv/bs/data/bin/current server native-check" {
 		t.Errorf("db ExecStartPre = %q, want the shim's native-check with the user's HOME", got)
 	}
-	inst := root + "/home/.pg0/installation/18.1.0"
+	inst := root + "/home/.pg0/installation/18.7.0"
 	start := unitLine(db, "ExecStart")
 	for _, want := range []string{inst + "/bin/postgres -D " + root + "/home/.pg0/instances/hindsight/data -p 8889 ",
 		"-c fsync=on", "-c listen_addresses=127.0.0.1", "-c unix_socket_directories= ", // req 1, loopback; TCP only (ruling R44)
@@ -386,7 +386,7 @@ func TestNativeUnitsQuoteTheirPaths(t *testing.T) {
 	if got, want := unitLine(srv, "ExecStart"), `"/srv/my data/100%% \"$x\"/native/venv/`+n.Version()+`/bin/hindsight-api"`; got != want {
 		t.Errorf("ExecStart=%s, want %s", got, want)
 	}
-	if got, want := unitLine(f.Units["backsight-db.service"], "ExecStart"), `"/srv/my data/100%% \"$x\"/native/home/.pg0/installation/18.1.0/bin/postgres" -D "/srv/my data/100%% \"$$x\"/native/home/.pg0/instances/hindsight/data" -p `; !strings.HasPrefix(got, want) {
+	if got, want := unitLine(f.Units["backsight-db.service"], "ExecStart"), `"/srv/my data/100%% \"$x\"/native/home/.pg0/installation/18.7.0/bin/postgres" -D "/srv/my data/100%% \"$$x\"/native/home/.pg0/instances/hindsight/data" -p `; !strings.HasPrefix(got, want) {
 		t.Errorf("db ExecStart=%s, want it to start %s", got, want)
 	}
 	if v, err := (systemdHost{n: Native{Cfg: cfg, UnitDir: t.TempDir()}}).deployedFrom(srv); err != nil || v != n.Version() {

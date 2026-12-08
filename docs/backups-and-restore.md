@@ -99,7 +99,7 @@ Restore applies the archive's database only, never its config or secrets. It ref
 
 An archive restores into either runtime, Docker or native, when its Hindsight version is not newer than the one this install runs: the dump is the same format on both. Restore compares the Hindsight version the manifest records (or, for an archive made before it did, the version in its image tag); an archive whose version it cannot tell is refused, to restore on the runtime it was taken on. Between two Docker installs nothing changed: the archive's image is compared as before.
 
-Going from Docker to native moves the database from PostgreSQL 18.6 with pgvector 0.8.7 to PostgreSQL 18.1 with pgvector 0.8.5, an older minor release. That is why `backsight backup verify` runs in the runtime that will restore the archive, the one this install is configured for: verify a Docker archive on the native install before relying on it there.
+Going from Docker to native moves the database from PostgreSQL 18.6 with pgvector 0.8.7 to PostgreSQL 18.7 with pgvector 0.8.5, an older pgvector release. That is why `backsight backup verify` runs in the runtime that will restore the archive, the one this install is configured for: verify a Docker archive on the native install before relying on it there.
 
 ### After a refused native start
 

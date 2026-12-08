@@ -135,7 +135,7 @@ func TestNativeLockScriptChecksThePin(t *testing.T) {
 			t.Fatalf("%v:\n%s", err, out)
 		}
 		in, _ := os.ReadFile(filepath.Join(lastFake, "in.txt"))
-		if want := "hindsight-api-slim[local-onnx,embedded-db]==" + tag + "\npg0-embedded==0.15.2\n"; string(in) != want {
+		if want := "hindsight-api-slim[local-onnx,embedded-db]==" + tag + "\npg0-embedded==0.18.1\n"; string(in) != want {
 			t.Errorf("compiled %q, want %q", in, want)
 		}
 		got, _ := os.ReadFile(lock)
@@ -393,7 +393,7 @@ func TestNativeLockScriptWindows(t *testing.T) {
 			t.Errorf("constraints:\n%s\nwant:\n%s", cons, want)
 		}
 		in, _ := os.ReadFile(filepath.Join(lastFake, "in.txt"))
-		if want := "hindsight-api-slim[local-onnx,embedded-db]==1.1.0\npg0-embedded==0.15.2\nmsvc-runtime==14.44.35112\n"; string(in) != want {
+		if want := "hindsight-api-slim[local-onnx,embedded-db]==1.1.0\npg0-embedded==0.18.1\nmsvc-runtime==14.44.35112\n"; string(in) != want {
 			t.Errorf("roots %q, want %q", in, want)
 		}
 		calls, _ := os.ReadFile(filepath.Join(lastFake, "calls"))

@@ -6,7 +6,7 @@
 # and its site-packages become the constraints (torch dropped: the native
 # runtime runs onnx only). `uv pip compile --generate-hashes` then resolves
 # hindsight-api-slim[local-onnx,embedded-db]==<the image's tag> and
-# pg0-embedded==0.15.2 for Linux x86_64 under those constraints into
+# pg0-embedded==0.18.1 for Linux x86_64 under those constraints into
 # internal/server/nativelock/requirements-linux-amd64.txt, which backsight
 # embeds and installs with `uv pip install --require-hashes --no-deps`.
 #
@@ -54,7 +54,7 @@ set -euo pipefail
 export LC_ALL=C
 root=$(cd "$(dirname "$0")/.." && pwd)
 linux_lock=${NATIVE_LOCK_LINUX:-$root/internal/server/nativelock/requirements-linux-amd64.txt}
-pg0=0.15.2
+pg0=0.18.1
 msvc_runtime=14.44.35112
 # The packages only the Windows lock holds (markers in the wheels' metadata),
 # and the shared packages allowed two versions ("name: reason", one per line).
@@ -66,7 +66,7 @@ WINDOWS_EXCEPTIONS=""
 WINDOWS_OVERRIDES="onnxruntime: markitdown 0.1.5b1 caps it at 1.20.1 on win32 only; Linux runs the locked version with it"
 # Overrides forced past a dependent's declared cap (uv --override, "name:
 # reason", one per line). Each must also be in overrides.txt.
-FORCED=${NATIVE_LOCK_FORCED-"filelock: litellm 1.104.0 declares filelock<4.0, but its proxy CLI is its only import, with FileLock(path, timeout=, mode=); huggingface-hub (FileLock, SoftFileLock, WeakFileLock, Timeout) declares filelock>=3.10 with no cap; both APIs are unchanged in 4.x; litellm 1.109.1 declares filelock<5"}
+FORCED=${NATIVE_LOCK_FORCED-""}
 check=0 shared=0 target=linux
 while [ $# -gt 0 ]; do
   case $1 in
