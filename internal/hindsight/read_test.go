@@ -279,3 +279,31 @@ func TestMentalModelTriggerCalls(t *testing.T) {
 		t.Error("an explicit 0 equals a null floor")
 	}
 }
+
+// Hindsight 1.3.1 returns how many facts back an observation (proof_count);
+// the client keeps it, and tells a server that sent none (an older one, or a
+// raw fact: null) from a count of 0.
+func TestRecallReadsTheProofCount(t *testing.T) {
+	c := server(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"results":[
+			{"id":"o1","text":"obs","type":"observation","proof_count":3},
+			{"id":"o2","text":"obs","type":"observation","proof_count":0},
+			{"id":"w1","text":"raw","type":"world","proof_count":null},
+			{"id":"o3","text":"from an older server","type":"observation"}]}`))
+	})
+	hits, err := c.Recall(context.Background(), "b", RecallRequest{Query: "x"})
+	if err != nil || len(hits) != 4 {
+		t.Fatalf("%+v %v", hits, err)
+	}
+	if hits[0].ProofCount == nil || *hits[0].ProofCount != 3 {
+		t.Errorf("o1 proof_count = %v, want 3", hits[0].ProofCount)
+	}
+	if hits[1].ProofCount == nil || *hits[1].ProofCount != 0 {
+		t.Errorf("o2 proof_count = %v, want 0, not absent", hits[1].ProofCount)
+	}
+	for _, h := range hits[2:] {
+		if h.ProofCount != nil {
+			t.Errorf("%s proof_count = %d, want none (null or absent)", h.ID, *h.ProofCount)
+		}
+	}
+}

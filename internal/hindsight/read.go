@@ -70,6 +70,10 @@ type RecallHit struct {
 		Final    float64 `json:"final"`
 	} `json:"scores"`
 	SourceFactIDs []string `json:"source_fact_ids"`
+	// ProofCount: how many facts back an observation (Hindsight 1.3.1 and
+	// later); nil when the server sent none (an older server, a raw fact).
+	// Read, not used yet.
+	ProofCount *int `json:"proof_count"`
 	// SourceTags: the tags of the source facts the response carried
 	// (RecallRequest.SourceFacts), each once, in order of appearance.
 	SourceTags []string `json:"-"`
