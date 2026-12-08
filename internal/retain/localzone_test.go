@@ -229,3 +229,30 @@ func TestHoldsRecordMatchesTheInstantNotTheBytes(t *testing.T) {
 		t.Error("a clamped record is matched without its time")
 	}
 }
+
+// A date-only front matter is the local midnight of the day it names
+// (fileimport.FrontmatterDate parses it in the machine's zone): sent with
+// that zone's offset it stays that calendar day, west and east of UTC. In
+// UTC it was the day before east of UTC.
+func TestADateOnlyImportStaysItsDay(t *testing.T) {
+	for zone, want := range map[string]string{
+		"America/Los_Angeles": "2026-07-01T00:00:00-07:00",
+		"America/New_York":    "2026-07-01T00:00:00-04:00",
+		"Europe/Paris":        "2026-07-01T00:00:00+02:00",
+		"Asia/Tokyo":          "2026-07-01T00:00:00+09:00",
+	} {
+		t.Run(zone, func(t *testing.T) {
+			inZone(t, zone)
+			parsed := time.Date(2026, 7, 1, 0, 0, 0, 0, localZone()).UTC() // as FrontmatterDate gives it on that machine
+			item, _ := ImportItem("claude-memory", ImportFile{DocumentID: "import:x", Project: "billing", Date: parsed})
+			raw, _ := json.Marshal(item)
+			var wire struct {
+				Timestamp string `json:"timestamp"`
+			}
+			_ = json.Unmarshal(raw, &wire)
+			if wire.Timestamp != want {
+				t.Errorf("sent %s, want %s", wire.Timestamp, want)
+			}
+		})
+	}
+}
