@@ -43,6 +43,8 @@ func TestReplayBankTextsRefusesBadInvocations(t *testing.T) {
 		{"no model", nil, []string{work, bodies, "a=" + bin}, "REPLAY_LLM_PROVIDER"},
 		{"own install's project", append([]string{"REPLAY_PROJECT=backsight"}, llm...), []string{work, bodies, "a=" + bin}, "own install"},
 		{"live port", append([]string{"REPLAY_PORT=8888"}, llm...), []string{work, bodies, "a=" + bin}, "live install"},
+		{"live UI port", append([]string{"REPLAY_PORT=9999"}, llm...), []string{work, bodies, "a=" + bin}, "live install"},
+		{"UI port landing on the live API port", append([]string{"REPLAY_PORT=7777"}, llm...), []string{work, bodies, "a=" + bin}, "port 8888 belongs to a live install"},
 		{"arm without a binary", llm, []string{work, bodies, "a"}, "want <name>=<binary>"},
 		{"arm binary not executable", llm, []string{work, bodies, "a=" + notExec}, "not an executable"},
 	} {
