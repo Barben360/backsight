@@ -314,14 +314,7 @@ func bankChurn(e env, w Window, obs map[string]Observation, met map[string]Metri
 		absent(ReasonFeedbackOff)
 		return nil
 	}
-	// The project is the memory's: that of its latest show carrying one (as
-	// memoryProject), else, for a memory never shown, its session's (the
-	// retirements hold no project).
-	const inProject = `(? = '' OR COALESCE(
- (SELECT sh.project FROM shows sh WHERE sh.memory_id = r.memory_id AND sh.project IS NOT NULL
-    ORDER BY sh.ts DESC, sh.source_file DESC, sh."offset" DESC, sh.pos DESC LIMIT 1),
- (SELECT tp.project FROM turns tp WHERE tp.session = r.session AND tp.project IS NOT NULL
-    ORDER BY tp.ts DESC, tp.source_file DESC, tp."offset" DESC LIMIT 1)) = ?)`
+	const inProject = churnInProject
 	var found bool
 	if err := e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM retirements r WHERE `+inProject+`)`,
 		e.q.Project, e.q.Project).Scan(&found); err != nil {
@@ -361,6 +354,9 @@ func bankChurn(e env, w Window, obs map[string]Observation, met map[string]Metri
 	for _, k := range churnKinds {
 		m.Extra[k] = byKind[k]
 	}
+	if m.Extra["by_kind"], err = churnByKind(e, w); err != nil {
+		return err
+	}
 	// Every week the window touches, Monday to Monday; a week the window
 	// starts or ends inside is partial.
 	y, mo, d := w.Since.In(w.Loc).Date()
@@ -383,6 +379,16 @@ func bankChurn(e env, w Window, obs map[string]Observation, met map[string]Metri
 	obs[id], met[id] = Observation{}, m
 	return nil
 }
+
+// churnInProject is the project filter of a retirements row aliased r
+// (two bind values: the project twice). The project is the memory's: that
+// of its latest show carrying one (as memoryProject), else, for a memory
+// never shown, its session's (the retirements hold no project).
+const churnInProject = `(? = '' OR COALESCE(
+ (SELECT sh.project FROM shows sh WHERE sh.memory_id = r.memory_id AND sh.project IS NOT NULL
+    ORDER BY sh.ts DESC, sh.source_file DESC, sh."offset" DESC, sh.pos DESC LIMIT 1),
+ (SELECT tp.project FROM turns tp WHERE tp.session = r.session AND tp.project IS NOT NULL
+    ORDER BY tp.ts DESC, tp.source_file DESC, tp."offset" DESC LIMIT 1)) = ?)`
 
 // isoWeek is t's ISO week as 2026-W44.
 func isoWeek(t time.Time) string {

@@ -347,3 +347,26 @@ func TestUnreadableMemoryUnderAForeignShownNameIsRefused(t *testing.T) {
 		t.Errorf("stored %d, patches %q, hides %+v", retained.Load()-before, patches(), retireEvents(t, home, feedback.KindHide))
 	}
 }
+
+// The retirement record keeps the retired memory's kinds, read from the
+// fact's own tags before it was invalidated (decision 0096 §2); a fact
+// without a kind tag is recorded with none, never a guessed kind.
+func TestRetireJournalsTheMemorysKinds(t *testing.T) {
+	cs, home := creditSession(t)
+	showForeign(t, home)
+	memories[creditA] = `{"id":"` + creditA + `","text":"Billing runs PostgreSQL 14.","type":"world","tags":["project:proj","kind:state","kind:decision"]}`
+	if out, isErr := call(t, cs, "memory_credit", verdict("outdated", "aaaaaaaa")); isErr || !retiredRE.MatchString(out) {
+		t.Fatalf("%v %s", isErr, out)
+	}
+	if out, isErr := call(t, cs, "memory_credit", verdict("wrong", "cccccccc")); isErr || !retiredRE.MatchString(out) {
+		t.Fatalf("%v %s", isErr, out)
+	}
+	ev := retireEvents(t, home, feedback.KindRetire)
+	got := map[string]string{}
+	for _, e := range ev {
+		got[e.IDs[0]] = e.Kinds
+	}
+	if len(ev) != 2 || got[creditA] != "decision+state" || got[foreignA] != "" {
+		t.Errorf("journal: %+v", ev)
+	}
+}

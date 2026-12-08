@@ -119,6 +119,45 @@ var MemorySourceWords = map[string]string{
 	"subagent": "with a subagent's report", "other": "from other sources", "unknown": "source not recorded",
 }
 
+// memoryKinds is the order used.by_kind and bank.churn list the bank's
+// kinds in; any other comes after them, unknown last.
+var memoryKinds = []string{"decision", "convention", "pitfall", "lesson", "correction", "state", "plan"}
+
+// MemoryKindWords name the kinds of memory, plural.
+var MemoryKindWords = map[string]string{
+	"decision": "decisions", "convention": "conventions", "pitfall": "pitfalls", "lesson": "lessons",
+	"correction": "corrections", "state": "states", "plan": "plans", "unknown": "kind not recorded",
+}
+
+// kindOrder is the keys of g (kinds) in memoryKinds' order, the others
+// sorted after them, unknown last.
+func kindOrder(g map[string]any) []string {
+	var out, rest []string
+	for _, k := range memoryKinds {
+		if _, ok := g[k]; ok {
+			out = append(out, k)
+		}
+	}
+	for _, k := range sortedKeys(g) {
+		if !slices.Contains(memoryKinds, k) && k != "unknown" {
+			rest = append(rest, k)
+		}
+	}
+	out = append(out, rest...)
+	if _, ok := g["unknown"]; ok {
+		out = append(out, "unknown")
+	}
+	return out
+}
+
+// kindWords is how a kind is named: its plural, else "kind <key>".
+func kindWords(k string) string {
+	if w, ok := MemoryKindWords[k]; ok {
+		return w
+	}
+	return "kind " + k
+}
+
 // smallestChange is ", smallest change it can show N pts" of a decoded
 // cell that has one, else "".
 func smallestChange(m map[string]any) string {
@@ -218,6 +257,42 @@ func ExtraLines(d metrics.Def, m metrics.Metric) []string {
 					out = append(out, name+", "+top+": "+s+smallestChange(one))
 				}
 			}
+		}
+	case "used.by_kind":
+		top := "ranks 1 to 8"
+		if n, ok := extraInt(m, "top_rank"); ok && n > 0 {
+			top = "ranks 1 to " + Grouped(n)
+		}
+		g := group("by_kind")
+		for _, k := range kindOrder(g) {
+			one, _ := g[k].(map[string]any)
+			all, okAll := one["all"].(map[string]any)
+			topCell, _ := one["top8"].(map[string]any)
+			a, ok := share(all)
+			if !okAll || !ok {
+				continue
+			}
+			out = append(out, kindWords(k)+": "+topShare(topCell, top)+"; "+a+" at any rank")
+		}
+		if all, ok := m.Extra["all_ranks"]; ok {
+			if one, ok := generic(all).(map[string]any); ok {
+				if s, ok := share(one); ok {
+					out = append(out, "every kind, any rank: "+s)
+				}
+			}
+		}
+	case "bank.churn":
+		g := group("by_kind")
+		for _, k := range kindOrder(g) {
+			one, _ := g[k].(map[string]any)
+			n, ok := asCount(one["retired"])
+			if !ok || n == 0 {
+				continue
+			}
+			shown, _ := asCount(one["shown"])
+			used, _ := asCount(one["credited"])
+			out = append(out, fmt.Sprintf("%s: %s retired, after %s and %s", kindWords(k), Grouped(n),
+				CountOf(shown, "show", "shows"), CountOf(used, "use", "uses")))
 		}
 	case "recall.by_lang":
 		g := group("by_lang")

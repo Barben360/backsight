@@ -304,6 +304,12 @@ func settleFeedback(d paths.Dirs, home string, cfg config.Config, tw *telemetry.
 // them. Best effort: a failed write never fails the forget.
 func journalForget(ids []string) { journalUser(feedback.Event{Kind: "forget", IDs: ids}) }
 
+// journalForgetKinds is journalForget for memories whose kinds the caller
+// read (feedback.JoinKinds): the retirement record keeps them.
+func journalForgetKinds(ids []string, kinds string) {
+	journalUser(feedback.Event{Kind: "forget", IDs: ids, Kinds: kinds})
+}
+
 // journalUnhide records memories the user restored, for the ledger to
 // clear their verdicts and hiding. Best effort, like journalForget.
 func journalUnhide(ids []string) {

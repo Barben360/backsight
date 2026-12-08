@@ -11,7 +11,7 @@ import (
 
 // journalRecall records what a memory_search returned, as a recall audit
 // event: each hit's id, rank, rank without the boost, server's score,
-// score without the boost and boost, and whether the boost changed which
+// score without the boost and boost, its sources and kinds, and whether the boost changed which
 // hits were returned (set_changed: one ranked past them without it, or
 // only the boost let it in) or their order. Only for the session this
 // server belongs to (a current record), unpaused, under its current
@@ -32,7 +32,7 @@ func (d mcpDeps) journalRecall(live session.Live, found string, res recall.Resul
 	setChanged, orderChanged := false, false
 	for i, h := range res.Hits {
 		e.Items = append(e.Items, feedback.Item{ID: h.ID, Rank: i + 1, RankWithoutBoost: h.RankWithoutBoost, Reranker: h.Reranker, Boost: h.Boost,
-			ScoreWithoutBoost: scoreWithoutBoost(h), Source: feedback.JoinSources(h.Sources)})
+			ScoreWithoutBoost: scoreWithoutBoost(h), Source: feedback.JoinSources(h.Sources), Kinds: feedback.JoinKinds(h.ShownKinds)})
 		switch {
 		case h.RankWithoutBoost != 0:
 			setChanged = setChanged || h.RankWithoutBoost > len(res.Hits)

@@ -52,7 +52,7 @@
       "page": {
         "limit": 50,
         "offset": 0,
-        "total": 49
+        "total": 50
       },
       "defs": [
         {
@@ -408,6 +408,37 @@
           "extra": [
             "by_source",
             "by_project",
+            "all_ranks",
+            "top_rank"
+          ],
+          "drill": "backsight stats quality --dev",
+          "n": 3,
+          "mdc": null
+        },
+        {
+          "id": "used.by_kind",
+          "label": "Used, by kind of memory",
+          "question": "Are decisions, conventions, pitfalls, lessons and states used as often as each other?",
+          "definition": "Memories the prompt recall or a search showed, each counted once per session at its first show, and those the session then marked used or confirmed, at ranks 1 to 8 (all ranks beside it), split by the kind of the memory. A memory of several kinds counts under each; a memory whose kind was not recorded (shows from before this was recorded, and observations whose facts the recall did not list) counts as unknown, never as a kind. Each kind is judged on its own 20 shows and gives the smallest change it can show.",
+          "unit": "ratio",
+          "aggregation": "raw",
+          "direction": "up",
+          "min_n": 20,
+          "absolute": {
+            "on": ""
+          },
+          "relative": false,
+          "error_class": false,
+          "ci": "none",
+          "scope": "machine",
+          "source": "journal",
+          "action": "A kind used far less than the others is shown without helping: it is a candidate to keep out of the prompt recall.",
+          "command": "backsight stats quality --dev",
+          "dev": true,
+          "family": "quality",
+          "series": "none",
+          "extra": [
+            "by_kind",
             "all_ranks",
             "top_rank"
           ],
@@ -910,7 +941,7 @@
           "id": "bank.churn",
           "label": "Retired, hidden, restored",
           "question": "How many memories were retired, hidden or restored?",
-          "definition": "Forget, retire, hide and restore actions recorded per week.",
+          "definition": "Forget, retire, hide and restore actions recorded per week. Beside them, the memories retired, hidden or forgotten by the kind of the memory, with how often they had been shown, and marked used or confirmed, before: a memory of several kinds counts under each, one whose kind was never recorded as unknown.",
           "unit": "count",
           "aggregation": "raw",
           "direction": "none",
@@ -932,7 +963,8 @@
             "forget",
             "retire",
             "hide",
-            "unhide"
+            "unhide",
+            "by_kind"
           ],
           "drill": "backsight memory stale",
           "n": 0,

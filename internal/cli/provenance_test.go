@@ -151,6 +151,55 @@ func TestSearchRecallJournalsEachMemorysSource(t *testing.T) {
 	}
 }
 
+// The prompt recall journals each memory's kinds with its show (decision
+// 0096 §2): every kind of its facts, sorted; none for an observation
+// listed without its facts or whose facts carry no kind, never a guess.
+func TestPromptShowsJournalEachMemorysKinds(t *testing.T) {
+	home := hookHome(t)
+	recallAnswer = `[{"id":"0b4c2a52-0000-4000-8000-000000000001","text":"Billing keeps PostgreSQL 16.","type":"observation","tags":["project:billing"],"source_fact_ids":["f1"],"scores":{"reranker":0.9}},
+		{"id":"0c4c2a52-0000-4000-8000-000000000002","text":"Deploys run on Fridays.","type":"observation","tags":["project:billing"],"source_fact_ids":["f2","f3"],"scores":{"reranker":0.8}},
+		{"id":"0d4c2a52-0000-4000-8000-000000000003","text":"The cron runs at 02:00.","type":"observation","tags":["project:billing","kind:state"],"scores":{"reranker":0.7}}]`
+	recallSourceFacts = `{"f1":{"tags":["kind:state","source:note"]},"f2":{"tags":["kind:decision","source:chat"]},"f3":{"tags":["kind:state"]}}`
+	prompt(t, home, "s1", longPrompt)
+	shows := eventsOf(journalEvents(t, home), "shows")
+	if len(shows) != 1 || shows[0].Path != "prompt" {
+		t.Fatalf("shows %+v", shows)
+	}
+	got := map[string]string{}
+	for _, it := range shows[0].Items {
+		got[it.ID[:8]] = it.Kinds
+	}
+	if want := map[string]string{"0b4c2a52": "state", "0c4c2a52": "decision+state", "0d4c2a52": ""}; !maps.Equal(got, want) {
+		t.Errorf("kinds %v, want %v", got, want)
+	}
+}
+
+// A memory_search's recall line journals each hit's kinds too.
+func TestSearchRecallJournalsEachMemorysKinds(t *testing.T) {
+	cs, home := creditSession(t)
+	if err := feedback.SetTurn(pathsOf(home).FeedbackDir(), "S", feedback.Turn{ID: "p-7", N: 7, At: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	recallAnswer = `[{"id":"m1","text":"Proj keeps PostgreSQL 16.","type":"observation","tags":["project:proj"],"source_fact_ids":["f1","f2"],"scores":{"reranker":0.72}},
+		{"id":"m2","text":"A raw fact.","type":"world","tags":["project:proj","kind:pitfall"],"scores":{"reranker":0.70}},
+		{"id":"m3","text":"Cut.","type":"observation","tags":["project:proj"],"source_fact_ids":["f9"],"scores":{"reranker":0.69}}]`
+	recallSourceFacts = `{"f1":{"tags":["kind:state","source:chat"]},"f2":{"tags":["kind:lesson","source:note"]}}`
+	if _, isErr := call(t, cs, "memory_search", map[string]any{"queries": []string{"postgres"}}); isErr {
+		t.Fatal("search failed")
+	}
+	evs := recallEvents(t, home)
+	if len(evs) != 1 {
+		t.Fatalf("recall events %+v", evs)
+	}
+	got := map[string]string{}
+	for _, it := range evs[0].Items {
+		got[it.ID] = it.Kinds
+	}
+	if want := map[string]string{"m1": "lesson+state", "m2": "pitfall", "m3": ""}; !maps.Equal(got, want) {
+		t.Errorf("kinds %v, want %v", got, want)
+	}
+}
+
 // memory_search names each hit's source after its kinds, and the project
 // header shows the name through the tag's charset.
 func TestSearchNamesEachHitsSource(t *testing.T) {

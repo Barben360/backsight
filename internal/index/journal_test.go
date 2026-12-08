@@ -88,8 +88,8 @@ func TestJournalRows(t *testing.T) {
 	at := jT0.Add
 	score := ptr(0.9)
 	showEv := feedback.Event{TS: jT0, Kind: "shows", Turn: "t1", Path: "prompt", Items: []feedback.Item{
-		{ID: "m1", Rank: 1, Reranker: 0.5, Project: "p2", Boost: 0.1, RankWithoutBoost: 2, ScoreWithoutBoost: score, Source: "note+session"},
-		{ID: "m2", Rank: 2}, // no project: the line's; no score, no source: NULL
+		{ID: "m1", Rank: 1, Reranker: 0.5, Project: "p2", Boost: 0.1, RankWithoutBoost: 2, ScoreWithoutBoost: score, Source: "note+session", Kinds: "decision+state"},
+		{ID: "m2", Rank: 2}, // no project: the line's; no score, no source, no kinds: NULL
 	}}
 	for _, ev := range []feedback.Event{
 		{TS: jT0, Kind: "turn", Turn: "t1", N: 3, Machine: true},
@@ -103,11 +103,11 @@ func TestJournalRows(t *testing.T) {
 			{Key: skey("m2"), ID: "m2", Outcome: "unknown"},
 		}},
 		{TS: at(5 * time.Second), Kind: "forget", IDs: []string{"m1"}},
-		{TS: at(6 * time.Second), Kind: "retire", IDs: []string{"m1", "m2"}, Verdict: "wrong", Outcome: "invalidated", Note: "note-1"},
+		{TS: at(6 * time.Second), Kind: "retire", IDs: []string{"m1", "m2"}, Verdict: "wrong", Outcome: "invalidated", Note: "note-1", Kinds: "state"},
 		{TS: at(7 * time.Second), Kind: "hide", IDs: []string{"m3"}, Verdict: "outdated", Note: "n:2"},
 		{TS: at(8 * time.Second), Kind: "unhide", IDs: []string{"m3"}, Outcome: "restored"},
 		{TS: at(9 * time.Second), Kind: "recall", Turn: "t1", Path: "search", Flags: []string{feedback.FlagSetChanged}, Items: []feedback.Item{
-			{ID: "m1", Rank: 1, RankWithoutBoost: 3, Reranker: 0.25, Boost: 0.05, ScoreWithoutBoost: ptr(0), Source: "session"},
+			{ID: "m1", Rank: 1, RankWithoutBoost: 3, Reranker: 0.25, Boost: 0.05, ScoreWithoutBoost: ptr(0), Source: "session", Kinds: "lesson"},
 		}},
 		{TS: at(10 * time.Second), Kind: "import", Source: "transcripts", Settled: []feedback.Settled{
 			{Key: "s1|ref|prompt|m1", ID: "m1", At: jT1, Outcome: "credit", Rank: 4},
@@ -129,9 +129,9 @@ func TestJournalRows(t *testing.T) {
 	key := func(id string) string { return fmt.Sprintf("s1|t1|%d|%s", jT0.UnixNano(), id) }
 	e.checkRows("shows", `"offset", pos`, []map[string]any{
 		{"pos": 0, "ts": ms(jT0), "session": "s1", "key": key("m1"), "turn": "t1", "agent": nil, "path": "prompt", "memory_id": "m1", "rank": 1,
-			"reranker": 0.5, "boost": 0.1, "rank_without_boost": 2, "score_without_boost": 0.9, "project": "p2", "source": "note+session"},
+			"reranker": 0.5, "boost": 0.1, "rank_without_boost": 2, "score_without_boost": 0.9, "project": "p2", "source": "note+session", "kinds": "decision+state"},
 		{"pos": 1, "ts": ms(jT0), "session": "s1", "key": key("m2"), "turn": "t1", "agent": nil, "path": "prompt", "memory_id": "m2", "rank": 2,
-			"reranker": nil, "boost": nil, "rank_without_boost": nil, "score_without_boost": nil, "project": "proj", "source": nil},
+			"reranker": nil, "boost": nil, "rank_without_boost": nil, "score_without_boost": nil, "project": "proj", "source": nil, "kinds": nil},
 	})
 	e.checkRows("credits", `"offset", pos`, []map[string]any{
 		{"pos": 0, "ts": ms(at(time.Second)), "session": "s1", "turn": "t1", "agent": "sub1", "project": "proj", "memory_id": "m1", "verdict": "used"},
@@ -146,15 +146,15 @@ func TestJournalRows(t *testing.T) {
 		{"pos": 1, "key": skey("m2"), "memory_id": "m2", "show_at": nil, "outcome": "unknown", "settle_ts": ms(at(4 * time.Second))},
 	})
 	e.checkRows("retirements", `"offset", pos`, []map[string]any{
-		{"pos": 0, "ts": ms(at(5 * time.Second)), "session": "s1", "kind": "forget", "memory_id": "m1", "verdict": nil, "outcome": nil, "note_id": nil},
-		{"pos": 0, "ts": ms(at(6 * time.Second)), "session": "s1", "kind": "retire", "memory_id": "m1", "verdict": "wrong", "outcome": "invalidated", "note_id": "note-1"},
-		{"pos": 1, "ts": ms(at(6 * time.Second)), "session": "s1", "kind": "retire", "memory_id": "m2", "verdict": "wrong", "outcome": "invalidated", "note_id": "note-1"},
-		{"pos": 0, "ts": ms(at(7 * time.Second)), "session": "s1", "kind": "hide", "memory_id": "m3", "verdict": "outdated", "outcome": nil, "note_id": "n:2"},
-		{"pos": 0, "ts": ms(at(8 * time.Second)), "session": "s1", "kind": "unhide", "memory_id": "m3", "verdict": nil, "outcome": "restored", "note_id": nil},
+		{"pos": 0, "ts": ms(at(5 * time.Second)), "session": "s1", "kind": "forget", "memory_id": "m1", "verdict": nil, "outcome": nil, "note_id": nil, "kinds": nil},
+		{"pos": 0, "ts": ms(at(6 * time.Second)), "session": "s1", "kind": "retire", "memory_id": "m1", "verdict": "wrong", "outcome": "invalidated", "note_id": "note-1", "kinds": "state"},
+		{"pos": 1, "ts": ms(at(6 * time.Second)), "session": "s1", "kind": "retire", "memory_id": "m2", "verdict": "wrong", "outcome": "invalidated", "note_id": "note-1", "kinds": "state"},
+		{"pos": 0, "ts": ms(at(7 * time.Second)), "session": "s1", "kind": "hide", "memory_id": "m3", "verdict": "outdated", "outcome": nil, "note_id": "n:2", "kinds": nil},
+		{"pos": 0, "ts": ms(at(8 * time.Second)), "session": "s1", "kind": "unhide", "memory_id": "m3", "verdict": nil, "outcome": "restored", "note_id": nil, "kinds": nil},
 	})
 	e.checkRows("recalls", `"offset", pos`, []map[string]any{
 		{"pos": 0, "ts": ms(at(9 * time.Second)), "session": "s1", "turn": "t1", "agent": nil, "path": "search", "memory_id": "m1", "rank": 1,
-			"rank_without_boost": 3, "reranker": 0.25, "boost": 0.05, "score_without_boost": 0.0, "flags": "set_changed", "source": "session"},
+			"rank_without_boost": 3, "reranker": 0.25, "boost": 0.05, "score_without_boost": 0.0, "flags": "set_changed", "source": "session", "kinds": "lesson"},
 	})
 	e.checkRows("imports", `"offset", pos`, []map[string]any{
 		{"pos": 0, "ts": ms(at(10 * time.Second)), "source": "transcripts", "key": "s1|ref|prompt|m1", "memory_id": "m1", "at": ms(jT1), "outcome": "credit", "rank": 4},
@@ -409,6 +409,39 @@ func TestJournalSourceGuard(t *testing.T) {
 	}
 	if got := col(`SELECT memory_id || '=' || ifnull(source, 'NULL') AS s FROM recalls ORDER BY pos`); !slices.Equal(got, []string{"s1=other", "s2=import", "s3=NULL"}) {
 		t.Errorf("recall sources %v", got)
+	}
+}
+
+// A memory's kinds are kind words, sorted and each once, joined by "+":
+// free text, a capital, words out of order or twice, the word unknown
+// read as other, on a show, a search's recall line and a retirement alike;
+// none recorded stays NULL (counted as unknown, never as a kind).
+func TestJournalKindsGuard(t *testing.T) {
+	e := newEnv(t)
+	e.appendJ(feedback.Event{TS: jT0, Kind: "shows", Path: "search", Turn: "t", Items: []feedback.Item{
+		{ID: "k1", Kinds: "the user said so"}, {ID: "k2", Kinds: "state+decision"}, {ID: "k3", Kinds: "state+state"},
+		{ID: "k4", Kinds: "State"}, {ID: "k5", Kinds: "decision+pitfall+state"}, {ID: "k6", Kinds: "unknown"}, {ID: "k7"}}})
+	e.appendJ(feedback.Event{TS: jT0, Kind: "recall", Path: "search", Turn: "t", Items: []feedback.Item{
+		{ID: "k1", Kinds: "+state"}, {ID: "k2", Kinds: "lesson"}, {ID: "k3"}}})
+	e.appendJ(feedback.Event{TS: jT0, Kind: "retire", IDs: []string{"k1"}, Kinds: "a b"})
+	e.appendJ(feedback.Event{TS: jT0, Kind: "forget", IDs: []string{"k2", "k3"}, Kinds: "state"})
+	e.ingest()
+	col := func(q string) []string {
+		var out []string
+		for _, r := range e.rowsOf(q) {
+			out = append(out, fmt.Sprint(r["s"]))
+		}
+		return out
+	}
+	if got := col(`SELECT memory_id || '=' || ifnull(kinds, 'NULL') AS s FROM shows ORDER BY pos`); !slices.Equal(got, []string{
+		"k1=other", "k2=other", "k3=other", "k4=other", "k5=decision+pitfall+state", "k6=other", "k7=NULL"}) {
+		t.Errorf("show kinds %v", got)
+	}
+	if got := col(`SELECT memory_id || '=' || ifnull(kinds, 'NULL') AS s FROM recalls ORDER BY pos`); !slices.Equal(got, []string{"k1=other", "k2=lesson", "k3=NULL"}) {
+		t.Errorf("recall kinds %v", got)
+	}
+	if got := col(`SELECT memory_id || '=' || ifnull(kinds, 'NULL') AS s FROM retirements ORDER BY ts, "offset", pos`); !slices.Equal(got, []string{"k1=other", "k2=state", "k3=state"}) {
+		t.Errorf("retirement kinds %v", got)
 	}
 }
 

@@ -54,6 +54,10 @@ type statesResult struct {
 }
 
 // Reasons a fact saying an item is still open is left undecided.
+// stateKind is the one kind the check retires: its retirement records
+// keep it.
+const stateKind = "state"
+
 const (
 	skipSaysDone       = "says_done"            // it also says the item was merged or closed since
 	skipNoRepository   = "no_repository"        // a bare ref, and no project to find its repository by
@@ -213,13 +217,13 @@ func newMemoryStatesCmd(e *env) *cobra.Command {
 				}
 				for _, f := range res.Outdated {
 					if err := cl.Invalidate(ctx, bank, f.ID, retireReason(f), false); err != nil {
-						journalForget(res.Retired)
+						journalForgetKinds(res.Retired, stateKind)
 						return e.report("memory states", res, func() string { return statesText(res, retire) },
 							&output.Error{Code: output.Partial, Message: fmt.Sprintf("retired %d of %d, then: %v; run it again to retire the rest", len(res.Retired), len(res.Outdated), err)})
 					}
 					res.Retired = append(res.Retired, f.ID)
 				}
-				journalForget(res.Retired)
+				journalForgetKinds(res.Retired, stateKind)
 			}
 			return e.emit("memory states", res, func() string { return statesText(res, retire) })
 		},
@@ -269,7 +273,7 @@ func checkStates(ctx context.Context, facts []hindsight.Memory, projects, owners
 		}
 		// A fact that is also a decision, convention, pitfall, lesson or
 		// correction keeps a durable part a retirement would lose.
-		if kinds, _ := recall.KindsOf(m.Tags); !slices.Equal(kinds, []string{"state"}) {
+		if kinds, _ := recall.KindsOf(m.Tags); !slices.Equal(kinds, []string{stateKind}) {
 			res.Skipped[skipMixedKind]++
 			continue
 		}

@@ -159,6 +159,11 @@ func TestMemoryStatesRetireInvalidatesWithGitHubsAnswerAsEvidence(t *testing.T) 
 	if !strings.Contains(got, want) || strings.Contains(got, "open1") {
 		t.Errorf("calls:\n%s\nwant:\n%s", got, want)
 	}
+	// The retirement record keeps the memory's kind: the check retires
+	// state-only facts alone.
+	if ev := eventsOf(journalEvents(t, home), "forget"); len(ev) != 1 || !slices.Equal(ev[0].IDs, []string{"url1"}) || ev[0].Kinds != "state" {
+		t.Errorf("journal: %+v", ev)
+	}
 	if code, out, _ := run(t, "forget", "--restore", "url1"); code != output.OK || !strings.Contains(strings.Join(curation, "\n"), `"state":"valid"`) {
 		t.Errorf("restore: exit %d\n%s", code, out)
 	}

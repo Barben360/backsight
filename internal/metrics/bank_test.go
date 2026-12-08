@@ -313,7 +313,9 @@ func TestChurnPerWeek(t *testing.T) {
 	if !reflect.DeepEqual(m.Series, wantSeries) {
 		t.Errorf("series = %+v, want %+v", m.Series, wantSeries)
 	}
-	wantExtra := map[string]any{"forget": int64(2), "retire": int64(0), "hide": int64(1), "unhide": int64(1)}
+	// by_kind: the two forgets and the hide, none of known kind
+	wantExtra := map[string]any{"forget": int64(2), "retire": int64(0), "hide": int64(1), "unhide": int64(1),
+		"by_kind": map[string]retiredCell{"unknown": {Retired: 3}}}
 	if !reflect.DeepEqual(m.Extra, wantExtra) {
 		t.Errorf("extra = %v, want %v", m.Extra, wantExtra)
 	}
