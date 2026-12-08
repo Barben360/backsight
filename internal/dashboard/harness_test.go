@@ -137,7 +137,7 @@ const servedRenderTimeout = time.Hour
 // servedBound raises the render bound to servedRenderTimeout for the
 // test, unless it set its own first (the tests of the "too slow" answer,
 // at 20 ms): under -race on a busy CI runner a view can take longer than
-// the 10 s a user waits, and the page answers 503 (issue 248,
+// the 30 s a user waits, and the page answers 503 (issue 248,
 // TestPagesShowNoJargon).
 func servedBound(t *testing.T) {
 	t.Helper()
@@ -265,8 +265,8 @@ func cookieHdr(c *http.Cookie) []string { return []string{"Cookie", c.Name + "="
 // runs, unless the test set its own bound first, and the shipped bound
 // is back once the test ends.
 func TestHarnessBoundsRequestsAsServedNotFast(t *testing.T) {
-	if prodRenderTimeout != 10*time.Second || servedRenderTimeout <= prodRenderTimeout {
-		t.Fatalf("shipped bound %v, served bound %v: want 10 s and more", prodRenderTimeout, servedRenderTimeout)
+	if prodRenderTimeout != 30*time.Second || servedRenderTimeout <= prodRenderTimeout {
+		t.Fatalf("shipped bound %v, served bound %v: want 30 s and more", prodRenderTimeout, servedRenderTimeout)
 	}
 	t.Run("the shipped bound", func(t *testing.T) {
 		dataHarness(t)

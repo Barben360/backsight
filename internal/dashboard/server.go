@@ -196,7 +196,7 @@ func Start(ctx context.Context, cfg Config) (_ *Server, err error) {
 		Handler:                      s.guard(s.routes()),
 		ReadHeaderTimeout:            5 * time.Second,
 		ReadTimeout:                  10 * time.Second,
-		WriteTimeout:                 15 * time.Second,
+		WriteTimeout:                 renderTimeout + 15*time.Second, // past the render bound: the timeout page is written too
 		IdleTimeout:                  60 * time.Second,
 		MaxHeaderBytes:               16384,
 		DisableGeneralOptionsHandler: true, // "OPTIONS *" reaches the guard: 405

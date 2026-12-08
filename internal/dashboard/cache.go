@@ -22,9 +22,15 @@ var (
 	doctorBound = 30 * time.Second // how long a doctor run may take
 )
 
-// renderTimeout bounds each authenticated request and each shared
-// computation of a view.
-var renderTimeout = 10 * time.Second
+// renderTimeout bounds each authenticated request: a page not ready by
+// then is answered "took too long". The Overview, Pipeline and System wait
+// for a doctor run, 7 to 11 s on a large bank (issue 374).
+var renderTimeout = 30 * time.Second
+
+// computeGrace is how much longer than renderTimeout a shared computation
+// of a view may run: a request that gives up leaves it running, and the
+// retry is served the result it keeps.
+var computeGrace = 30 * time.Second
 
 // SetRenderTimeout replaces renderTimeout and returns the function that
 // restores it. For tests of other packages that serve every page and mean
@@ -62,8 +68,9 @@ func cacheKey(view, id string, p views.Params) string {
 
 // resultCache keeps each view's result resultTTL and shares a computation
 // among the callers of one key. The computation runs detached under base,
-// bounded by renderTimeout: a caller that leaves (a closed tab, its own
-// timeout) does not cancel it for the others. Errors are never kept.
+// bounded by renderTimeout plus computeGrace: a caller that leaves (a closed
+// tab, its own timeout) does not cancel it for the others, and its result
+// is kept for the next. Errors are never kept.
 type resultCache struct {
 	now   func() time.Time
 	base  context.Context
@@ -101,7 +108,7 @@ func (c *resultCache) get(ctx context.Context, key string, compute func(context.
 	call, joined := c.calls[key]
 	if !joined {
 		call = &resultCall{done: make(chan struct{})}
-		if !c.spawn(func() { c.run(key, call, now, compute) }) {
+		if !c.spawn(func() { c.run(key, call, compute) }) {
 			c.mu.Unlock()
 			return metrics.Result{}, context.Canceled
 		}
@@ -122,16 +129,17 @@ func (c *resultCache) get(ctx context.Context, key string, compute func(context.
 	}
 }
 
-// run computes key's result, keeps it when it succeeded (as of at, the
-// miss) and hands it to every caller waiting.
-func (c *resultCache) run(key string, call *resultCall, at time.Time, compute func(context.Context) (metrics.Result, error)) {
-	ctx, cancel := context.WithTimeout(c.base, renderTimeout)
+// run computes key's result, keeps it when it succeeded (as of its end:
+// a computation that outlasted its caller is not born stale) and hands it
+// to every caller waiting.
+func (c *resultCache) run(key string, call *resultCall, compute func(context.Context) (metrics.Result, error)) {
+	ctx, cancel := context.WithTimeout(c.base, renderTimeout+computeGrace)
 	call.res, call.err = compute(ctx)
 	cancel()
 	c.mu.Lock()
 	delete(c.calls, key)
 	if call.err == nil {
-		c.store(key, call.res, at)
+		c.store(key, call.res, c.now())
 	}
 	c.mu.Unlock()
 	close(call.done)

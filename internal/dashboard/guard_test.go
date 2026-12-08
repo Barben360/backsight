@@ -456,7 +456,7 @@ func TestServerLimits(t *testing.T) {
 	}{
 		{"ReadHeaderTimeout", srv.ReadHeaderTimeout, 5 * time.Second},
 		{"ReadTimeout", srv.ReadTimeout, 10 * time.Second},
-		{"WriteTimeout", srv.WriteTimeout, 15 * time.Second},
+		{"WriteTimeout", srv.WriteTimeout, renderTimeout + 15*time.Second}, // past the render bound, the harness's or the shipped 30 s
 		{"IdleTimeout", srv.IdleTimeout, 60 * time.Second},
 	} {
 		if c.got != c.want {
