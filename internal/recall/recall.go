@@ -51,6 +51,11 @@ type Engine struct {
 	// neither. Nil, or a nil answer (nothing learned): no boost, nothing
 	// dropped, and no RankWithoutBoost.
 	Adjust func(ids []string) map[string]Adjustment
+	// DateTiebreak: hits whose reranker scores are within this of the
+	// best hit of their group are ordered among themselves newer date
+	// first, taking the group's scores in that order (decision 0096 §3,
+	// recall.date_tiebreak); 0 is off: score, then id, as before.
+	DateTiebreak float64
 }
 
 // Adjustment is what Engine.Adjust learned of one memory.
@@ -84,6 +89,12 @@ type Query struct {
 	// the recalls whose hits are injected with their source (decision
 	// 0089 P2). A raw fact's Source comes from its own tags either way.
 	Provenance bool
+	// SkipKinds: a hit whose every known kind is in the list is left out,
+	// its place going to the next hit (decision 0096 §3,
+	// recall.prompt_skip_kinds): the recalls injected unasked (prompt,
+	// gate, failure). A hit of unknown kinds is kept. Needs Provenance or
+	// Kinds for an observation's kinds to be known. Empty: nothing left out.
+	SkipKinds []string
 }
 
 // Hit is one merged result.
@@ -136,6 +147,10 @@ type Hit struct {
 	// of the answer, or facts carrying no kind tag), never a guess. Not
 	// part of any output.
 	ShownKinds []string `json:"-"`
+	// Group: the reranker score of the first hit of the group the date
+	// tie-break put the hit in (Engine.DateTiebreak); 0 when it was
+	// alone. Not part of any output.
+	Group float64 `json:"-"`
 }
 
 // ScopeMeta is how one scope's calls went (telemetry, A.4).
@@ -164,6 +179,11 @@ type Result struct {
 	// not because it was refused or the caller's context ended; another
 	// scope may have answered.
 	TimedOut bool `json:"timed_out,omitempty"`
+	// Moved: the hits returned whose place the date tie-break changed
+	// (Engine.DateTiebreak); Skipped: the hits SkipKinds left out that
+	// the floors would have kept (telemetry).
+	Moved   int `json:"moved,omitempty"`
+	Skipped int `json:"skipped,omitempty"`
 }
 
 type scope struct {
@@ -282,9 +302,12 @@ func (e *Engine) Search(ctx context.Context, q Query) Result {
 			res.TimedOut = res.TimedOut || a.err != nil
 		}
 	}
-	res.Hits = e.adjust(best, q.MinScore)
+	res.Hits, res.Skipped = e.adjust(best, q)
 	if q.Limit > 0 && len(res.Hits) > q.Limit {
 		res.Hits = res.Hits[:q.Limit]
+	}
+	if e.DateTiebreak > 0 {
+		res.Moved = moved(res.Hits)
 	}
 	res.QueryHits = queryHits(answers, len(q.Queries), res.Hits)
 	return res
@@ -314,23 +337,21 @@ func queryHits(answers []answer, n int, hits []Hit) []int {
 
 // adjust applies Engine.Adjust, asked once with every merged hit's id
 // (sorted), after the floors on the server's score: hidden ones are
-// dropped, each boost is added to its score, which MinScore then sees.
-// The hits come best first, those drawn from the same fact as a better
-// one collapsed into it (collapseSameFact). When Adjust answered, each
-// carries its RankWithoutBoost: its place in the list returned without
-// any boost (MinScore on the unboosted score, collapsed the same way), 0
-// for a hit the boost lifted over MinScore or out from under a better
+// dropped, each boost is added to its score, which q.MinScore then sees.
+// The hits q.SkipKinds leaves out go next (skipped counts those the
+// floor would have kept). The hits come best first (rankOrder), those
+// drawn from the same fact as a better one collapsed into it
+// (collapseSameFact). When Adjust answered, each carries its
+// RankWithoutBoost: its place in the list returned without any boost
+// (MinScore on the unboosted score, ranked and collapsed the same way),
+// 0 for a hit the boost lifted over MinScore or out from under a better
 // hit of its fact.
-func (e *Engine) adjust(best map[string]Hit, minScore float64) []Hit {
-	type scored struct {
-		hit  Hit
-		base float64 // the score without the boost
-	}
+func (e *Engine) adjust(best map[string]Hit, q Query) (hits []Hit, skipped int) {
 	var learned map[string]Adjustment
 	if e.Adjust != nil && len(best) > 0 {
 		learned = e.Adjust(slices.Sorted(maps.Keys(best)))
 	}
-	var all []scored
+	var all []scoredHit
 	for _, h := range best {
 		base := h.Score
 		if a := learned[h.ID]; a.Hidden {
@@ -338,23 +359,24 @@ func (e *Engine) adjust(best map[string]Hit, minScore float64) []Hit {
 		} else if b := round4(a.Boost); b != 0 {
 			h.Boost, h.Score = b, round4(h.Score+b)
 		}
-		all = append(all, scored{h, base})
-	}
-	byScore := func(score func(scored) float64) func(a, b scored) int {
-		return func(a, b scored) int {
-			if c := cmp.Compare(score(b), score(a)); c != 0 {
-				return c
+		if skipKind(h.ShownKinds, q.SkipKinds) {
+			if h.Score >= q.MinScore {
+				skipped++
 			}
-			return strings.Compare(a.hit.ID, b.hit.ID)
+			continue
 		}
+		all = append(all, scoredHit{hit: h, base: base, rank: h.Score, rankBase: base})
+	}
+	if e.DateTiebreak > 0 {
+		e.group(all, q.Current)
 	}
 	var rankWithoutBoost map[string]int
 	if learned != nil {
-		slices.SortFunc(all, byScore(func(s scored) float64 { return s.base }))
+		slices.SortFunc(all, e.rankOrder(func(r scoredHit) float64 { return r.rankBase }, func(r scoredHit) float64 { return r.base }))
 		var plain []Hit
-		for _, s := range all {
-			if s.base >= minScore {
-				plain = append(plain, s.hit)
+		for _, r := range all {
+			if r.base >= q.MinScore {
+				plain = append(plain, r.hit)
 			}
 		}
 		rankWithoutBoost = map[string]int{}
@@ -362,15 +384,131 @@ func (e *Engine) adjust(best map[string]Hit, minScore float64) []Hit {
 			rankWithoutBoost[h.ID] = i + 1
 		}
 	}
-	slices.SortFunc(all, byScore(func(s scored) float64 { return s.hit.Score }))
-	var hits []Hit
-	for _, s := range all {
-		if s.hit.Score >= minScore {
-			s.hit.RankWithoutBoost = rankWithoutBoost[s.hit.ID]
-			hits = append(hits, s.hit)
+	slices.SortFunc(all, e.rankOrder(func(r scoredHit) float64 { return r.rank }, func(r scoredHit) float64 { return r.hit.Score }))
+	for _, r := range all {
+		if r.hit.Score >= q.MinScore {
+			r.hit.RankWithoutBoost = rankWithoutBoost[r.hit.ID]
+			hits = append(hits, r.hit)
 		}
 	}
-	return collapseSameFact(hits)
+	return collapseSameFact(hits), skipped
+}
+
+// scoredHit is a hit with the scores it ranks by: rank with the learned
+// boost, rankBase without; its real scores (Score, base) unless the date
+// tie-break is on (group: its slot's).
+type scoredHit struct {
+	hit            Hit
+	base           float64 // the score without the learned boost
+	rank, rankBase float64
+}
+
+// group is the date tie-break's grouping (decision 0096 §3): by reranker
+// score, best first, the best hit not yet grouped opens a group, which
+// every following hit within DateTiebreak of that first one joins. Within
+// a group the newer date (none counts oldest), then the own score, then
+// the id decide the order, and the members take the group's own reranker
+// scores in that order, best first: slots, so the group lends no score
+// and a hit outside it meets the same scores as without the tie-break.
+// Each hit then ranks with its slot's score plus its own current-project
+// and learned boosts, rounded as Score is. The floors still read the real
+// scores.
+func (e *Engine) group(all []scoredHit, current string) {
+	slices.SortFunc(all, func(a, b scoredHit) int {
+		if c := cmp.Compare(b.hit.Reranker, a.hit.Reranker); c != 0 {
+			return c
+		}
+		return strings.Compare(a.hit.ID, b.hit.ID)
+	})
+	for start := 0; start < len(all); {
+		lead := all[start].hit.Reranker
+		end := start + 1
+		// a hair under the margin still joins: 0.995 − 0.985 is not
+		// 0.01 in floating point
+		for end < len(all) && lead-all[end].hit.Reranker <= e.DateTiebreak+1e-9 {
+			end++
+		}
+		members := all[start:end]
+		slots := make([]float64, len(members)) // the group's scores, best first
+		for i, r := range members {
+			slots[i] = r.hit.Reranker
+		}
+		slices.SortFunc(members, func(a, b scoredHit) int {
+			if c := b.hit.Date.Compare(a.hit.Date); c != 0 {
+				return c
+			}
+			if c := cmp.Compare(b.hit.Reranker, a.hit.Reranker); c != 0 {
+				return c
+			}
+			return strings.Compare(a.hit.ID, b.hit.ID)
+		})
+		for i := range members {
+			r := &members[i]
+			if len(members) > 1 {
+				r.hit.Group = lead
+			}
+			base := round4(slots[i] + e.projectBoost(r.hit.Project, current))
+			r.rankBase, r.rank = base, base
+			if r.hit.Boost != 0 {
+				r.rank = round4(base + r.hit.Boost)
+			}
+		}
+		start = end
+	}
+}
+
+// rankOrder sorts best first by the score rank gives (with the date
+// tie-break, a group's), then, with the tie-break, by the newer date (no
+// date counts oldest) and by the hit's own score (own: equal dates keep
+// the reranker's order), then by id.
+func (e *Engine) rankOrder(rank, own func(scoredHit) float64) func(a, b scoredHit) int {
+	return func(a, b scoredHit) int {
+		if c := cmp.Compare(rank(b), rank(a)); c != 0 {
+			return c
+		}
+		if e.DateTiebreak > 0 {
+			if c := b.hit.Date.Compare(a.hit.Date); c != 0 {
+				return c
+			}
+			if c := cmp.Compare(own(b), own(a)); c != 0 {
+				return c
+			}
+		}
+		return strings.Compare(a.hit.ID, b.hit.ID)
+	}
+}
+
+// moved counts the hits whose place differs from the one ranking them by
+// score, then id, would give them: what the date tie-break moved.
+func moved(hits []Hit) int {
+	plain := slices.Clone(hits)
+	slices.SortStableFunc(plain, func(a, b Hit) int {
+		if c := cmp.Compare(b.Score, a.Score); c != 0 {
+			return c
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	n := 0
+	for i := range hits {
+		if hits[i].ID != plain[i].ID {
+			n++
+		}
+	}
+	return n
+}
+
+// skipKind: every kind of a hit is in skip; false for a hit of unknown
+// kinds (nil) and for an empty list.
+func skipKind(kinds, skip []string) bool {
+	if len(kinds) == 0 || len(skip) == 0 {
+		return false
+	}
+	for _, k := range kinds {
+		if !slices.Contains(skip, k) {
+			return false
+		}
+	}
+	return true
 }
 
 // round4 rounds v to 4 decimals; + 0 turns a negative zero into 0.
@@ -457,21 +595,25 @@ func (e *Engine) near(q Query, project string) bool {
 
 func (e *Engine) hit(r hindsight.RecallHit, scope, current string) Hit {
 	h := Hit{ID: r.ID, Text: strings.TrimSpace(r.Text), Project: ProjectOf(r.Tags), Type: r.Type, Scope: scope, Reranker: r.Scores.Reranker}
-	h.Score = h.Reranker
-	if h.Project != "" && h.Project == current {
-		if e.Boost > 0 {
-			h.Score += e.Boost
-		} else {
-			h.Score += ProjectBoost
-		}
-	}
-	h.Score = float64(int(h.Score*10000+0.5)) / 10000
+	h.Score = float64(int((h.Reranker+e.projectBoost(h.Project, current))*10000+0.5)) / 10000
 	at, mentioned := EventDate(hindsight.ServerTime(r.OccurredStart), r.SourceEventAt, hindsight.ServerTime(r.MentionedAt))
 	if !at.IsZero() {
 		now := e.now()
 		h.Date, h.Mentioned, h.Age = at.In(now.Location()), mentioned, ageAt(at, now)
 	}
 	return h
+}
+
+// projectBoost is what a hit of project gets for being the current
+// project's: Engine.Boost, ProjectBoost when unset; 0 for another.
+func (e *Engine) projectBoost(project, current string) float64 {
+	switch {
+	case project == "" || project != current:
+		return 0
+	case e.Boost > 0:
+		return e.Boost
+	}
+	return ProjectBoost
 }
 
 func (e *Engine) now() time.Time {

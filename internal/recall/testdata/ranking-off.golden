@@ -1,0 +1,290 @@
+prompt
+{
+  "hits": [
+    {
+      "id": "old-pin",
+      "text": "backsight pins Hindsight 1.1.0.",
+      "project": "backsight",
+      "type": "observation",
+      "scope": "project",
+      "score": 1.0452,
+      "reranker": 0.9952,
+      "rank_without_boost": 1,
+      "date": "2026-10-10T10:00:00Z",
+      "age": "8w",
+      "source": "session"
+    },
+    {
+      "id": "new-pin",
+      "text": "backsight pins Hindsight 1.3.1, moved from 1.2.0.",
+      "project": "backsight",
+      "type": "observation",
+      "scope": "project",
+      "score": 1.0411,
+      "reranker": 0.9911,
+      "rank_without_boost": 2,
+      "date": "2026-12-01T10:00:00Z",
+      "age": "7d",
+      "source": "note",
+      "same_fact": [
+        "facet"
+      ]
+    },
+    {
+      "id": "merged",
+      "text": "PR 412 merged as commit abc123.",
+      "project": "backsight",
+      "type": "observation",
+      "scope": "project",
+      "score": 1.0405,
+      "reranker": 0.9905,
+      "rank_without_boost": 3,
+      "date": "2026-12-02T10:00:00Z",
+      "age": "6d",
+      "source": "session"
+    },
+    {
+      "id": "mixed",
+      "text": "The pin moved because 1.2.0 kept stale text; merged in PR 414.",
+      "project": "backsight",
+      "type": "observation",
+      "scope": "project",
+      "score": 1,
+      "reranker": 0.95,
+      "rank_without_boost": 4,
+      "date": "2026-11-20T10:00:00Z",
+      "age": "2w",
+      "source": "session"
+    },
+    {
+      "id": "other",
+      "text": "infra pins Postgres 16.",
+      "project": "infra",
+      "type": "observation",
+      "scope": "project",
+      "score": 0.993,
+      "reranker": 0.993,
+      "rank_without_boost": 5,
+      "date": "2026-12-05T10:00:00Z",
+      "age": "3d",
+      "source": "session"
+    },
+    {
+      "id": "undated",
+      "text": "Deploys use the blue pool.",
+      "project": "backsight",
+      "type": "observation",
+      "scope": "project",
+      "score": 0.94,
+      "reranker": 0.9,
+      "boost": -0.01,
+      "rank_without_boost": 6,
+      "source": "session"
+    },
+    {
+      "id": "cut",
+      "text": "Its facts were cut.",
+      "project": "backsight",
+      "type": "observation",
+      "scope": "project",
+      "score": 0.9,
+      "reranker": 0.85,
+      "rank_without_boost": 7,
+      "date": "2026-11-25T10:00:00Z",
+      "age": "13d"
+    }
+  ],
+  "scopes": {
+    "global": {
+      "ok": true,
+      "ms": 0,
+      "raw": 8
+    },
+    "project": {
+      "ok": true,
+      "ms": 0,
+      "raw": 8
+    }
+  },
+  "raw": false,
+  "query_hits": [
+    7
+  ]
+}
+search
+{
+  "hits": [
+    {
+      "id": "old-pin",
+      "text": "backsight pins Hindsight 1.1.0.",
+      "project": "backsight",
+      "type": "observation",
+      "scope": "project",
+      "score": 1.0452,
+      "reranker": 0.9952,
+      "rank_without_boost": 1,
+      "date": "2026-10-10T10:00:00Z",
+      "age": "8w",
+      "kinds": [
+        "decision"
+      ],
+      "source": "session"
+    },
+    {
+      "id": "new-pin",
+      "text": "backsight pins Hindsight 1.3.1, moved from 1.2.0.",
+      "project": "backsight",
+      "type": "observation",
+      "scope": "project",
+      "score": 1.0411,
+      "reranker": 0.9911,
+      "rank_without_boost": 2,
+      "date": "2026-12-01T10:00:00Z",
+      "age": "7d",
+      "kinds": [
+        "decision"
+      ],
+      "source": "note",
+      "same_fact": [
+        "facet"
+      ]
+    },
+    {
+      "id": "merged",
+      "text": "PR 412 merged as commit abc123.",
+      "project": "backsight",
+      "type": "observation",
+      "scope": "project",
+      "score": 1.0405,
+      "reranker": 0.9905,
+      "rank_without_boost": 3,
+      "date": "2026-12-02T10:00:00Z",
+      "age": "6d",
+      "kinds": [
+        "state"
+      ],
+      "source": "session"
+    },
+    {
+      "id": "mixed",
+      "text": "The pin moved because 1.2.0 kept stale text; merged in PR 414.",
+      "project": "backsight",
+      "type": "observation",
+      "scope": "project",
+      "score": 1,
+      "reranker": 0.95,
+      "rank_without_boost": 4,
+      "date": "2026-11-20T10:00:00Z",
+      "age": "2w",
+      "kinds": [
+        "lesson",
+        "state"
+      ],
+      "source": "session"
+    },
+    {
+      "id": "other",
+      "text": "infra pins Postgres 16.",
+      "project": "infra",
+      "type": "observation",
+      "scope": "project",
+      "score": 0.993,
+      "reranker": 0.993,
+      "rank_without_boost": 5,
+      "date": "2026-12-05T10:00:00Z",
+      "age": "3d",
+      "kinds": [
+        "convention"
+      ],
+      "source": "session"
+    },
+    {
+      "id": "undated",
+      "text": "Deploys use the blue pool.",
+      "project": "backsight",
+      "type": "observation",
+      "scope": "project",
+      "score": 0.94,
+      "reranker": 0.9,
+      "boost": -0.01,
+      "rank_without_boost": 6,
+      "kinds": [
+        "convention"
+      ],
+      "source": "session"
+    },
+    {
+      "id": "cut",
+      "text": "Its facts were cut.",
+      "project": "backsight",
+      "type": "observation",
+      "scope": "project",
+      "score": 0.9,
+      "reranker": 0.85,
+      "rank_without_boost": 7,
+      "date": "2026-11-25T10:00:00Z",
+      "age": "13d"
+    }
+  ],
+  "scopes": {
+    "global": {
+      "ok": true,
+      "ms": 0,
+      "raw": 8
+    },
+    "project": {
+      "ok": true,
+      "ms": 0,
+      "raw": 8
+    }
+  },
+  "raw": false,
+  "query_hits": [
+    7
+  ]
+}
+store
+{
+  "hits": [
+    {
+      "id": "old-pin",
+      "text": "backsight pins Hindsight 1.1.0.",
+      "project": "backsight",
+      "type": "observation",
+      "scope": "project",
+      "score": 1.0452,
+      "reranker": 0.9952,
+      "rank_without_boost": 1,
+      "date": "2026-10-10T10:00:00Z",
+      "age": "8w"
+    },
+    {
+      "id": "new-pin",
+      "text": "backsight pins Hindsight 1.3.1, moved from 1.2.0.",
+      "project": "backsight",
+      "type": "observation",
+      "scope": "project",
+      "score": 1.0411,
+      "reranker": 0.9911,
+      "rank_without_boost": 2,
+      "date": "2026-12-01T10:00:00Z",
+      "age": "7d"
+    }
+  ],
+  "scopes": {
+    "global": {
+      "ok": true,
+      "ms": 0,
+      "raw": 8
+    },
+    "project": {
+      "ok": true,
+      "ms": 0,
+      "raw": 8
+    }
+  },
+  "raw": false,
+  "query_hits": [
+    2
+  ]
+}

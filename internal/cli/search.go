@@ -54,7 +54,8 @@ func newEngine(cfg config.Config, sec config.Secrets) (*recall.Engine, error) {
 	if err != nil {
 		return nil, blocked(err)
 	}
-	return &recall.Engine{Client: cl, Bank: cfg.Server.Bank, Transverse: cfg.Projects.Transverse, Timeout: recallTimeout, Now: now, Boost: cfg.Recall.ProjectBoost}, nil
+	return &recall.Engine{Client: cl, Bank: cfg.Server.Bank, Transverse: cfg.Projects.Transverse, Timeout: recallTimeout, Now: now, Boost: cfg.Recall.ProjectBoost,
+		DateTiebreak: cfg.Recall.DateTiebreak}, nil
 }
 
 // searchMemory is memory_search's engine, shared by the CLI and MCP: the

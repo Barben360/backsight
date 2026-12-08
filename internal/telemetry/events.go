@@ -36,6 +36,12 @@ type Prompt struct {
 	CutCount  int `json:"cut_count,omitempty"`
 	CutSize   int `json:"cut_size,omitempty"`
 	Shortened int `json:"shortened,omitempty"`
+	// What the ranking rules did to the recall (decision 0096 §3): the
+	// hits the date tie-break moved among those the search returned
+	// (Moved, recall.date_tiebreak) and the hits left out for their kind
+	// (Skipped, recall.prompt_skip_kinds).
+	Moved   int `json:"moved,omitempty"`
+	Skipped int `json:"skipped,omitempty"`
 }
 
 // Store is one backsight store or memory_store call: saved, updated (the

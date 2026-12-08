@@ -149,9 +149,9 @@ func TestDecidedOnlyByAMargin(t *testing.T) {
 	}
 }
 
-// Only the cases the baseline won by a decided margin are gated: one won
-// by a tie's order (memory ids) flipping is reported, not a failure; a
-// decided one flipping is.
+// Only the cases the baseline won by a decided margin are gated one by
+// one: one won by a tie's order (memory ids) flipping fails only through
+// current-first@1; a decided one flipping is named.
 func TestCheckGatesOnlyDecidedCases(t *testing.T) {
 	base := Evaluate(testCases, map[string][]Ranked{
 		"runners": hits("CI runs on GitHub-hosted runners.", 0.9, "CI runs on self-hosted runners.", 0.5),
@@ -161,14 +161,14 @@ func TestCheckGatesOnlyDecidedCases(t *testing.T) {
 		"runners": hits("CI runs on GitHub-hosted runners.", 0.9, "CI runs on self-hosted runners.", 0.5),
 		"release": hits("The latest release is v1.9.0.", 0.95, "The latest release is v1.10.0.", 0.95),
 	})
-	if fails := Check(tieFlipped, base); len(fails) != 0 {
-		t.Errorf("a tie-won case flipping fails the gate: %v", fails)
+	if fails := Check(tieFlipped, base); len(fails) != 1 || !strings.HasPrefix(fails[0], "current-first@1") {
+		t.Errorf("a tie-won case flipping: failures %q, want current-first@1 alone", fails)
 	}
 	decidedFlipped := Evaluate(testCases, map[string][]Ranked{
 		"runners": hits("CI runs on self-hosted runners.", 0.9, "CI runs on GitHub-hosted runners.", 0.5),
 		"release": hits("The latest release is v1.10.0.", 0.95, "The latest release is v1.9.0.", 0.95),
 	})
-	if fails := Check(decidedFlipped, base); len(fails) != 1 || !strings.HasPrefix(fails[0], "runners: current-first") {
+	if fails := Check(decidedFlipped, base); len(fails) != 2 || !strings.HasPrefix(fails[0], "runners: current-first") {
 		t.Errorf("a decided case flipping: failures %q", fails)
 	}
 }
@@ -233,5 +233,61 @@ func TestFixtureIsWellFormed(t *testing.T) {
 	}
 	if b.CurrentFirstAt1 < 0 || b.CurrentFirstAt1 > 1 || b.StaleInTop3 < 0 || b.StaleInTop3 > 1 || b.Cases != len(cases) {
 		t.Errorf("baseline %+v for %d cases", b, len(cases))
+	}
+}
+
+// grouped is a hit the date tie-break ranked with its group's first
+// reranker score, lead (0: its own).
+func grouped(text string, score, lead float64) Ranked {
+	return Ranked{Text: text, Score: score, Reranker: score, Group: lead}
+}
+
+// A current value the date ranked first within its group is decided when
+// both values sit far enough inside the margin that a drift of
+// DecidedMargin keeps them grouped; narrowly inside, it is reported as
+// won by date, not gated; without the tie-break nothing is won by date.
+func TestDateWinIsDecidedWellInsideTheMargin(t *testing.T) {
+	const margin = 0.01
+	rankings := map[string][]Ranked{
+		// the superseded value leads the group, the current one 0.003 under it
+		"runners": {grouped("CI runs on GitHub-hosted runners.", 0.987, 0.99), grouped("CI runs on self-hosted runners.", 0.99, 0)},
+		// 0.008 under the lead: grouped, but a drift of 0.005 splits them
+		"release": {grouped("The latest release is v1.10.0.", 0.982, 0.99), grouped("The latest release is v1.9.0.", 0.99, 0)},
+	}
+	r := EvaluateTiebreak(testCases, rankings, margin)
+	if c := caseOf(r, "runners"); !c.CurrentFirst || !c.ByDate || !c.Decided {
+		t.Errorf("well inside the margin: %+v", c)
+	}
+	if c := caseOf(r, "release"); !c.CurrentFirst || !c.ByDate || c.Decided {
+		t.Errorf("narrowly inside the margin: %+v", c)
+	}
+	if !strings.Contains(r.Table(), "current-first (date)") {
+		t.Errorf("the table does not say the date decided:\n%s", r.Table())
+	}
+	r = Evaluate(testCases, rankings)
+	if c := caseOf(r, "runners"); c.ByDate || c.Decided {
+		t.Errorf("without the tie-break: %+v", c)
+	}
+	// two hits that were not grouped (each its own lead) are no date win
+	r = EvaluateTiebreak(testCases, map[string][]Ranked{
+		"runners": {grouped("CI runs on GitHub-hosted runners.", 0.9, 0), grouped("CI runs on self-hosted runners.", 0.9, 0)},
+	}, margin)
+	if c := caseOf(r, "runners"); c.ByDate || c.Decided {
+		t.Errorf("not grouped: %+v", c)
+	}
+}
+
+// Once a baseline is recorded, a lower current-first@1 fails the gate.
+func TestCheckFailsBelowTheBaselinesCurrentFirst(t *testing.T) {
+	base := Evaluate(testCases, map[string][]Ranked{
+		"runners": hits("CI runs on GitHub-hosted runners.", 0.9, "CI runs on self-hosted runners.", 0.9),
+		"release": hits("The latest release is v1.10.0.", 0.95, "The latest release is v1.9.0.", 0.95),
+	}).Baseline("test")
+	worse := Evaluate(testCases, map[string][]Ranked{
+		"runners": hits("CI runs on GitHub-hosted runners.", 0.9, "CI runs on self-hosted runners.", 0.9),
+		"release": hits("The latest release is v1.9.0.", 0.95, "The latest release is v1.10.0.", 0.95),
+	})
+	if fails := Check(worse, base); len(fails) != 1 || !strings.Contains(fails[0], "current-first@1 0.50 below the baseline's 1.00") {
+		t.Errorf("failures %q", fails)
 	}
 }

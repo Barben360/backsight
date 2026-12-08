@@ -423,6 +423,7 @@ func (h *hookEnv) userPrompt() []byte {
 		}
 		h.breakerRecord(failed, res.TimedOut && budget >= probeBudget)
 		ev.Above = len(res.Hits)
+		ev.Moved, ev.Skipped = res.Moved, res.Skipped
 		if len(res.Hits) > 0 {
 			ev.Top = res.Hits[0].Reranker
 		}
@@ -433,7 +434,7 @@ func (h *hookEnv) userPrompt() []byte {
 			parts = append(parts, text+"\n"+h.texts().RecallEnd)
 			injected = items
 			memoryChars = len([]rune(text))
-			h.journalShows("prompt", itemsFromHits(chosen), flags...)
+			h.journalRecallShows("prompt", itemsFromHits(chosen), res, flags...)
 		}
 	}
 	switch {
@@ -667,8 +668,9 @@ func (h *hookEnv) searchPrompt(prompt string, budget time.Duration) (string, rec
 		named = idx.Named(q, h.namedSkip()) // searched as if asked for: no floor for other projects
 	}
 	eng := &recall.Engine{Client: h.client, Bank: h.cfg.Server.Bank, Transverse: h.cfg.Projects.Transverse, Timeout: budget, Budget: searchBudget, Now: now, Boost: h.cfg.Recall.ProjectBoost,
-		Adjust: ledgerAdjust(h.dirs, h.cfg, now(), h.tw)}
-	return q, eng.Search(h.ctx, recall.Query{Queries: []string{q}, Current: h.project, Linked: h.linked, Projects: named, Related: related, MinReranker: rc.MinScore, GlobalMinReranker: rc.GlobalMinScore, Limit: 20, Provenance: true})
+		Adjust: ledgerAdjust(h.dirs, h.cfg, now(), h.tw), DateTiebreak: rc.DateTiebreak}
+	return q, eng.Search(h.ctx, recall.Query{Queries: []string{q}, Current: h.project, Linked: h.linked, Projects: named, Related: related, MinReranker: rc.MinScore, GlobalMinReranker: rc.GlobalMinScore, Limit: 20, Provenance: true,
+		SkipKinds: rc.PromptSkipKinds})
 }
 
 var (
