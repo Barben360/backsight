@@ -110,6 +110,10 @@ type tickResult struct {
 	// first tick of a binary version, floor, request, bank or restore epoch
 	// (tickBriefingTriggers).
 	BriefingTriggers string `json:"briefing_triggers,omitempty"`
+	// States: what the check of the state memories against GitHub found
+	// or retired (statesCheckInTick), "" when it did not run or found
+	// nothing.
+	States string `json:"states,omitempty"`
 }
 
 // clientSetupFailed is the tick's reason when its client cannot be set up
@@ -335,6 +339,9 @@ func newJobsTickCmd(e *env) *cobra.Command {
 					res.Purges = guardTick(cmd.Context(), f, cfg)
 					res.Pruned = pruneBriefings(cmd.Context(), cfg.Server.Bank, briefingFor(cfg), f.Client)
 					res.BriefingTriggers = tickBriefingTriggers(cmd.Context(), d, cfg, f.Client, tw)
+					if herr == nil {
+						res.States = statesCheckInTick(cmd.Context(), d, cfg, f.Client, tw, ledger)
+					}
 				}
 			}
 			res.Index = refreshIndex(cmd.Context(), d, cfg.Server.Bank, f.Client)
@@ -398,6 +405,9 @@ func tickText(r tickResult) string {
 	}
 	if r.BriefingTriggers != "" {
 		msg += ", " + r.BriefingTriggers
+	}
+	if r.States != "" {
+		msg += ", " + r.States
 	}
 	if r.Server != "" {
 		msg += ", " + r.Server

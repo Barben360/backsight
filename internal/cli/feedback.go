@@ -89,6 +89,7 @@ type logEvent struct {
 	Flags   []string        `json:"flags,omitempty"`
 	ID      string          `json:"id,omitempty"`      // settle: the memory settled
 	ShownAt time.Time       `json:"shown_at,omitzero"` // settle: when that show was
+	Source  string          `json:"source,omitempty"`  // forget: who retired it when not the user (states_check)
 }
 
 type logResult struct {
@@ -236,6 +237,9 @@ func timeline(events []feedback.Event, id, sess string, since time.Time) []logEv
 		}
 		ev := logEvent{TS: e.TS, Kind: e.Kind, Session: e.Session, Turn: e.Turn, Agent: e.Agent, Machine: e.Machine, Path: e.Path,
 			Items: e.Items, IDs: e.IDs, Verdict: e.Verdict, Outcome: e.Outcome, Flags: e.Flags}
+		if e.Kind == "forget" {
+			ev.Source = e.Source
+		}
 		switch e.Kind {
 		case "settle":
 			for _, s := range e.Settled {
@@ -373,6 +377,9 @@ func logDetail(ev logEvent, withIDs bool) string {
 		parts = append(parts, ev.Outcome)
 	case "forget":
 		parts = append(parts, "retired: dropped from the ledger")
+		if ev.Source == statesCheckActor {
+			parts[0] = "retired by jobs tick, GitHub contradicting it: dropped from the ledger"
+		}
 		if withIDs {
 			parts = append(parts, shortIDs(ev.IDs))
 		}

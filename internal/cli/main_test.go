@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -146,6 +147,9 @@ func TestMain(m *testing.M) {
 	// succeeds), nor starts a real trash cleaner.
 	deleteTaskFolder, startCleaner = func(string) (bool, error) { return false, nil }, refuseCleaner
 	githubAPI = "http://" + hangUpListener().Addr().String() // nothing answers: no test reaches GitHub
+	// Nor through the gh CLI (the states check of jobs tick, memory
+	// states): a test that wants it fakes ghLookPath and ghGet.
+	ghLookPath = func(string) (string, error) { return "", errors.New("gh is refused in tests") }
 	code := m.Run()
 	cleanup()
 	os.Exit(code)

@@ -3,6 +3,7 @@ package hindsight
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -178,6 +179,46 @@ func (c *Client) History(ctx context.Context, bank, id string) ([]HistoryEntry, 
 		out = append(out, HistoryEntry{ChangedAt: serverTime(h.ChangedAt)})
 	}
 	return out, nil
+}
+
+// historyPage is how many operations one read of a document's history
+// asks (the server's most); historyPages bounds the pages read.
+var historyPage = 1000
+
+const historyPages = 10
+
+// FactRestored reports whether a document's change history holds a
+// restore of fact id (a fact_restored event: `forget --restore` on any
+// PC, kept as long as the server keeps its operations). The pinned
+// server keeps no reason on a restored fact, so this history is where a
+// restore shows. An error when the history cannot be read whole: never
+// read as no restore.
+func (c *Client) FactRestored(ctx context.Context, bank, document, id string) (bool, error) {
+	path := bankPath(bank, "/documents/"+strings.ReplaceAll(url.PathEscape(document), ":", "%3A")+"/history")
+	for offset, page := 0, 0; ; page++ {
+		if page == historyPages {
+			return false, fmt.Errorf("history of %s: more than %d pages", document, historyPages)
+		}
+		var out struct {
+			Total int `json:"total"`
+			Items []struct {
+				Kind   string `json:"kind"`
+				FactID string `json:"fact_id"`
+			} `json:"items"`
+		}
+		if err := c.get(ctx, path, url.Values{"limit": {strconv.Itoa(historyPage)}, "offset": {strconv.Itoa(offset)}}, &out); err != nil {
+			return false, err
+		}
+		for _, e := range out.Items {
+			if e.Kind == "fact_restored" && e.FactID == id {
+				return true, nil
+			}
+		}
+		// limit, offset and total count operations, not events
+		if offset += historyPage; len(out.Items) == 0 || offset >= out.Total {
+			return false, nil
+		}
+	}
 }
 
 // TagCount is one tag and how many memories carry it.

@@ -106,7 +106,7 @@ var doctorNames = map[string]string{
 	"remotes": "other PCs", "replace-unconfirmed": "unconfirmed replacement", "restore": "restore", "restore-epoch": "restore state",
 	"retention": "transcript keeping", "runtime-switch": "runtime switch", "scheduler": "scheduler", "searches": "searches",
 	"server": "memory server", "server-id": "memory server identity", "server-reach": "memory server reach",
-	"split-session": "split sessions", "transcripts": "transcripts", "transverse-keyword": "shared keyword",
+	"split-session": "split sessions", "states-check": "state memories vs GitHub", "transcripts": "transcripts", "transverse-keyword": "shared keyword",
 	"untagged": "untagged memories", "update": "update", "update-incomplete": "unfinished update", "usage": "usage",
 	"version-skew": "version mismatch", "web-ui": "server web page", "writes": "writes",
 }

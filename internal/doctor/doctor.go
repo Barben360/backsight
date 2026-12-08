@@ -141,7 +141,7 @@ const (
 // sessions, notes and recall. A server-only host (server.role = "server")
 // has none: each reads "not a client" there.
 var ClientChecks = []string{"attribution", "backfill", "backsight-toml", "client", "feedback-journal", "feedback-ledger", "feedback-shared", "latency", "learning", "machines-share", "metrics-index", "noise-headless", "noise-subagent",
-	"noise-transverse", "notes", "own-owners", "recall", "reference", "remotes", "replace-unconfirmed", "restore-epoch", "retention", "searches", "server-reach", "split-session", "transcripts",
+	"noise-transverse", "notes", "own-owners", "recall", "reference", "remotes", "replace-unconfirmed", "restore-epoch", "retention", "searches", "server-reach", "split-session", "states-check", "transcripts",
 	"transverse-keyword", "usage", "version-skew", "writes"}
 
 // Run performs every check in a fixed order.
@@ -294,6 +294,11 @@ func Run(ctx context.Context, env Env) Report {
 		lf, lerr = ledgerFacts()
 	}
 	add(checkFeedbackJournal(env.Dirs, feedbackOn), checkFeedbackLedger(env.Dirs, feedbackOn, lf, lerr, now()), checkFeedbackShared(env.Dirs, feedbackOn, shareOn, now()), checkMachinesShare(env.Dirs, feedbackOn, shareOn, now()))
+	statesMode := "list" // no config.toml: the default
+	if cfgErr == nil {
+		statesMode = cfg.Feedback.StatesCheck
+	}
+	add(checkStatesCheck(env.Dirs, statesMode))
 	if env.MetricsIndex != nil {
 		f, err := env.MetricsIndex()
 		add(checkMetricsIndex(f, err, f.LagSeconds > indexLagLimit && tickRecent(env.Dirs, now())))
