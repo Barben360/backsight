@@ -102,15 +102,16 @@ func TestCheckFailsWhenASupersededValueRanksFirst(t *testing.T) {
 	if fails := Check(good, base); len(fails) != 0 {
 		t.Fatalf("the baseline's own report fails: %v", fails)
 	}
-	// the newer value of "release" now ranked second: the case turned
-	// stale-first, current-first@1 dropped, stale-in-top-3 rose
+	// the newer value of "release" now ranked second: a case current-first
+	// by a clear margin in the baseline turned stale-first, stale-in-top-3
+	// rose
 	bad := Evaluate(testCases, map[string][]Ranked{
 		"runners": hits("CI runs on GitHub-hosted runners.", 0.9, "CI runs on self-hosted runners.", 0.8),
 		"release": hits("The latest release is v1.9.0.", 0.95, "The latest release is v1.10.0.", 0.94),
 	})
 	fails := Check(bad, base)
 	joined := strings.Join(fails, "\n")
-	for _, want := range []string{"release: current-first", "current-first@1 0.50 below", "stale-in-top-3 1.00 above"} {
+	for _, want := range []string{"release: current-first", "stale-in-top-3 1.00 above"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("failures %q lack %q", fails, want)
 		}
@@ -119,13 +120,66 @@ func TestCheckFailsWhenASupersededValueRanksFirst(t *testing.T) {
 
 // A baseline recorded when today's ranking does badly passes today's
 // report, and a better report too: later issues tighten it.
+// A case is current-first by a decided margin only when the current
+// value outscores every superseded one shown by more than DecidedMargin,
+// or no superseded value is shown at all.
+func TestDecidedOnlyByAMargin(t *testing.T) {
+	r := Evaluate(testCases, map[string][]Ranked{
+		"runners": hits("CI runs on GitHub-hosted runners.", 0.9, "CI runs on self-hosted runners.", 0.9-DecidedMargin/2),
+		"release": hits("The latest release is v1.10.0.", 0.95, "The latest release is v1.9.0.", 0.95-2*DecidedMargin),
+	})
+	if c := caseOf(r, "runners"); !c.CurrentFirst || c.Decided {
+		t.Errorf("current-first by less than the margin: %+v", c)
+	}
+	if c := caseOf(r, "release"); !c.CurrentFirst || !c.Decided {
+		t.Errorf("current-first by twice the margin: %+v", c)
+	}
+	r = Evaluate(testCases, map[string][]Ranked{
+		"runners": hits("CI runs on GitHub-hosted runners.", 0.9),
+		"release": hits("The latest release is v1.10.0.", 0.95, "The latest release is v1.9.0.", 0.95),
+	})
+	if c := caseOf(r, "runners"); !c.Decided {
+		t.Errorf("no superseded value shown: %+v", c)
+	}
+	if c := caseOf(r, "release"); !c.CurrentFirst || c.Decided {
+		t.Errorf("a tie won by order: %+v", c)
+	}
+	if b := r.Baseline("test"); !slices.Equal(b.DecidedCurrentFirst, []string{"runners"}) || b.CurrentFirstAt1 != 1 {
+		t.Errorf("baseline %+v, want only the decided case gated", b)
+	}
+}
+
+// Only the cases the baseline won by a decided margin are gated: one won
+// by a tie's order (memory ids) flipping is reported, not a failure; a
+// decided one flipping is.
+func TestCheckGatesOnlyDecidedCases(t *testing.T) {
+	base := Evaluate(testCases, map[string][]Ranked{
+		"runners": hits("CI runs on GitHub-hosted runners.", 0.9, "CI runs on self-hosted runners.", 0.5),
+		"release": hits("The latest release is v1.10.0.", 0.95, "The latest release is v1.9.0.", 0.95),
+	}).Baseline("test")
+	tieFlipped := Evaluate(testCases, map[string][]Ranked{
+		"runners": hits("CI runs on GitHub-hosted runners.", 0.9, "CI runs on self-hosted runners.", 0.5),
+		"release": hits("The latest release is v1.9.0.", 0.95, "The latest release is v1.10.0.", 0.95),
+	})
+	if fails := Check(tieFlipped, base); len(fails) != 0 {
+		t.Errorf("a tie-won case flipping fails the gate: %v", fails)
+	}
+	decidedFlipped := Evaluate(testCases, map[string][]Ranked{
+		"runners": hits("CI runs on self-hosted runners.", 0.9, "CI runs on GitHub-hosted runners.", 0.5),
+		"release": hits("The latest release is v1.10.0.", 0.95, "The latest release is v1.9.0.", 0.95),
+	})
+	if fails := Check(decidedFlipped, base); len(fails) != 1 || !strings.HasPrefix(fails[0], "runners: current-first") {
+		t.Errorf("a decided case flipping: failures %q", fails)
+	}
+}
+
 func TestCheckPassesAtOrAboveTheBaseline(t *testing.T) {
 	poor := Evaluate(testCases, map[string][]Ranked{
 		"runners": hits("CI runs on self-hosted runners.", 0.9, "CI runs on GitHub-hosted runners.", 0.8),
 		"release": hits("The latest release is v1.9.0.", 0.95, "The latest release is v1.10.0.", 0.94),
 	})
 	base := poor.Baseline("test")
-	if base.CurrentFirstAt1 != 0 || base.StaleInTop3 != 1 || len(base.CurrentFirst) != 0 {
+	if base.CurrentFirstAt1 != 0 || base.StaleInTop3 != 1 || len(base.DecidedCurrentFirst) != 0 {
 		t.Fatalf("baseline %+v", base)
 	}
 	if fails := Check(poor, base); len(fails) != 0 {
@@ -172,7 +226,7 @@ func TestFixtureIsWellFormed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range b.CurrentFirst {
+	for _, id := range b.DecidedCurrentFirst {
 		if !ids[id] {
 			t.Errorf("baseline names unknown case %q", id)
 		}
