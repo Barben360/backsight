@@ -10,24 +10,25 @@ import (
 )
 
 // sourcedHits answers hits 1 to n of project proj, hit i scoring as in
-// weightHits (scores overrides), hits 1 to 6 built from a note's fact,
-// the others from a conversation's.
+// weightHits (scores overrides), each built from a fact of its own: hits
+// 1 to 6 from a note's, the others from a conversation's.
 func sourcedHits(n int, scores map[int]float64) {
-	var hits []string
+	var hits, facts []string
 	for i := 1; i <= n; i++ {
 		score, ok := scores[i]
 		if !ok {
 			score = 0.99 - float64(i)*0.01
 		}
-		fact := "fc"
+		fact, source := fmt.Sprintf("fc%d", i), "chat"
 		if i <= 6 {
-			fact = "fn"
+			fact, source = fmt.Sprintf("fn%d", i), "note"
 		}
 		hits = append(hits, fmt.Sprintf(`{"id":%q,"text":%q,"type":"observation","tags":["project:proj"],"mentioned_at":"2026-10-20T09:00:00Z","source_fact_ids":[%q],"scores":{"reranker":%.3f}}`,
 			weightID(i), weightText(i), fact, score))
+		facts = append(facts, fmt.Sprintf(`%q:{"tags":["source:%s"]}`, fact, source))
 	}
 	recallAnswer = "[" + strings.Join(hits, ",") + "]"
-	recallSourceFacts = `{"fn":{"tags":["source:note"]},"fc":{"tags":["source:chat"]}}`
+	recallSourceFacts = "{" + strings.Join(facts, ",") + "}"
 }
 
 // The lighter answer and credit per show by source together: the hook

@@ -172,10 +172,31 @@ func searchTextIn(r recall.Result, l searchLayout) string {
 			default:
 				fmt.Fprintf(&b, "- #%d %s (%s%s%s, %s ago, %s, %.2f)\n", i+1, oneLine.Replace(h.Text), h.Date.Format("2006-01-02"), kindLabel(h), sourceLabel(h.Source), h.Age, h.ID, h.Score)
 			}
+			b.WriteString(sameFactLine(h))
 		}
 	}
 	return b.String()
 }
+
+// sameFactLine is the line under a hit that names the hits drawn from
+// one of its source facts, which take no place of their own (issue 395):
+// "  +2 from the same fact: <id>, <id>\n", whole ids, which memory_read
+// and `backsight read` take without a show; "" when there are none. It
+// never starts like a hit line, so no hook journals its ids as shown
+// (sameFactRE), and no feedback outcome counts them.
+func sameFactLine(h recall.Hit) string {
+	if len(h.SameFact) == 0 {
+		return ""
+	}
+	ids := make([]string, len(h.SameFact))
+	for i, id := range h.SameFact {
+		ids[i] = tagProject(id) // a server's id, shown through the tag's charset
+	}
+	return fmt.Sprintf("  +%d from the same fact: %s\n", len(ids), strings.Join(ids, ", "))
+}
+
+// sameFactRE: a sameFactLine in a memory tool's answer.
+var sameFactRE = regexp.MustCompile(`(?m)^  \+[0-9]+ from the same fact: .*$`)
 
 // kindLabel is " [pitfall, state]" after the date: the kinds of the facts
 // behind a hit (a subagent's report is named by sourceLabel since

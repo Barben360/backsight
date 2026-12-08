@@ -822,8 +822,8 @@ func TestSearchProvenanceWithFactsPastTheCap(t *testing.T) {
 	obs := `{"results":[
 		{"id":"o1","text":"Mostly chat.","type":"observation","tags":["project:billing"],"source_fact_ids":["f1","f2","f9"],"scores":{"reranker":0.8}},
 		{"id":"o2","text":"All cut.","type":"observation","tags":["project:billing"],"source_fact_ids":["g1","g2"],"scores":{"reranker":0.7}},
-		{"id":"o3","text":"All there.","type":"observation","tags":["project:billing"],"source_fact_ids":["f1","f2"],"scores":{"reranker":0.6}}],
-		"source_facts":{"f1":{"tags":["source:chat"]},"f2":{"tags":["source:chat"]}},"source_facts_truncated":true}`
+		{"id":"o3","text":"All there.","type":"observation","tags":["project:billing"],"source_fact_ids":["f3","f4"],"scores":{"reranker":0.6}}],
+		"source_facts":{"f1":{"tags":["source:chat"]},"f2":{"tags":["source:chat"]},"f3":{"tags":["source:chat"]},"f4":{"tags":["source:chat"]}},"source_facts_truncated":true}`
 	var bodies []string
 	res := kindsEngine(t, obs, `{"results":[]}`, &bodies).Search(context.Background(), Query{Queries: []string{"pg"}, Current: "billing", Provenance: true})
 	got := map[string]string{}

@@ -755,6 +755,10 @@ func selectHits(hits []recall.Hit, rc config.Recall, skip func(recall.Hit) bool)
 			continue
 		}
 		line := prefix + text + suffix
+		// the ids of the hits of its fact, when they fit: the memory first
+		if more := sameFactLine(hit); more != "" && used+len([]rune(line))+len([]rune(more)) <= rc.PromptChars {
+			line += more
+		}
 		b.WriteString(line)
 		used += len([]rune(line))
 		s.Chosen = append(s.Chosen, hit)
@@ -802,7 +806,9 @@ func (h *hookEnv) postToolUse() {
 			ids = append(ids, it.ID)
 		}
 	} else {
-		ids = uuidRE.FindAllString(text, -1)
+		// the hits a search collapsed into another were not shown: their
+		// ids stay out of the seen ones
+		ids = uuidRE.FindAllString(sameFactRE.ReplaceAllString(text, ""), -1)
 	}
 	subagent := h.in.AgentID != "" // a subagent's search is not the main thread's
 	n := -1

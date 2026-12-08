@@ -127,6 +127,9 @@ func (h *hookEnv) gate() []byte {
 			reason += "\nPossibly relevant memories " + instructions.HintsLine + ":"
 			for _, hit := range res.Hits {
 				reason += fmt.Sprintf("\n- %s %s%s", memoryTag(hit.Project, hit.Source, hit.ID), clip(hit.Text, briefingItemChars), age(hit.Age))
+				if more := sameFactLine(hit); more != "" {
+					reason += "\n" + strings.TrimSuffix(more, "\n")
+				}
 			}
 			h.journalShows("gate", itemsFromHits(res.Hits))
 			h.updateSession(func(s *session.State) error { s.KeepShownTexts(hitTexts(res.Hits)); return nil })
