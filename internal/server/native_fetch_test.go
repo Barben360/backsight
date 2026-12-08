@@ -647,7 +647,7 @@ func TestNativeDownloadsListsWhatIsMissing(t *testing.T) {
 	}
 	want := []string{"uv 0.13.6", "Python " + nativelock.Python(),
 		fmt.Sprintf("hindsight-api-slim %s (%d packages)", nativelock.Hindsight(), len(nativelock.Versions())),
-		"pg0's PostgreSQL 18.7, pgvector 0.8.5 (unpacked from the venv)",
+		"pg0's PostgreSQL 18.1, pgvector 0.8.5 (unpacked from the venv)",
 		"embedding and reranker models"}
 	if !slices.Equal(items, want) || !slices.Equal(want, []string{NativeUV, NativePython, NativeWheels, NativeUnpack, NativeModels}) {
 		t.Errorf("Downloads = %q, want %q", items, want)

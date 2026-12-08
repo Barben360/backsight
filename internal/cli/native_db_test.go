@@ -351,7 +351,7 @@ func TestManifestRecordsTheRuntime(t *testing.T) {
 		if m.Runtime != "native" || m.HindsightVersion != "1.3.1" || keys["runtime"] != "native" || keys["hindsight_version"] != "1.3.1" {
 			t.Errorf("runtime %q, hindsight_version %q (%v)", m.Runtime, m.HindsightVersion, keys)
 		}
-		if m.HindsightImage != "" || m.PostgresImage != "pg0-embedded 0.18.1 (PostgreSQL 18.7, pgvector 0.8.5)" {
+		if m.HindsightImage != "" || m.PostgresImage != "pg0-embedded 0.15.2 (PostgreSQL 18.1, pgvector 0.8.5)" {
 			t.Errorf("images %q %q", m.HindsightImage, m.PostgresImage)
 		}
 		if m.Counts["memory_units"] != 10 || m.PGVector != "0.8.5" {
@@ -697,7 +697,7 @@ func TestRestoreOnNativeStopsAStrayFirst(t *testing.T) {
 	testtool.SkipWindows(t, "linux-only: a fake /proc (TestStraysOnWindows covers Windows' scan)")
 	home, n, tools, _, _ := nativeHost(t)
 	archive := nativeArchive(t, home)
-	pg := filepath.Join(n.Home(), ".pg0", "installation", "18.7.0", "bin", "postgres")
+	pg := filepath.Join(n.Home(), ".pg0", "installation", "18.1.0", "bin", "postgres")
 	writeProc(t, "4242", []string{pg, "-D", n.DataDir()}, "foo.scope", n.DataDir())
 	writePidFile(t, n, "4242")
 	tools.calls = nil
@@ -724,7 +724,7 @@ func TestBackupVerifyOnNativeStopsAStrayFirst(t *testing.T) {
 	testtool.SkipWindows(t, "linux-only: a fake /proc (TestStraysOnWindows covers Windows' scan)")
 	home, n, tools, _, _ := nativeHost(t)
 	archive := nativeArchive(t, home)
-	pg := filepath.Join(n.Home(), ".pg0", "installation", "18.7.0", "bin", "postgres")
+	pg := filepath.Join(n.Home(), ".pg0", "installation", "18.1.0", "bin", "postgres")
 	writeProc(t, "4242", []string{pg, "-D", n.DataDir()}, "foo.scope", n.DataDir())
 	writePidFile(t, n, "4242")
 	tools.calls = nil

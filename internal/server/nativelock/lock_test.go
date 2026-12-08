@@ -68,7 +68,7 @@ func TestNativeLockReadsItsHeaderAndVersions(t *testing.T) {
 // The embedded lock is what scripts/native-lock.sh writes: its header,
 // Python at the image's own patch (decision 0078 requirement 4, ruling
 // R24: uv 0.13.6 provides 3.11.18; 0.13.1 stopped at 3.11.17), every requirement hash-pinned,
-// pg0-embedded 0.18.1 and no torch. The comparison with the server's
+// pg0-embedded held back at 0.15.2 below the image's version, and no torch. The comparison with the server's
 // pinned image lives in package server (TestNativeLockMatchesThePin):
 // this package never imports server (ruling R8).
 func TestNativeLockIsTheGeneratedOne(t *testing.T) {
@@ -86,8 +86,16 @@ func TestNativeLockIsTheGeneratedOne(t *testing.T) {
 		t.Errorf("python header %q: want %q, the image's own patch (R24)", lines[2], want)
 	}
 	v := p.Versions()
-	if v["pg0-embedded"] != PG0 || PG0 != "0.18.1" {
+	if v["pg0-embedded"] != PG0 || PG0 != "0.15.2" {
 		t.Errorf("pg0-embedded = %q, want %s", v["pg0-embedded"], PG0)
+	}
+	// pg0 0.18.1's PostgreSQL bundle breaks a /bin/sh that is bash linked
+	// to readline 8.3: both locks hold pg0 back and record it, and moving
+	// it is a deliberate change to native-lock.sh, this test and PG0.
+	for _, goos := range []string{"linux", "windows"} {
+		if held := heldBack(string(For(goos).Requirements)); len(held) != 1 || held[0] != "pg0-embedded==0.15.2 (image: 0.18.1)" {
+			t.Errorf("the %s lock's held-back packages = %q, want only pg0-embedded==0.15.2 (image: 0.18.1)", goos, held)
+		}
 	}
 	if _, ok := v["torch"]; ok {
 		t.Error("the lock holds torch: the image's CPU torch is dropped (onnx only)")
@@ -114,13 +122,24 @@ func TestNativeLockIsTheGeneratedOne(t *testing.T) {
 	}
 }
 
+// heldBack is the lock header's "# held back: " records.
+func heldBack(lock string) []string {
+	var held []string
+	for _, l := range strings.Split(lock, "\n") {
+		if r, ok := strings.CutPrefix(l, "# held back: "); ok {
+			held = append(held, r)
+		}
+	}
+	return held
+}
+
 // The Linux lock and the version id derived from it were recorded at
 // 884c942 (M7 block 2, Task 2): the Windows lock is another file, and
 // nothing may move the Linux one. A deliberate lock bump changes both
 // literals in the same commit.
 func TestLinuxLockUnchanged(t *testing.T) {
-	const wantSHA = "f41653d2324e2a27b68252946a0678209feadcfb506d8cecf224fbe6e952a5d6"
-	const wantHash12 = "f41653d2324e"
+	const wantSHA = "5dcdc1e502850986c7568e870dde920a18063ce64097c0d5bca0b7b6a6899679"
+	const wantHash12 = "5dcdc1e50285"
 	sum := sha256.Sum256(Requirements)
 	if got := hex.EncodeToString(sum[:]); got != wantSHA {
 		t.Errorf("requirements-linux-amd64.txt sha256 %s, want %s", got, wantSHA)
