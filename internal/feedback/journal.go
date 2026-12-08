@@ -206,6 +206,12 @@ type Event struct {
 	// queued (Note is its id), for the Updated line of a memory_credit
 	// outdated on the memory it showed (decision 0096 §5).
 	NoteKind string `json:"note_kind,omitempty"`
+	// Moved and Skipped: on a shows line of a recall, the hits the date
+	// tie-break moved among those it returned and the hits the kind rule
+	// left out (decision 0096 §3, recall.date_tiebreak and
+	// recall.prompt_skip_kinds); 0, left out, when the rule did nothing.
+	Moved   int `json:"moved,omitempty"`
+	Skipped int `json:"skipped,omitempty"`
 }
 
 // CrossProject reports a retire or hide of a memory of another project

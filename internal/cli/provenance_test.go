@@ -159,7 +159,7 @@ func TestPromptShowsJournalEachMemorysKinds(t *testing.T) {
 	recallAnswer = `[{"id":"0b4c2a52-0000-4000-8000-000000000001","text":"Billing keeps PostgreSQL 16.","type":"observation","tags":["project:billing"],"source_fact_ids":["f1"],"scores":{"reranker":0.9}},
 		{"id":"0c4c2a52-0000-4000-8000-000000000002","text":"Deploys run on Fridays.","type":"observation","tags":["project:billing"],"source_fact_ids":["f2","f3"],"scores":{"reranker":0.8}},
 		{"id":"0d4c2a52-0000-4000-8000-000000000003","text":"The cron runs at 02:00.","type":"observation","tags":["project:billing","kind:state"],"scores":{"reranker":0.7}}]`
-	recallSourceFacts = `{"f1":{"tags":["kind:state","source:note"]},"f2":{"tags":["kind:decision","source:chat"]},"f3":{"tags":["kind:state"]}}`
+	recallSourceFacts = `{"f1":{"tags":["kind:lesson","source:note"]},"f2":{"tags":["kind:decision","source:chat"]},"f3":{"tags":["kind:state"]}}`
 	prompt(t, home, "s1", longPrompt)
 	shows := eventsOf(journalEvents(t, home), "shows")
 	if len(shows) != 1 || shows[0].Path != "prompt" {
@@ -169,7 +169,7 @@ func TestPromptShowsJournalEachMemorysKinds(t *testing.T) {
 	for _, it := range shows[0].Items {
 		got[it.ID[:8]] = it.Kinds
 	}
-	if want := map[string]string{"0b4c2a52": "state", "0c4c2a52": "decision+state", "0d4c2a52": ""}; !maps.Equal(got, want) {
+	if want := map[string]string{"0b4c2a52": "lesson", "0c4c2a52": "decision+state", "0d4c2a52": ""}; !maps.Equal(got, want) {
 		t.Errorf("kinds %v, want %v", got, want)
 	}
 }

@@ -21,7 +21,7 @@ func datedHits() {
 	recallAnswer = `[{"id":"` + factID(1) + `","text":"Block 9 is the last open block.","type":"observation","tags":["project:billing"],` +
 		`"occurred_start":"2026-11-19T10:00:00+00:00","mentioned_at":"2026-12-08T09:00:00+00:00","source_fact_ids":["f1","f2"],"scores":{"reranker":0.78}},` +
 		`{"id":"` + factID(2) + `","text":"Deploys use the blue pool.","type":"observation","tags":["project:billing"],` +
-		`"mentioned_at":"2026-11-30T09:00:00+00:00","source_fact_ids":["f3"],"scores":{"reranker":0.77}}]`
+		`"mentioned_at":"2026-11-30T09:00:00+00:00","source_fact_ids":["f3"],"scores":{"reranker":0.7}}]`
 	recallSourceFacts = `{"f1":{"tags":["source:chat"],"occurred_start":"2026-11-19T10:00:00+00:00","mentioned_at":"2026-11-19T10:00:00+00:00"},` +
 		`"f2":{"tags":["source:chat"],"mentioned_at":"2026-12-08T09:00:00+00:00"},` +
 		`"f3":{"tags":["source:chat"],"mentioned_at":"2026-11-30T09:00:00+00:00"}}`

@@ -38,7 +38,10 @@ To recall, it searches the start of your prompt (300 characters, code blocks rem
 
 - score at least 0.5 (0.6 for one found outside your projects);
 - were not shown earlier in the session;
-- were not shown 3 times in the last 24 hours, unless they match almost exactly.
+- were not shown 3 times in the last 24 hours, unless they match almost exactly;
+- are not only of kinds listed in `recall.prompt_skip_kinds`: by default a memory that is only a `state` ("PR 412 merged as commit abc123") is left out, and the next memory takes its place. A state mixed with another kind (its lesson, its decision) is kept, and so is a memory whose kinds the server did not return. States stay in `memory_search`, `backsight search` and the briefing. The gate and the recall after a failed tool call leave them out too.
+
+The reranker often scores the best candidates almost alike, and a difference that small does not say which one is more useful. Memories whose scores are within 0.03 of the best of their group (`recall.date_tiebreak`) rank by date, newer first, so the memory that says what is true now comes before the one it replaced. The current project's boost and the learned boost (below) are added after, so the date never outranks either, and the floors read each memory's own score. The same order applies to the gate, the failure recall, `memory_search` and `backsight search`. The prompt event records how many memories the date moved and how many the kind rule left out.
 
 One fact often gives the server several memories, one per facet. Memories drawn from the same fact take one place: the best of them is shown, followed by a line `+2 from the same fact: <id>, <id>` with the others' whole ids (when it fits in the 1,500 characters), and the places they would have taken go to the next memories. Claude reads one of them with `memory_read`. A memory named only on that line does not count as shown: `memory_credit` accepts it once Claude has read it.
 

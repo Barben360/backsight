@@ -209,15 +209,23 @@ func (h *hookEnv) creditedSinceTurn() bool {
 	})
 }
 
-// journalShows records items shown to the agent on path (prompt, gate,
-// briefing, search, read), with flags (a prompt's set_changed), and the
-// tool call's id when the harness gives one (Codex's tool_use_id, the
-// memory call's _meta.callId; Claude Code's hooks get none).
-func (h *hookEnv) journalShows(path string, items []feedback.Item, flags ...string) {
+// journalShows records items shown to the agent on path (briefing,
+// search, read...), with the tool call's id when the harness gives one
+// (Codex's tool_use_id, the memory call's _meta.callId; Claude Code's
+// hooks get none).
+func (h *hookEnv) journalShows(path string, items []feedback.Item) {
+	h.journalRecallShows(path, items, recall.Result{})
+}
+
+// journalRecallShows is journalShows for the hits of a recall (prompt,
+// gate, failure), with what its ranking rules did (res.Moved,
+// res.Skipped) and flags (a prompt's set_changed).
+func (h *hookEnv) journalRecallShows(path string, items []feedback.Item, res recall.Result, flags ...string) {
 	if !h.feedbackOn() || len(items) == 0 {
 		return
 	}
-	h.feedbackError(telemetry.FeedbackReasonJournalWrite, h.journal.Append(feedback.Event{Kind: "shows", Turn: h.turnID(), Agent: h.in.AgentID, Call: h.in.ToolUseID, Path: path, Items: items, Flags: flags}))
+	h.feedbackError(telemetry.FeedbackReasonJournalWrite, h.journal.Append(feedback.Event{Kind: "shows", Turn: h.turnID(), Agent: h.in.AgentID, Call: h.in.ToolUseID, Path: path, Items: items, Flags: flags,
+		Moved: res.Moved, Skipped: res.Skipped}))
 }
 
 // journalStoreShows journals the similar memories a memory_store answer

@@ -120,9 +120,9 @@ func (h *hookEnv) gate() []byte {
 	reason := instructions.GateReason
 	if q := questionText(h.in.ToolInput); q != "" {
 		eng := &recall.Engine{Client: h.client, Bank: h.cfg.Server.Bank, Transverse: h.cfg.Projects.Transverse, Timeout: gateRecallBudget, Now: now,
-			Adjust: ledgerAdjust(h.dirs, h.cfg, now(), h.tw)}
+			Adjust: ledgerAdjust(h.dirs, h.cfg, now(), h.tw), DateTiebreak: h.cfg.Recall.DateTiebreak}
 		res := eng.Search(h.ctx, recall.Query{Queries: []string{h.recallQuery(q)}, Current: h.project, MinReranker: h.cfg.Recall.MinScore,
-			GlobalMinReranker: h.cfg.Recall.GlobalMinScore, Limit: gateHits, Provenance: true})
+			GlobalMinReranker: h.cfg.Recall.GlobalMinScore, Limit: gateHits, Provenance: true, SkipKinds: h.cfg.Recall.PromptSkipKinds})
 		if len(res.Hits) > 0 {
 			reason += "\n" + instructions.GateHitsHeader
 			for _, hit := range res.Hits {
@@ -131,7 +131,7 @@ func (h *hookEnv) gate() []byte {
 					reason += "\n" + strings.TrimSuffix(more, "\n")
 				}
 			}
-			h.journalShows("gate", itemsFromHits(res.Hits))
+			h.journalRecallShows("gate", itemsFromHits(res.Hits), res)
 			h.updateSession(func(s *session.State) error { s.KeepShownTexts(hitTexts(res.Hits)); return nil })
 		}
 	}

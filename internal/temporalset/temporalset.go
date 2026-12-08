@@ -42,10 +42,23 @@ type Case struct {
 	Current    Memory
 }
 
-// Ranked is one hit of a ranking: the memory's text and its score.
+// Ranked is one hit of a ranking: the memory's text, its score, and the
+// reranker scores it ranked with: its own, and Group, the score of the
+// first hit of the group the date tie-break put it in (recall's
+// Hit.Group; 0 when it ranked with its own).
 type Ranked struct {
-	Text  string
-	Score float64
+	Text     string
+	Score    float64
+	Reranker float64
+	Group    float64
+}
+
+// lead is the reranker score r ranked with.
+func (r Ranked) lead() float64 {
+	if r.Group != 0 {
+		return r.Group
+	}
+	return r.Reranker
 }
 
 // TopStale is the depth stale-in-top-3 looks at.
@@ -63,9 +76,13 @@ const DecidedMargin = 0.005
 // superseded one have the same score, so the ranking's own rule ordered
 // them (today the memory id: arbitrary, made stable by the gate, which
 // gives every memory a fixed id); reported, and judged by the order
-// shown like any other case. Decided: current-first with no superseded
-// value shown, or with a score over the best one's by more than
-// DecidedMargin; only those cases are gated.
+// shown like any other case. ByDate: the date tie-break grouped the two
+// (same group score), so the newer date ordered them. Decided:
+// current-first with no superseded value shown, with a score over the
+// best one's by more than DecidedMargin, or by date with both values
+// within the tie-break's margin less DecidedMargin of their group's
+// first, so that a drift of DecidedMargin keeps them grouped; only those
+// cases are gated.
 type CaseResult struct {
 	ID                 string  `json:"id"`
 	CurrentRank        int     `json:"current_rank"`
@@ -75,6 +92,7 @@ type CaseResult struct {
 	CurrentFirst       bool    `json:"current_first"`
 	StaleInTop3        bool    `json:"stale_in_top_3"`
 	Tie                bool    `json:"tie,omitempty"`
+	ByDate             bool    `json:"by_date,omitempty"`
 	Decided            bool    `json:"decided,omitempty"`
 }
 
@@ -92,6 +110,13 @@ type Report struct {
 // against cases. A memory is matched by its text, trimmed. A case with no
 // ranking counts as one whose current value was not found.
 func Evaluate(cases []Case, rankings map[string][]Ranked) Report {
+	return EvaluateTiebreak(cases, rankings, 0)
+}
+
+// EvaluateTiebreak is Evaluate for a ranking that breaks near-ties by
+// date within margin (recall.date_tiebreak), whose wins by date are
+// decided when they sit well inside it (CaseResult.Decided).
+func EvaluateTiebreak(cases []Case, rankings map[string][]Ranked, margin float64) Report {
 	r := Report{N: len(cases)}
 	cf, stale := 0, 0
 	for _, c := range cases {
@@ -101,13 +126,14 @@ func Evaluate(cases []Case, rankings map[string][]Ranked) Report {
 			superseded[strings.TrimSpace(m.Text)] = true
 		}
 		current := strings.TrimSpace(c.Current.Text)
+		var cur, sup Ranked
 		for i, h := range rankings[c.ID] {
 			text := strings.TrimSpace(h.Text)
 			switch {
 			case text == current && res.CurrentRank == 0:
-				res.CurrentRank, res.CurrentScore = i+1, h.Score
+				res.CurrentRank, res.CurrentScore, cur = i+1, h.Score, h
 			case superseded[text] && res.BestSupersededRank == 0:
-				res.BestSupersededRank, res.SupersededScore = i+1, h.Score
+				res.BestSupersededRank, res.SupersededScore, sup = i+1, h.Score, h
 			}
 			if superseded[text] && i < TopStale {
 				res.StaleInTop3 = true
@@ -115,7 +141,10 @@ func Evaluate(cases []Case, rankings map[string][]Ranked) Report {
 		}
 		res.Tie = res.CurrentRank > 0 && res.BestSupersededRank > 0 && res.CurrentScore == res.SupersededScore
 		res.CurrentFirst = res.CurrentRank > 0 && (res.BestSupersededRank == 0 || res.CurrentRank < res.BestSupersededRank)
-		res.Decided = res.CurrentFirst && (res.BestSupersededRank == 0 || res.CurrentScore-res.SupersededScore > DecidedMargin)
+		res.ByDate = margin > 0 && res.CurrentRank > 0 && res.BestSupersededRank > 0 && cur.Reranker > 0 && sup.Reranker > 0 &&
+			(cur.Group != 0 || sup.Group != 0) && cur.lead() == sup.lead()
+		wellInside := res.ByDate && cur.lead()-cur.Reranker <= margin-DecidedMargin && sup.lead()-sup.Reranker <= margin-DecidedMargin
+		res.Decided = res.CurrentFirst && (res.BestSupersededRank == 0 || res.CurrentScore-res.SupersededScore > DecidedMargin || wellInside)
 		if res.CurrentFirst {
 			cf++
 		}
@@ -167,9 +196,11 @@ func round4(v float64) float64 { return float64(int(v*10000+0.5)) / 10000 }
 const eps = 1e-6
 
 // Check lists how r does worse than b: a case current-first by a decided
-// margin in b that no longer is current-first, stale-in-top-3 above b's.
-// Empty: the gate passes. current-first@1 is not checked: a tie's order
-// moves it. stale-in-top-3 was 1.00 when the baseline was first recorded
+// margin in b that no longer is current-first, current-first@1 below
+// b's (decision 0096 §2: once a ranking change ships, the share recorded
+// at its merge is a floor; the date tie-break orders the near-ties that
+// memory ids ordered before), stale-in-top-3 above b's. Empty: the gate
+// passes. stale-in-top-3 was 1.00 when the baseline was first recorded
 // (every case shows a superseded value in its first three hits), so it
 // cannot fail until a ranking lowers it and the baseline is re-recorded.
 func Check(r Report, b Baseline) []string {
@@ -187,6 +218,9 @@ func Check(r Report, b Baseline) []string {
 			fails = append(fails, fmt.Sprintf("%s: current-first by a clear margin in the baseline, now the current value ranks %s and a superseded one %s",
 				id, rankWord(c.CurrentRank), rankWord(c.BestSupersededRank)))
 		}
+	}
+	if r.CurrentFirstAt1 < b.CurrentFirstAt1-eps {
+		fails = append(fails, fmt.Sprintf("current-first@1 %.2f below the baseline's %.2f", r.CurrentFirstAt1, b.CurrentFirstAt1))
 	}
 	if r.StaleInTop3 > b.StaleInTop3+eps {
 		fails = append(fails, fmt.Sprintf("stale-in-top-3 %.2f above the baseline's %.2f", r.StaleInTop3, b.StaleInTop3))
@@ -211,6 +245,11 @@ func (r Report) Table() string {
 			verdict = "current-first"
 		}
 		switch {
+		case c.ByDate:
+			verdict += " (date)"
+			if c.CurrentFirst && !c.Decided {
+				verdict += " (narrow)"
+			}
 		case c.Tie:
 			verdict += " (tie)"
 		case c.CurrentFirst && !c.Decided:

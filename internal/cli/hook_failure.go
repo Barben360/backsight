@@ -139,9 +139,9 @@ func (h *hookEnv) toolFailure() []byte {
 		related = idx.Projects(q, h.project, h.cfg.Projects.Transverse)
 	}
 	eng := &recall.Engine{Client: h.client, Bank: h.cfg.Server.Bank, Transverse: h.cfg.Projects.Transverse, Timeout: h.budget(failureBudget), Budget: searchBudget, Now: now, Boost: rc.ProjectBoost,
-		Adjust: ledgerAdjust(h.dirs, h.cfg, now(), h.tw)}
+		Adjust: ledgerAdjust(h.dirs, h.cfg, now(), h.tw), DateTiebreak: rc.DateTiebreak}
 	res := eng.Search(h.ctx, recall.Query{Queries: []string{q}, Current: h.project, Linked: h.linked, Related: related,
-		MinReranker: failureMinScore, GlobalMinReranker: max(failureMinScore, rc.GlobalMinScore), Limit: 20, Provenance: true})
+		MinReranker: failureMinScore, GlobalMinReranker: max(failureMinScore, rc.GlobalMinScore), Limit: 20, Provenance: true, SkipKinds: rc.PromptSkipKinds})
 	failed := len(res.Scopes) > 0
 	for _, m := range res.Scopes {
 		failed = failed && !m.OK
@@ -194,6 +194,6 @@ func (h *hookEnv) toolFailure() []byte {
 	if failed {
 		return nil
 	}
-	h.journalShows("failure", itemsFromHits(chosen))
+	h.journalRecallShows("failure", itemsFromHits(chosen), res)
 	return h.answer(harness.EventPostToolUseFailure, text, "")
 }

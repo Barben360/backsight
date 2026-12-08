@@ -256,7 +256,19 @@ type Recall struct {
 	// lower, so the memories it may replace are shown and can be reported
 	// outdated (issue 317).
 	StoreCorrectionMinScore float64 `toml:"store_correction_min_score" json:"store_correction_min_score"`
+	// DateTiebreak: memories whose reranker scores are this close rank
+	// newer first, the boosts added after (decision 0096 §3); 0 is off.
+	DateTiebreak float64 `toml:"date_tiebreak" json:"date_tiebreak"`
+	// PromptSkipKinds: a memory whose every known kind is listed is left
+	// out of the recalls injected unasked (prompt, gate, failure), never
+	// out of searches or the briefing (decision 0096 §3); [] is off.
+	PromptSkipKinds []string `toml:"prompt_skip_kinds" json:"prompt_skip_kinds"`
 }
+
+// MemoryKinds are the kinds the bank tags facts with (internal/server's
+// kind label, internal/retain.Kinds; a test keeps the three equal), which
+// recall.prompt_skip_kinds may name.
+var MemoryKinds = []string{"decision", "correction", "convention", "pitfall", "state", "lesson"}
 
 // FailurePitfallsKey names Recall.FailurePitfalls for messages: client
 // install wires PostToolUseFailure only when it is true, and the wiring
@@ -412,7 +424,8 @@ func Default(d paths.Dirs, home string) Config {
 		Components: Components{Read: true, Write: true},
 		Recall: Recall{MinScore: 0.5, GlobalMinScore: 0.6, StoreSimilarMinScore: 0.8, StoreCorrectionMinScore: 0.6, PromptHits: 3, PromptHitsMax: 5, PromptConfidentScore: 0.8, QueryChars: 300, PromptChars: 1500, MinGap: 3,
 			RecallMinChars: 60, ReminderMinChars: 40, QuietPrompts: 3, StickyMax: 3, StickyBypass: 0.97,
-			StickyWindowH: 24, ProjectBoost: 0.05, SessionBudgetChars: 6000, Briefing: "model", BriefingRefreshInterval: Hours(6)},
+			StickyWindowH: 24, ProjectBoost: 0.05, SessionBudgetChars: 6000, Briefing: "model", BriefingRefreshInterval: Hours(6),
+			DateTiebreak: 0.03, PromptSkipKinds: []string{"state"}},
 		LLM:        LLM{Provider: "deepseek", Model: "deepseek-flash", Currency: "USD"},
 		Embeddings: Embeddings{Preset: "multilingual"},
 		Network:    Network{Exposure: "loopback", BreakerFailures: 3, BreakerPauseMin: 5},
@@ -606,6 +619,12 @@ func (c Config) ValidateOn(goos, goarch string) error {
 	unit("recall.sticky_bypass", r.StickyBypass)
 	unit("recall.project_boost", r.ProjectBoost)
 	unit("recall.prompt_confident_score", r.PromptConfidentScore)
+	unit("recall.date_tiebreak", r.DateTiebreak)
+	for _, k := range r.PromptSkipKinds {
+		if !slices.Contains(MemoryKinds, k) {
+			bad("recall.prompt_skip_kinds", "%q is not one of the kinds %v", k, MemoryKinds)
+		}
+	}
 	if r.Briefing != "model" && r.Briefing != "recent" {
 		bad("recall.briefing", "%q: \"model\" or \"recent\"", r.Briefing)
 	}
