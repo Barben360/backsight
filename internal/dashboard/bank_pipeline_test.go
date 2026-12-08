@@ -147,19 +147,12 @@ func TestBankCards(t *testing.T) {
 			t.Errorf("strip section %s %v", st.Name, st.Attr)
 		}
 	})
-	t.Run("the layout is the canvas's", func(t *testing.T) {
-		pair := func(id string) string { return cardOf(t, n, id).Parent.attr("class") }
-		for _, id := range []string{"w-bank-growth", "w-bank-by_project"} {
-			if pair(id) != "grid-2" {
-				t.Errorf("%s sits in %q", id, pair(id))
-			}
-		}
-		if cardOf(t, n, "w-bank-growth").Parent != cardOf(t, n, "w-bank-by_project").Parent {
-			t.Error("growth and projects are not side by side")
-		}
-		for _, id := range []string{"w-bank-consolidation", "w-notes-stored", "w-bank-churn", "w-imports-sent"} {
-			if pair(id) != "grid-3" || cardOf(t, n, id).Parent != cardOf(t, n, "w-bank-churn").Parent {
-				t.Errorf("%s sits in %q", id, pair(id))
+	t.Run("the layout packs the cards", func(t *testing.T) {
+		// The six cards pack into the columns of one div.cards (issue 378), the review queue is the page's width.
+		box := cardOf(t, n, "w-bank-growth").Parent
+		for _, id := range []string{"w-bank-growth", "w-bank-by_project", "w-bank-consolidation", "w-notes-stored", "w-bank-churn", "w-imports-sent"} {
+			if p := cardOf(t, n, id).Parent; p != box || p.attr("class") != "cards" {
+				t.Errorf("%s sits in %q, not with the others in cards", id, p.attr("class"))
 			}
 		}
 		if cardOf(t, n, "w-review").Parent.Name != "main" {
@@ -668,11 +661,16 @@ func TestPipelineCards(t *testing.T) {
 	if got := cardIDs(n); !slices.Equal(got, want) {
 		t.Fatalf("cards %v, want %v", got, want)
 	}
-	pairs := slices.DeleteFunc(slices.Clone(want), func(id string) bool { return id == "w-pipeline-time_to_recall" }) // the funnel is the width of the page
-	for i := 0; i < len(pairs); i += 2 {
-		if cardOf(t, n, pairs[i]).Parent != cardOf(t, n, pairs[i+1]).Parent || cardOf(t, n, pairs[i]).Parent.attr("class") != "grid-2" {
-			t.Errorf("%s and %s are not a pair", pairs[i], pairs[i+1])
+	// The four cards before the funnel pack into one div.cards, the two after it into another; the funnel is the width of the page.
+	for _, g := range [][]string{want[:4], want[5:]} {
+		for _, id := range g {
+			if p := cardOf(t, n, id).Parent; p != cardOf(t, n, g[0]).Parent || p.attr("class") != "cards" {
+				t.Errorf("%s sits in %q, not with %v in cards", id, p.attr("class"), g)
+			}
 		}
+	}
+	if p := cardOf(t, n, "w-pipeline-time_to_recall").Parent; p.Name != "main" {
+		t.Errorf("the funnel sits in %s, not main", p.Name)
 	}
 	t.Run("sent", func(t *testing.T) {
 		c := cardOf(t, n, "w-pipeline-flow")

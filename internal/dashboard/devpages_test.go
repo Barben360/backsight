@@ -435,7 +435,7 @@ func TestReleaseSettingsAreSortedAndWritten(t *testing.T) {
 		}
 	})
 	var got [][2]string
-	for _, tr := range parseHTML(t, b).find("main .grid-2 tbody tr") {
+	for _, tr := range parseHTML(t, b).find("main .cards tbody tr") {
 		td := tr.find("td")
 		got = append(got, [2]string{td[0].text(), td[1].text()})
 	}

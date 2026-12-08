@@ -143,6 +143,13 @@ details.menu { position: relative; }
 .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-5); align-items: start; }
 .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-5); align-items: start; }
 .grid-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-5); align-items: start; }
+/* Cards that pack like masonry: each column fills on its own, so a short card leaves no hole beside a tall one.
+ * Two columns always both fill (three could leave the last empty). A card is one inline box, never split across
+ * two columns, and so is its open ⓘ or CLI popover (a block card would let the popover run on into the next
+ * column); one card per line, so a column may end after any card. Every card keeps its bottom margin, and the
+ * negative one takes the last back. */
+.cards { columns: 2; column-gap: var(--sp-5); orphans: 1; widows: 1; margin-block-end: calc(-1 * var(--sp-5)); }
+.cards > .card { display: inline-flex; width: 100%; vertical-align: top; break-inside: avoid; margin-block-end: var(--sp-5); }
 .stack { display: flex; flex-direction: column; gap: var(--sp-5); }
 .row { display: flex; gap: var(--sp-3); align-items: center; flex-wrap: wrap; }
 .spacer { flex: 1; }
@@ -457,6 +464,7 @@ details.tblfb > summary { font-size: var(--fs-xs); color: var(--link); cursor: p
   .tgroup-tiles { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr); }
   .tile-q { min-height: 0; }
   .grid-2, .grid-3, .grid-main { grid-template-columns: minmax(0, 1fr); }
+  .cards { columns: auto; }
   .card { padding: var(--sp-4); }
   .tbl-wrap { margin-inline: calc(-1 * var(--sp-4)); padding-inline: var(--sp-4); }
   .turn { grid-template-columns: minmax(0, 1fr); gap: 6px; }

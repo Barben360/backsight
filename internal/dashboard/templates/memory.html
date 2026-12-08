@@ -35,7 +35,7 @@
 {{.HTML}}
 {{with .AllShows}}<p class="small"><a href="{{.}}">Show all shows</a></p>
 {{end}}{{template "card-close" .Head}}{{end}}
-<div class="grid-2">
+<div class="cards">
 {{with .RankHead}}{{template "card-open" .}}
 {{$pg.Rank}}
 {{template "card-close" .}}{{end}}

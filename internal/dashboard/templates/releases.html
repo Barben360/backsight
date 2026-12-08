@@ -48,7 +48,7 @@
 {{end}}</tbody></table></div>
 {{end}}{{with .Foot}}<p class="xs muted">{{.}}</p>
 {{end}}{{template "card-close" .Head}}
-<div class="grid-2">
+<div class="cards">
 {{with .Settings}}{{template "card-open" .Head}}
 {{template "nodata" .Note}}{{if .Rows}}<div class="tbl-wrap"><table class="tbl">
 <thead><tr><th scope="col">Setting</th><th scope="col" class="r">Value</th></tr></thead>

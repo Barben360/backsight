@@ -3,7 +3,7 @@
 
 {{/* widgets: the cards of pipeline (Card: Head, Leads, Note, Charts, Figs, Extras, Hint, HintCmd; Backlog adds Rows, Oldest, OldestClass, Why; Queue adds Counts, Rows, Shown, Count, More, None; Hooks adds Rows, WindowHead; Jobs adds Rows). Funnel adds Few, Stages, Hops, Slow, Chart, Whole and Never (Title, Rows: ID, Project, Sent, State; Queue, More, Cmd). Reads the metrics pipeline.flow, retain.outcomes, local.backlog, server.queue, server.extraction_delay, pipeline.time_to_recall, hooks.failures, jobs.last_run, .V.pipeline.Tables.FailedOperations, .NeverExtracted and .Jobs. */}}
 {{with pipepage .}}{{with .Alert}}<div class="state {{.Class}}" role="status"><span class="i {{.Icon}}" aria-hidden="true"></span><span><b>{{.Lead}}</b>{{with .Rest}} {{.}}{{end}}</span></div>
-{{end}}<div class="grid-2">
+{{end}}<div class="cards">
 {{template "pcard" .Flow}}
 {{with .Backlog}}{{template "card-open" .Head}}
 {{template "devids" .Card}}{{template "lead" .Card}}{{template "nodata" .Note}}{{if .Rows}}<div class="tbl-wrap"><table class="tbl">
@@ -14,8 +14,6 @@
 {{if .Oldest}}<p class="oldest small">Oldest: {{if .OldestClass}}<span class="st {{.OldestClass}}">{{.Oldest}}</span>{{else}}{{.Oldest}}{{end}}</p>
 {{end}}{{end}}{{template "ctail" .Card}}{{with .Why}}<details class="why"><summary>Why this matters</summary><div>{{.}}</div></details>
 {{end}}{{template "card-close" .Head}}{{end}}
-</div>
-<div class="grid-2">
 {{with .Queue}}{{template "card-open" .Head}}
 {{template "devids" .Card}}{{template "lead" .Card}}{{template "nodata" .Note}}{{if .Counts}}<div class="row small sub counts">{{range .Counts}}<span><b class="num">{{.Big}}</b> {{.Label}}</span>{{end}}</div>
 {{end}}{{if .Rows}}<div class="tbl-wrap"><table class="tbl">
@@ -46,7 +44,7 @@
 <p class="xs muted">A short session often holds nothing worth keeping: “no memory made” is normal. A failed task is on “{{.Queue}}”. {{if .More}}{{.More}} more{{else}}Every one{{end}}: <code>{{.Cmd}}</code>.</p>
 </details>
 {{end}}{{template "card-close" .Head}}{{end}}
-<div class="grid-2">
+<div class="cards">
 {{with .Hooks}}{{template "card-open" .Head}}
 {{template "devids" .Card}}{{template "lead" .Card}}{{template "nodata" .Note}}{{if .Rows}}<div class="tbl-wrap"><table class="tbl">
 <thead><tr><th scope="col">How it stopped</th><th scope="col" class="r">Last 24 h</th><th scope="col" class="r">{{.WindowHead}}</th></tr></thead>
