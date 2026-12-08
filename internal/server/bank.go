@@ -22,22 +22,27 @@ import (
 const (
 	bankName    = "backsight memory"
 	bankMission = "Write every fact in English. Long-term memory of one developer's work with Claude Code across projects: " +
-		"decisions and their reasons, corrections, conventions, pitfalls and fixes, and what was delivered."
+		"decisions and their reasons, corrections, conventions, pitfalls and fixes, decided plans, and delivered outcomes git and GitHub cannot show."
 )
 
-// rules: one fact per delivered outcome, no process steps (commits,
-// pushes, branches, CI, PRs opened): the conversation and git hold them,
-// and each costs extraction and consolidation (decision 0083 C6). The
-// import strategy shares them: its own rule already says a log line or a
-// status holds no fact, and the C6 sentences only make that explicit.
+// rules: no process steps (commits, pushes, branches, CI, PRs opened):
+// the conversation and git hold them, and each costs extraction and
+// consolidation (decision 0083 C6). A delivered outcome is kept only when
+// git and GitHub cannot answer it, a statement of behaviour is a
+// convention or a decision, and a decided plan is kind plan (decision
+// 0096 §8, amending C6: 60 % of sampled state-only observations were
+// lines git or GitHub hold, and plans came out as conventions or
+// decisions). The import strategy shares them: its own rule already says
+// a log line or a status holds no fact.
 // A plan never becomes a delivered state (issue 317: a note "the agent
 // deploys X for plan 8" came out as "X was deployed and verified").
 const rules = `Write every fact in English, whatever the language of the source. Keep identifiers, file paths, commands, versions, URLs, issue and pull request numbers, and quoted user wording exactly as written.
-Extract only durable knowledge a coding agent will need in later sessions: decisions with their reasons, corrections of earlier facts, conventions and preferences, pitfalls with their cause and fix, delivered outcomes, and lessons.
-Keep one fact per delivered outcome: a pull request merged with what it closes, a release published, a setting changed and where.
+Extract only durable knowledge a coding agent will need in later sessions: decisions with their reasons, corrections of earlier facts, conventions and preferences, pitfalls with their cause and fix, lessons, plans the developer decided, and delivered outcomes git and GitHub cannot show.
+Keep a delivered outcome only when git and GitHub cannot answer it: where something was deployed or installed, a setting changed outside the repository, an external account or service. A pull request merged or a release published is not kept on its own; an outcome that settles a kept plan or open item is kept, in one sentence naming it.
+A statement of how something behaves is a convention or a decision, never a state.
 Do not extract process steps: commits made, pushes, branches created or deleted, rebases, CI runs and their status, pull requests opened or updated, waiting states.
-Do not extract plans, hypotheses, guesses, intermediate debugging steps, abandoned approaches, or anything the source later contradicts; keep only the final outcome.
-A plan, an assignment or an intended step is never a delivered outcome: where one is kept, record it as planned, with its date, never as done. Only a source that says something was done, verified, merged or released yields a state.
+Do not extract hypotheses, guesses, intermediate debugging steps, abandoned approaches, or anything the source later contradicts; keep only the final outcome.
+A plan, a pending step or an intended change the developer decided is a plan: keep it with its date and what settles it, never as a convention, a decision or a state. An assignment or an intended step is never a delivered outcome: only a source that says something was done, verified, merged or released yields a state.
 One fact per statement, self-contained: name the project, component or tool it is about.
 Use absolute dates (YYYY-MM-DD) taken from the source timestamps, never relative ones such as yesterday or last week.
 Never record secrets, tokens, passwords or keys, even partially.
@@ -68,13 +73,17 @@ Constraints the sub-agent was given for its task (do not merge, do not push) are
 const importRules = rules + `
 The source is a file imported from another memory or notes tool. Keep durable statements (decisions, conventions, pitfalls, facts about people, projects and tools) with their reason. A log line, a status, a to-do or a draft without a conclusion holds no fact.`
 
+// kindValues are the kind label's values (decision 0096 §8 narrowed state
+// and added plan, a volatile kind like state; memory_store does not offer
+// plan: sessions hold plans, agents store durable facts).
 var kindValues = [][2]string{
 	{"decision", "A choice that was made, with its reason."},
 	{"correction", "A fact that replaces or invalidates an earlier one."},
 	{"convention", "A rule, preference or standard to follow."},
 	{"pitfall", "Something that broke or misled, with its cause and fix."},
-	{"state", "A delivered outcome the source says happened (merged, released or configured), and where."},
+	{"state", "A delivered outcome git and GitHub cannot show (deployed where, a setting changed outside the repository, an external service), as of its date."},
 	{"lesson", "A generalised insight to reuse elsewhere."},
+	{"plan", "A plan, pending step or intended change, with its date and what settles it."},
 }
 
 // zoneKey is the bank's zone: the one the server shows memory times in
@@ -102,10 +111,24 @@ func bankTemplate(zone string) map[string]any {
 			"description": "What kind of knowledge the fact is.", "values": values}},
 		"entities_allow_free_form": true,
 		"enable_observations":      true,
-		"observations_mission": "Write every observation in English. Consolidate durable knowledge per project: decisions with their reasons, " +
-			"conventions, pitfalls and fixes, and the current state of what was delivered. When a newer fact corrects or supersedes an older one, " +
-			"rewrite the observation to the newest truth and keep the date of the change. " +
+		// The mission outranks the server's "one subject and one facet"
+		// rule, under which each facet of a fact became its own observation
+		// (1.37 observations per fact on the author's install, 1.9 on the
+		// replay): one per subject instead, changes dated in it, snapshots
+		// rewritten (decision 0096 §8, issue 394). It names two fields of
+		// the consolidation answer of the pinned Hindsight (a fact's `new`
+		// sentences, an observation it `changes`): in plain words alone it
+		// cut the split by a quarter, with the field names by two thirds.
+		// Re-check it with scripts/replay-bank-texts.sh on a pin bump.
+		"observations_mission": "Write every observation in English. " +
+			"Keep one observation per subject in each project (a subject is one component, command, setting, rule, issue or plan), holding its current value, the date it took it and the value it replaced (\"X is Y since <date>; was Z\"). " +
+			"The facets of a subject (its value, its reason, its date, where it applies) stay together in its one observation: never split a fact into one observation per facet or per sentence. " +
+			"A new detail on a subject goes into that subject's observation, rewritten to hold it, never into a new observation beside it. " +
+			"This overrides the rule of one facet per observation: a fact's `new` holds one sentence per subject, with every facet the fact states about it, never one sentence per facet; a new detail on a subject that already has an observation is a `changes` of that observation, whose `text` keeps what it said and adds the detail. " +
+			"A snapshot (a count, a list of open items, a version behind) is rewritten, never added beside the older one. " +
+			"Consolidate durable knowledge: decisions with their reasons, conventions, pitfalls and fixes, and delivered outcomes git and GitHub cannot show. " +
 			"A fact with no date of its own is not a change: never write \"since <date>\" from the date it was mentioned. " +
+			"A plan stays a plan, with its date and what settles it. " +
 			"A rule the developer stated outranks one inferred from an agent's report.",
 		"default_observation_scopes": [][]string{{"project:*"}},
 	}

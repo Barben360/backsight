@@ -16,11 +16,11 @@ One thing the server remembers: a short fact in English, tagged with its project
 
 ## Fact
 
-Short for **raw fact**: what extraction writes from one document, one durable statement with a kind (decision, correction, convention, pitfall, state, lesson) and a date. Facts you or Claude store with `backsight store` or `memory_store` are raw facts too.
+Short for **raw fact**: what extraction writes from one document, one durable statement with a kind (decision, correction, convention, pitfall, state, lesson, plan) and a date. `memory_store` and `backsight store` take every kind but `plan`: plans come from the sessions. Facts you or Claude store with `backsight store` or `memory_store` are raw facts too.
 
 ## Observation
 
-A memory the server consolidates from several raw facts on one subject, and updates as new facts arrive. Most memories that recall returns are observations.
+A memory the server consolidates from several raw facts on one subject, and updates as new facts arrive: one observation per subject, holding its current value, since when, and the value it replaced. Most memories that recall returns are observations.
 
 ## Document
 

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -559,5 +560,19 @@ func TestOutboxOldest(t *testing.T) {
 	}
 	if got, err := o.Oldest(); err != nil || !got.IsZero() {
 		t.Errorf("empty outbox: %v, %v; want zero", got, err)
+	}
+}
+
+// Decision 0096 §8: the bank labels plans (kind plan) from sessions, but
+// a note never offers it: sessions hold plans, agents store durable facts.
+func TestNoteKindsLeavePlansToSessions(t *testing.T) {
+	want := []string{"convention", "correction", "decision", "lesson", "pitfall", "state"}
+	var got []string
+	for k := range Kinds {
+		got = append(got, k)
+	}
+	sort.Strings(got)
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("note kinds = %v, want %v (no plan)", got, want)
 	}
 }
