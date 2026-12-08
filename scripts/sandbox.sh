@@ -73,3 +73,6 @@ for cmd in stop start; do
 done
 curl -fsS "http://127.0.0.1:$port/health" >/dev/null
 (cd "$root" && SANDBOX_HOME="$BACKSIGHT_HOME" go test -tags sandbox -count=1 -v ./internal/sandbox/)
+# The states check's restore guard reads the server's document history
+# (decision 0096 §4): its test lives with the check, GitHub faked.
+(cd "$root" && SANDBOX_HOME="$BACKSIGHT_HOME" go test -tags sandbox -count=1 -v -run '^TestSandbox' ./internal/cli/)
