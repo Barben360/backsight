@@ -62,8 +62,10 @@ func TestFirstPromptRecallsAndReminds(t *testing.T) {
 	}
 	block, _, _ := strings.Cut(c, instructions.Reminder)
 	block = strings.TrimSuffix(strings.TrimSpace(block), instructions.CreditAsk)
-	if n := len([]rune(block)); n > 800+len([]rune(instructions.RecallHeader))+10 {
-		t.Errorf("recall block %d chars", n)
+	// + each memory's date, its mention mark included (issue 393: about
+	// 12 characters more each, 22 with the mark)
+	if n := len([]rune(block)); n > 800+len([]rune(instructions.RecallHeader))+10+3*22 {
+		t.Errorf("recall block %d chars:\n%s", n, block)
 	}
 	for _, q := range recallQueries {
 		if strings.Contains(q, "secretCode") || len([]rune(q)) > 300 {

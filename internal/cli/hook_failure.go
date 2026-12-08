@@ -177,7 +177,8 @@ func (h *hookEnv) toolFailure() []byte {
 			if !slices.Contains(s.Seen, hit.ID) {
 				s.Seen = append(s.Seen, hit.ID)
 			}
-			s.Injected = append(s.Injected, session.Injection{ID: hit.ID, Text: hit.Text, Project: hit.Project, Source: hit.Source, Score: hit.Score, Scope: hit.Scope, Prompt: s.Prompts, Rule: "failure", At: at})
+			s.Injected = append(s.Injected, session.Injection{ID: hit.ID, Text: hit.Text, Project: hit.Project, Source: hit.Source, Score: hit.Score, Scope: hit.Scope, Prompt: s.Prompts, Rule: "failure", At: at,
+				Date: hit.Date, Mentioned: hit.Mentioned})
 		}
 		s.KeepShownTexts(hitTexts(chosen))
 		s.CharsInjected += len([]rune(text))

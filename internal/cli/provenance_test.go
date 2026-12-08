@@ -212,7 +212,8 @@ func TestSearchNamesEachHitsSource(t *testing.T) {
 	recallSourceFacts = `{"f1":{"tags":["kind:state","source:chat"]},"f2":{"tags":["kind:pitfall","source:subagent"]},"f3":{"tags":["kind:decision","source:note"]}}`
 	t.Setenv("BACKSIGHT_PROJECT", "billing")
 	_, out, _ := run(t, "search", "postgres version", "--all")
-	for _, want := range []string{"(2026-10-20 [pitfall, state], from mixed,", "(2026-10-20 [decision], from note,", "No source facts. (2026-10-20, from mixed,", "[x_ run _y]\n", "Odd project. (2026-10-20, from note,"} {
+	for _, want := range []string{" ago [pitfall, state], from mixed, m1,", " ago [decision], from note, m2,", "No source facts. (mentioned 2026-10-20, ", " ago, from mixed, m3,", "[x_ run _y]\n",
+		"Odd project. (mentioned 2026-10-20, ", " ago, from note, m4,"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}

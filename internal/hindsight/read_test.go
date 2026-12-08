@@ -307,3 +307,34 @@ func TestRecallReadsTheProofCount(t *testing.T) {
 		}
 	}
 }
+
+// A hit carries its own event date and the newest event date of the
+// source facts the answer listed, which a repetition does not move: the
+// facts' mention dates are not read. An unparseable date is no date.
+func TestRecallReadsEventDatesOfHitsAndSourceFacts(t *testing.T) {
+	c := server(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"results":[
+			{"id":"o1","text":"obs","type":"observation","occurred_start":"2026-11-10T09:00:00+00:00","mentioned_at":"2026-12-08T10:00:00+00:00","source_fact_ids":["f1","f2","f3"]},
+			{"id":"o2","text":"no dated source","type":"observation","source_fact_ids":["f4"]},
+			{"id":"w1","text":"raw","type":"world","occurred_start":"not a date"}],
+			"source_facts":{
+				"f1":{"id":"f1","occurred_start":"2026-11-17T08:00:00+00:00","mentioned_at":"2026-12-08T10:00:00+00:00"},
+				"f2":{"id":"f2","occurred_start":"2026-11-19T15:30:00.123456+00:00","mentioned_at":"2026-11-19T16:00:00+00:00"},
+				"f3":{"id":"f3","occurred_start":null,"mentioned_at":"2026-12-08T10:00:00+00:00"},
+				"f4":{"id":"f4","occurred_start":"bad","mentioned_at":"2026-12-01T10:00:00+00:00"}},
+			"source_facts_truncated":false}`))
+	})
+	hits, err := c.Recall(context.Background(), "b", RecallRequest{Query: "x", SourceFacts: true})
+	if err != nil || len(hits) != 3 {
+		t.Fatalf("err %v hits %+v", err, hits)
+	}
+	if hits[0].OccurredStart != "2026-11-10T09:00:00+00:00" {
+		t.Errorf("own event date %q", hits[0].OccurredStart)
+	}
+	if want := time.Date(2026, 11, 19, 15, 30, 0, 123456000, time.UTC); !hits[0].SourceEventAt.Equal(want) {
+		t.Errorf("newest source event date %v, want %v (f2's, not a mention date)", hits[0].SourceEventAt, want)
+	}
+	if !hits[1].SourceEventAt.IsZero() || !hits[2].SourceEventAt.IsZero() {
+		t.Errorf("an unparseable or absent source date counted: %v %v", hits[1].SourceEventAt, hits[2].SourceEventAt)
+	}
+}

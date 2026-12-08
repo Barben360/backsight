@@ -64,8 +64,11 @@ type RecallHit struct {
 	Type        string   `json:"type"`
 	Tags        []string `json:"tags"`
 	MentionedAt string   `json:"mentioned_at"`
-	DocumentID  string   `json:"document_id"`
-	Scores      struct {
+	// OccurredStart: when the memory's event happened, as the server
+	// wrote it; "" when the server classed it as no event.
+	OccurredStart string `json:"occurred_start"`
+	DocumentID    string `json:"document_id"`
+	Scores        struct {
 		Reranker float64 `json:"reranker"`
 		Final    float64 `json:"final"`
 	} `json:"scores"`
@@ -80,6 +83,10 @@ type RecallHit struct {
 	// SourceFactsMissing: how many of SourceFactIDs a truncated response
 	// left out (the source facts' budget): their tags are unknown.
 	SourceFactsMissing int `json:"-"`
+	// SourceEventAt: the newest event date (occurred_start) of the source
+	// facts the response carried, zero when none has one. Their mention
+	// dates are not read: a repetition moves those, not the event.
+	SourceEventAt time.Time `json:"-"`
 }
 
 // Recall returns the memories matching req, best first.
@@ -87,7 +94,8 @@ func (c *Client) Recall(ctx context.Context, bank string, req RecallRequest) ([]
 	var out struct {
 		Results     []RecallHit `json:"results"`
 		SourceFacts map[string]struct {
-			Tags []string `json:"tags"`
+			Tags          []string `json:"tags"`
+			OccurredStart string   `json:"occurred_start"`
 		} `json:"source_facts"`
 		// SourceFactsTruncated: the budget left facts out; absent (an older
 		// server) counts as true.
@@ -101,6 +109,9 @@ func (c *Client) Recall(ctx context.Context, bank string, req RecallRequest) ([]
 			// (gone); one missing from a truncated one is unknown
 			if _, ok := out.SourceFacts[id]; !ok && req.SourceFacts && (out.SourceFactsTruncated == nil || *out.SourceFactsTruncated) {
 				out.Results[i].SourceFactsMissing++
+			}
+			if at := serverTime(out.SourceFacts[id].OccurredStart); at.After(out.Results[i].SourceEventAt) {
+				out.Results[i].SourceEventAt = at
 			}
 			for _, t := range out.SourceFacts[id].Tags {
 				if !seen[t] {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/Barben360/backsight/internal/config"
 	"github.com/Barben360/backsight/internal/feedback"
 	"github.com/Barben360/backsight/internal/hindsight"
+	"github.com/Barben360/backsight/internal/instructions"
 	"github.com/Barben360/backsight/internal/output"
 	"github.com/Barben360/backsight/internal/paths"
 	"github.com/Barben360/backsight/internal/project"
@@ -150,6 +152,10 @@ func searchTextIn(r recall.Result, l searchLayout) string {
 	if r.Raw {
 		b.WriteString("(raw facts: the memory is not consolidated yet)\n")
 	}
+	// once, above the hits, when one of them is a state (decision 0096 §7)
+	if slices.ContainsFunc(r.Hits, func(h recall.Hit) bool { return slices.Contains(h.Kinds, "state") }) {
+		b.WriteString("(" + instructions.StateAsOf + ")\n")
+	}
 	// Each hit keeps its merged rank (#n) in its project's group: the
 	// PostToolUse hook journals search shows from it.
 	var order []string
@@ -168,14 +174,29 @@ func searchTextIn(r recall.Result, l searchLayout) string {
 			case l.shown[h.ID]:
 				fmt.Fprintf(&b, "- #%d (%s, %s, %.2f)\n", i+1, searchShownBefore, h.ID, h.Score)
 			case l.compact && i >= searchWholeRanks:
-				fmt.Fprintf(&b, "- #%d %s (%s%s, %s, %.2f)\n", i+1, clip(oneLine.Replace(h.Text), searchCompactChars), h.Date.Format("2006-01-02"), sourceLabel(h.Source), h.ID, h.Score)
+				fmt.Fprintf(&b, "- #%d %s %s\n", i+1, clip(oneLine.Replace(h.Text), searchCompactChars), hitTail(h, h.DateLabel()))
 			default:
-				fmt.Fprintf(&b, "- #%d %s (%s%s%s, %s ago, %s, %.2f)\n", i+1, oneLine.Replace(h.Text), h.Date.Format("2006-01-02"), kindLabel(h), sourceLabel(h.Source), h.Age, h.ID, h.Score)
+				fmt.Fprintf(&b, "- #%d %s %s\n", i+1, oneLine.Replace(h.Text), hitTail(h, strings.TrimSpace(h.DateLabel()+kindLabel(h))))
 			}
 			b.WriteString(sameFactLine(h))
 		}
 	}
 	return b.String()
+}
+
+// hitTail is a search hit's last parenthesis: lead (its date, its kinds),
+// its source, its id and its score, "(2026-11-30, 8d ago [pitfall], from
+// session, <id>, 0.83)"; an empty lead, a date that does not read, is
+// left out, never printed as 0001-01-01 (decision 0096 §7).
+func hitTail(h recall.Hit, lead string) string {
+	var parts []string
+	if lead != "" {
+		parts = append(parts, lead)
+	}
+	if h.Source != "" {
+		parts = append(parts, "from "+tagProject(h.Source))
+	}
+	return "(" + strings.Join(append(parts, h.ID, fmt.Sprintf("%.2f", h.Score)), ", ") + ")"
 }
 
 // sameFactLine is the line under a hit that names the hits drawn from
@@ -199,8 +220,8 @@ func sameFactLine(h recall.Hit) string {
 var sameFactRE = regexp.MustCompile(`(?m)^  \+[0-9]+ from the same fact: .*$`)
 
 // kindLabel is " [pitfall, state]" after the date: the kinds of the facts
-// behind a hit (a subagent's report is named by sourceLabel since
-// decision 0089).
+// behind a hit (a subagent's report is named by the source since decision
+// 0089).
 func kindLabel(h recall.Hit) string {
 	if len(h.Kinds) == 0 {
 		return ""

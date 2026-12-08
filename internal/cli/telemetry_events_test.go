@@ -120,7 +120,7 @@ func TestPromptEventSaysWhatTheLimitsLeftOut(t *testing.T) {
 	})
 	t.Run("by the size", func(t *testing.T) {
 		home := hookHome(t)
-		appendConfig(t, home, "[recall]\nprompt_chars = 70")
+		appendConfig(t, home, "[recall]\nprompt_chars = 100") // one dated line, not two
 		recallAnswer = hits(0.9, 0.9, 0.9, 0.9)
 		prompt(t, home, "s1", longPrompt)
 		ev := lastPrompt(t, home)
@@ -148,12 +148,12 @@ func TestPromptEventSaysWhatTheLimitsLeftOut(t *testing.T) {
 func TestPromptRecallKeepsToTheSessionBudget(t *testing.T) {
 	home := hookHome(t)
 	recallAnswer = hits(0.9, 0.9, 0.9)
-	_ = sessions(home).Update("s1", func(st *session.State) error { st.CharsInjected = 5930; return nil })
+	_ = sessions(home).Update("s1", func(st *session.State) error { st.CharsInjected = 5900; return nil }) // one dated line, not two
 	h := prompt(t, home, "s1", longPrompt)
 	block, _, _ := strings.Cut(h.Specific.Context, "\n"+instructions.CreditAsk)
 	lines := strings.TrimPrefix(block, instructions.RecallHeader+"\n")
-	if n := len([]rune(lines)); n == 0 || n > 70 {
-		t.Fatalf("memory lines take %d chars with 70 left in the session budget:\n%s", n, h.Specific.Context)
+	if n := len([]rune(lines)); n == 0 || n > 100 {
+		t.Fatalf("memory lines take %d chars with 100 left in the session budget:\n%s", n, h.Specific.Context)
 	}
 	if ev := lastPrompt(t, home); ev["injected"] != float64(1) || ev["cut_size"] != float64(2) {
 		t.Errorf("event %v", ev)

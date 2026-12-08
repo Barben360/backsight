@@ -141,7 +141,8 @@ func TestSearchShowsTheKindsOfEachMemory(t *testing.T) {
 	recallSourceFacts = `{"f1":{"tags":["kind:state","project:billing"]},"f2":{"tags":["kind:pitfall","source:subagent"]},"f3":{"tags":["kind:decision","source:chat"]}}`
 	t.Setenv("BACKSIGHT_PROJECT", "billing")
 	_, out, _ := run(t, "search", "postgres version")
-	for _, want := range []string{"(2026-10-20 [pitfall, state], from subagent,", "(2026-10-20 [decision], from session,", "No source facts. (2026-10-20, "} {
+	// a mention date (no event date in the fixture), its age after it
+	for _, want := range []string{"PostgreSQL 16 stays for billing. (mentioned 2026-10-20, ", " ago [pitfall, state], from subagent, m1,", " ago [decision], from session, m2,", "No source facts. (mentioned 2026-10-20, "} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
@@ -165,7 +166,7 @@ func TestSearchShowsTheKindOfARawFact(t *testing.T) {
 	pointAt(t, home, fakeHindsight(t))
 	recallAnswer = `[{"id":"w1","text":"A raw fact.","type":"world","tags":["project:billing","kind:pitfall"],"mentioned_at":"2026-10-20T09:00:00Z","scores":{"reranker":0.7}}]`
 	t.Setenv("BACKSIGHT_PROJECT", "billing")
-	if _, out, _ := run(t, "search", "raw"); !strings.Contains(out, "(2026-10-20 [pitfall],") {
+	if _, out, _ := run(t, "search", "raw"); !strings.Contains(out, "A raw fact. (mentioned 2026-10-20, ") || !strings.Contains(out, " ago [pitfall], w1,") {
 		t.Errorf("%s", out)
 	}
 }
@@ -179,7 +180,8 @@ func TestSearchOutputRanksAcrossGroups(t *testing.T) {
 		{ID: "a2", Text: "billing third", Project: "billing", Age: "3d", Score: 0.7},
 	}}
 	out := searchText(res)
-	want := "[billing]\n- #1 billing first (0001-01-01, 1d ago, a1, 0.90)\n- #3 billing third (0001-01-01, 3d ago, a2, 0.70)\n[.claude]\n- #2 claude second (0001-01-01, 2d ago, b1, 0.80)\n"
+	// no date reads: none is printed (it was 0001-01-01 before issue 393)
+	want := "[billing]\n- #1 billing first (a1, 0.90)\n- #3 billing third (a2, 0.70)\n[.claude]\n- #2 claude second (b1, 0.80)\n"
 	if out != want {
 		t.Errorf("got:\n%s\nwant:\n%s", out, want)
 	}

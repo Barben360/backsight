@@ -284,15 +284,18 @@ func (c *Client) BankConfig(ctx context.Context, bank string) (map[string]any, e
 }
 
 type Memory struct {
-	ID              string    `json:"id"`
-	Text            string    `json:"text"`
-	FactType        string    `json:"fact_type"`
-	Tags            []string  `json:"tags"`
-	DocumentID      string    `json:"document_id"`
-	State           string    `json:"state"`
-	UpdatedAt       time.Time `json:"updated_at"`
-	MentionedAt     time.Time `json:"mentioned_at"`
-	SourceMemoryIDs []string  `json:"source_memory_ids"`
+	ID          string    `json:"id"`
+	Text        string    `json:"text"`
+	FactType    string    `json:"fact_type"`
+	Tags        []string  `json:"tags"`
+	DocumentID  string    `json:"document_id"`
+	State       string    `json:"state"`
+	UpdatedAt   time.Time `json:"updated_at"`
+	MentionedAt time.Time `json:"mentioned_at"`
+	// OccurredStart: when the memory's event happened, as the server
+	// wrote it; "" when it has none.
+	OccurredStart   string   `json:"occurred_start"`
+	SourceMemoryIDs []string `json:"source_memory_ids"`
 	// ConsolidatedAt (a fact): when consolidation last took it in, "" not
 	// yet; ConsolidationFailedAt: it failed for good (ISO 8601).
 	ConsolidatedAt        string `json:"consolidated_at"`
