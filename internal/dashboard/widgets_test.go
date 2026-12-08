@@ -134,6 +134,9 @@ func TestDrillHref(t *testing.T) {
 		{views.Params{DevSet: true}, "backsight stats days", "/days?dev=0"},
 		{views.Params{Project: "p1", Limit: 2, Offset: 4}, "backsight memory stale", ""},
 		{views.Params{Project: "p1"}, "backsight stats overview", "/?project=p1"},
+		// The Projects list is a chooser, a project's page names its own: no filter.
+		{views.Params{Days: 30, DaysSet: true, Project: "p1"}, "backsight stats projects", "/projects?days=30"},
+		{views.Params{Days: 30, DaysSet: true, Project: "p1"}, "backsight stats projects p2", "/projects/p2?days=30"},
 		// The window is one group: a drill that sets part of it keeps the page's out.
 		{views.Params{Since: "2026-10-01", Until: "2026-10-08", Project: "p1"}, "backsight stats sessions --days 7", "/sessions?days=7&project=p1"},
 		{views.Params{Days: 30, DaysSet: true}, "backsight stats sessions --since 2026-10-01", "/sessions?since=2026-10-01"},

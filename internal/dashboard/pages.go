@@ -1139,11 +1139,17 @@ func stickyOf(q url.Values, now time.Time) [][2]string {
 // a picker too. Left alone: the preferences (which take the page to come
 // back to), the assets and the memory text pages (no parameters). A link
 // that sets its own window (days, since or until) keeps it, and a key the
-// link already has is not added again; the "All projects" link
-// (data-project="all") takes the window but not the project.
+// link already has is not added again. The project is not added to the
+// "All projects" link (data-project="all"), to the Projects list (a chooser:
+// filtered, it would list only that project) nor to a project's own page
+// (its path names it); they take the window.
 func keepScope(body []byte, sticky [][2]string) []byte {
 	if len(sticky) == 0 {
 		return body
+	}
+	pairs := make([]string, len(sticky)) // each pair as the query writes it, escaped once
+	for i, kv := range sticky {
+		pairs[i] = kv[0] + "=" + url.QueryEscape(kv[1])
 	}
 	return anchorTag.ReplaceAllFunc(body, func(tag []byte) []byte {
 		clears := bytes.Contains(tag, []byte(`data-project="all"`))
@@ -1153,7 +1159,8 @@ func keepScope(body []byte, sticky [][2]string) []byte {
 				return attr
 			}
 			path, frag, hasFrag := strings.Cut(href, "#")
-			_, rawQuery, _ := strings.Cut(path, "?")
+			base, rawQuery, _ := strings.Cut(path, "?")
+			noProject := clears || base == "/projects" || strings.HasPrefix(base, "/projects/")
 			has := map[string]bool{}
 			for _, p := range strings.Split(html.UnescapeString(rawQuery), "&") {
 				if p != "" {
@@ -1162,11 +1169,11 @@ func keepScope(body []byte, sticky [][2]string) []byte {
 			}
 			own := slices.ContainsFunc(windowGroup, func(k string) bool { return has[k] })
 			var add []string
-			for _, kv := range sticky {
-				if has[kv[0]] || own && slices.Contains(windowGroup, kv[0]) || clears && kv[0] == "project" {
+			for i, kv := range sticky {
+				if has[kv[0]] || own && slices.Contains(windowGroup, kv[0]) || noProject && kv[0] == "project" {
 					continue
 				}
-				add = append(add, kv[0]+"="+url.QueryEscape(kv[1]))
+				add = append(add, pairs[i])
 			}
 			if len(add) == 0 {
 				return attr
