@@ -85,6 +85,12 @@ func systemOf(d PageData) SystemPage {
 	}
 	var p SystemPage
 	p.Server = d.serverCard(r, reach, *info)
+	switch d.Frame.HindsightUI {
+	case uiHere:
+		p.Server.Head.Drill, p.Server.Head.DrillText, p.Server.Head.DrillOut = uiPath, "Open the Hindsight UI ↗", true
+	case uiRemote:
+		p.Server.Head.Note = "The Hindsight web UI runs on the memory server’s host, not on this PC."
+	}
 	p.PC = d.pcCard(r, jobs, backlog, *info)
 	p.Look = d.lookCard(r, doctor)
 	p.Machines = d.machinesCard(r)

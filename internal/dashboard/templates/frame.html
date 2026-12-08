@@ -40,7 +40,7 @@
 </details>
 <span class="nav-sep" aria-hidden="true"></span>
 {{range slice .Frame.Nav 8 9}}{{template "navlink" .}}
-{{end}}{{if .Frame.Prefs.Dev}}<span class="nav-sep" aria-hidden="true"></span>
+{{end}}{{template "uilink" .Frame}}{{if .Frame.Prefs.Dev}}<span class="nav-sep" aria-hidden="true"></span>
 <details class="menu{{if anyCurrent (slice .Frame.Nav 9)}} is-current{{end}}">
 <summary>Developer <span class="caret" aria-hidden="true">▾</span></summary>
 <div class="menu-pop">
@@ -86,7 +86,7 @@
 {{range slice .Frame.Nav 5 8}}{{template "navlink" .}}
 {{end}}<hr>
 {{range slice .Frame.Nav 8 9}}{{template "navlink" .}}
-{{end}}{{if .Frame.Prefs.Dev}}<span class="grp">Developer</span>
+{{end}}{{template "uilink" .Frame}}{{if .Frame.Prefs.Dev}}<span class="grp">Developer</span>
 {{range slice .Frame.Nav 9}}{{template "navlink" .}}
 {{end}}{{end}}<hr>
 <a href="{{.Frame.Path}}"><span class="i i-refresh"></span>Refresh</a>
@@ -101,6 +101,8 @@
 
 {{define "pagehead"}}<div class="page-head"><h1>{{.Frame.Title}}</h1>{{if .Frame.SessionHead}}{{with sessionpage .}}{{if .Found}}<div class="row small muted session-meta">{{template "projlink" .Project}}{{if .Span.Text}} · {{template "reltime" .Span}}{{end}} · {{.Turns}}{{if .Sent.Word}}<span class="pill st {{.Sent.Class}}">{{.Sent.Word}}</span>{{end}}</div>{{end}}{{end}}{{else}}{{with .Frame.Window}}<span class="muted">window: {{.}}</span>{{end}}{{end}}</div>{{end}}
 
+{{define "uilink"}}{{with .UILink}}<a href="{{.}}" target="_blank" rel="noopener">Hindsight UI ↗</a>
+{{end}}{{end}}
 {{define "navlink"}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a>{{end}}
 
 {{/*
@@ -246,7 +248,7 @@
 
 {{define "card-close"}}{{with .Note}}<p class="xs muted">{{.}}</p>
 {{end}}{{if .Pager.Total}}<div class="pager">{{with .Pager.Prev}}<a href="{{.}}" rel="prev" class="btn">← Previous</a>{{end}}<span>{{.Pager.From}}–{{.Pager.To}} of {{.Pager.Total}}</span>{{with .Pager.Next}}<a href="{{.}}" rel="next" class="btn">Next →</a>{{end}}</div>
-{{end}}{{if .Drill}}<div class="card-foot"><a href="{{.Drill}}">{{.DrillText}}</a>{{with .FootNote}}<span class="muted">{{.}}</span>{{end}}</div>
+{{end}}{{if .Drill}}<div class="card-foot"><a href="{{.Drill}}"{{if .DrillOut}} target="_blank" rel="noopener"{{end}}>{{.DrillText}}</a>{{with .FootNote}}<span class="muted">{{.}}</span>{{end}}</div>
 {{end}}</section>
 {{end}}
 

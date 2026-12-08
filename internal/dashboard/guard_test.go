@@ -375,6 +375,8 @@ func everyResponse(h *harness) []response {
 			r.Kind == "page" && (r.Page == "project" || r.Page == "session" || r.Page == "memory"),
 			r.Kind == "text":
 			want = http.StatusNotFound // the sample names no project, session or memory of the generated index
+		case r.Kind == "ui":
+			want = http.StatusNotFound // the harness runs no Hindsight UI
 		case r.Kind == "prefs":
 			want = http.StatusBadRequest // the sample sets nothing and names no page to go back to
 		}

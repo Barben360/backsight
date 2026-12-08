@@ -25,6 +25,7 @@ type Head struct {
 	CLI         string
 	Drill       string
 	DrillText   string
+	DrillOut    bool     // the drill link leaves the dashboard: it opens a new tab
 	Aside       string   // a short muted note after the spacer, before the ⓘ; "" none
 	Chip        string   // a chip after the scope ("developer"); "" none
 	Pill        Word     // the status of the card, a pill after the spacer; zero none

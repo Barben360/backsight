@@ -8,7 +8,7 @@ import (
 
 // route is one of the dashboard's routes: a ServeMux pattern (GET also
 // matches HEAD, which the text page refuses), a sample path tests request,
-// its kind (page, text, prefs, api or asset) and, for a page, its name.
+// its kind (page, text, prefs, api, ui or asset) and, for a page, its name.
 type route struct{ Pattern, Sample, Kind, Page string }
 
 // routes is every route the dashboard serves.
@@ -31,6 +31,7 @@ var routes = []route{
 	{"GET /days/{date}", "/days/2026-10-30", "page", "day"},
 	{"GET /memories/{id}/text", "/memories/mem-a1b2c3d4/text", "text", ""},
 	{"GET /prefs", "/prefs", "prefs", ""},
+	{"GET " + uiPath, uiPath, "ui", ""},
 	{"GET /api/v1/{view}", "/api/v1/overview", "api", ""},
 	{"GET /api/v1/{view}/{id}", "/api/v1/sessions/sess-a1b2c3d4", "api", ""},
 	{"GET /assets/{file}", assetPath("logo-light.svg"), "asset", ""},
@@ -69,6 +70,8 @@ func (s *Server) handler(r route) http.Handler {
 		return http.HandlerFunc(s.serveAPI)
 	case "text":
 		return http.HandlerFunc(s.serveText)
+	case "ui":
+		return http.HandlerFunc(s.serveHindsightUI)
 	case "page":
 		return s.servePage(s.tpl.specs[r.Page])
 	default:

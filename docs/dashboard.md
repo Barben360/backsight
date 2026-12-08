@@ -33,6 +33,17 @@ The dashboard never listens on the network. To see it from another PC, forward a
 
 The cookie then lives in the browser of the other PC, and other users of that PC can reach the forwarded port. Forward only to a PC you trust.
 
+## The Hindsight UI
+
+Hindsight, the memory server, has a web UI of its own. When this PC runs the server on the Docker runtime, the top bar (and the Menu on a narrow screen) has **Hindsight UI ↗** after System, and the **Memory server** card of System ends with **Open the Hindsight UI ↗**. Both open the UI in a new tab, the dashboard staying open behind, and sign your browser in to it:
+
+- When you click, the dashboard reads the UI key (`ui_key` in `secrets.toml`) and makes from it the cookie the UI's own login makes (`hindsight_cp_access`: the time and its signature with the key, valid 24 hours; never the key itself). It then sends you to `http://127.0.0.1:<server.ui_port>/`, or `localhost` if you opened the dashboard through it: a cookie belongs to the host name, not the port, so the UI receives it.
+- Without the key (not set, or `secrets.toml` cannot be read), the link opens the UI, which asks for the key. The same happens if a newer Hindsight signs in another way: its login page shows, nothing else changes.
+- On the native runtime there is no UI, and no link. On a PC that joined another PC's server (`backsight connect`), the card says the UI runs on the memory server's host: this PC does not know its address.
+- Over `ssh -L` (above), forward the UI's port too, the same on both ends: `ssh -L 8765:127.0.0.1:8765 -L 9999:127.0.0.1:9999 <user>@<host>`.
+
+The UI's cookie, like the dashboard's, reaches every program that answers on the same host name: the [Privacy](#privacy) advice below applies to it too.
+
 ## What the pages show
 
 Each page asks one question, and its cards answer parts of it. Overview, Quality, Cost, Bank and Pipeline are in the top bar, with System; Projects, Sessions and Memories are under Browse. Releases and Definitions are in the Developer menu in developer mode (see Preferences); Definitions is also linked from every page's footer. Days opens from links in other pages.

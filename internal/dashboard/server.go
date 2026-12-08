@@ -45,6 +45,8 @@ type Config struct {
 	// the server (a GET-only client, nil when none is configured) and the
 	// doctor. Index, Fresh and Now are set per request.
 	Source metrics.Source
+	// HindsightUI is the Hindsight web UI the System page links to; zero: none.
+	HindsightUI HindsightUI
 }
 
 // ErrPortTaken: the fixed port asked for is in use.
