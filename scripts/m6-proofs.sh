@@ -1002,7 +1002,7 @@ m6_check_codex_claude() {
   m6_queue_wait
   out=$(m6_codex_exec "$hb/work/$proj" "$cx" "Where does $proj keep its queue?" \
     "$(jq -cn --arg p "$proj" '[{call: "memory_search", args: {queries: ["\($p) queue database"], projects: [$p], min_score: 0, limit: 20}}, {say: "B-SEARCHED"}]')") || exit 1
-  ids=$(m6_codex_result "$out" memory_search | awk -v p="[$proj]" '/^\[/ { on = ($0 == p); next } on' | grep -oE 'ago, [0-9a-f-]{36}' | cut -c6- || true)
+  ids=$(m6_codex_result "$out" memory_search | m6_search_ids "$proj")
   [ -n "$ids" ] || fail "B's Codex was shown no memory of $proj: $(m6_codex_result "$out" memory_search | head -n 5)"
   from_a=
   for id in $ids; do
@@ -1063,6 +1063,14 @@ m6_docs_of() {
   for f in $(jq -r '.data.source_memories[]?.id' <<<"$out" 2> /dev/null); do
     m6_on "$1" read --json "$f" < /dev/null 2> /dev/null | jq -r '.data.document_id // empty' 2> /dev/null || true
   done
+}
+
+# m6_search_ids <project>: the memory ids of the hit lines a memory_search
+# answer (stdin) shows under the project's header, in order. Every hit
+# line ends "<id>, <score>)", whatever comes before (a date or none, kinds,
+# a source, "already shown"): the line's tail, not its date, names it.
+m6_search_ids() {
+  awk -v p="[$1]" '/^\[/ { on = ($0 == p); next } on && /^- #[0-9]+ /' | grep -oE '[0-9a-f-]{36}, -?[0-9]+\.[0-9]+\)$' | cut -c1-36 || true
 }
 
 # m6_codex_result <events> <tool>: what that tool answered in the turn; a

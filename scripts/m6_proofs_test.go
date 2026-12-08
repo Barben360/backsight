@@ -1993,3 +1993,35 @@ esac
 		})
 	}
 }
+
+// m6_search_ids reads the ids of every hit line under the project's header
+// of a memory_search answer, whatever the line's date: an event date, a
+// mention date with kinds and a source, no date at all, a line past rank
+// 8, a repeat shown by its id only, and the format before dates were
+// labelled. Another project's hits, the collapsed ids and the state note
+// are not hits.
+func TestM6SearchIDsReadsEveryHitLine(t *testing.T) {
+	id := func(i int) string { return "a53fb2e3-0000-4000-8000-00000000000" + strconv.Itoa(i) }
+	answer := "(a state is as of its date)\n" +
+		"[bs-m6-codex-1]\n" +
+		"- #1 Decision (2026-11-11): the queue stays on PostgreSQL 17. (mentioned 2026-12-08, 0m ago [decision], from note, " + id(1) + ", 0.05)\n" +
+		"  +1 from the same fact: " + id(9) + "\n" +
+		"- #2 Event dated. (2026-11-19, 2w ago [state], from session, " + id(2) + ", 0.04)\n" +
+		"- #3 No date. (from mixed, " + id(3) + ", 0.03)\n" +
+		"[other]\n" +
+		"- #4 Another project. (2026-11-19, 2w ago, from note, " + id(8) + ", 0.02)\n" +
+		"[bs-m6-codex-1]\n" +
+		"- #5 Past rank eight… (mentioned 2026-12-08, 0m ago, from note, " + id(4) + ", 0.01)\n" +
+		"- #6 (already shown, " + id(5) + ", 0.01)\n" +
+		"- #7 Older format (2026-11-11 [decision], from note, 3d ago, " + id(6) + ", -0.01)\n" +
+		"\nIf a memory informs your answer, call memory_credit with its id before your final message.\n"
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "answer"), []byte(answer), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, errOut, code := m6Lib(t, dir, m6TestDriver, `m6_search_ids bs-m6-codex-1 < "$T/answer"`)
+	want := strings.Join([]string{id(1), id(2), id(3), id(4), id(5), id(6)}, "\n") + "\n"
+	if code != 0 || out != want {
+		t.Errorf("exit %d, ids:\n%s\nwant:\n%s\nstderr: %s", code, out, want, errOut)
+	}
+}
