@@ -110,7 +110,7 @@ func (c RangeBars) HTML() template.HTML {
 	for i, ms := range rbTicks {
 		ticks[i] = c.Fmt.format(ms)
 	}
-	left, right := axisLeft(ticks), W-8
+	left, right := axisLeft(ticks, W), W-8
 	step := right - left
 	if m > 1 {
 		step = (right - left - 16) / float64(m-1)

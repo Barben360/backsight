@@ -190,7 +190,7 @@ func (c Line) HTML() template.HTML {
 		top = niceMax(top)
 	}
 	ticks := quarterTicks(c.Fmt, top)
-	left, right := axisLeft(ticks), W-8
+	left, right := axisLeft(ticks, W), W-8
 	y := func(v float64) float64 { return plotBase - clamp(v/top, 0, 1)*plotH }
 	step := right - left - 16
 	if m > 1 {

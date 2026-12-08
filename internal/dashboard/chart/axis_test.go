@@ -26,13 +26,16 @@ var (
 
 // notoWidth is the width of s in Noto Sans at 12 px, the dashboard's
 // system-ui here, as headless Chrome measured it (getComputedTextLength),
-// rounded up: a space, a comma or a period 3.3, "i" and "l" 3.2, "t" 4.4,
-// "r" 5, "m" 11.3, "w" 9.5, "%" 10, any other lowercase letter or digit 7.5.
+// rounded up: a space (no-break and narrow no-break too), a comma or a
+// period 3.3, "i" and "l" 3.2, "t" 4.4, "r" 5, "m" 11.3, "w" 9.5, "%" 10,
+// a digit 6.9, any other lowercase letter 7.5.
 func notoWidth(s string) float64 {
 	var w float64
 	for _, r := range s {
 		switch r {
-		case ' ', ',', '.':
+		case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
+			w += 6.9
+		case ' ', '\u00a0', '\u202f', ',', '.':
 			w += 3.3
 		case 'i', 'l':
 			w += 3.2
@@ -116,7 +119,7 @@ func TestYTickLabelsStayInsideTheSVG(t *testing.T) {
 // margin it sets would clip the label again; and it stays close, so a
 // label is not given room far beyond its width.
 func TestTextWidthCoversTheFont(t *testing.T) {
-	for _, s := range []string{"0 tokens", "5,000 k tokens", "20,000 k tokens", "12,346 k chars", "10.0 s", "100 ms", "100 %", "1.5 h", "30 min", "0123456789"} {
+	for _, s := range []string{"0 tokens", "5,000 k tokens", "20,000 k tokens", "20\u202f000 k tokens", "12,346 k chars", "10.0 s", "100 ms", "100 %", "1.5 h", "30 min", "0123456789"} {
 		got, font := textWidth(s), notoWidth(s)
 		if got < font {
 			t.Errorf("textWidth(%q) = %.1f, under its %.1f in the font", s, got, font)
@@ -124,6 +127,35 @@ func TestTextWidthCoversTheFont(t *testing.T) {
 		if got > 1.2*font {
 			t.Errorf("textWidth(%q) = %.1f, far over its %.1f in the font", s, got, font)
 		}
+	}
+	// A wider fallback font: DejaVu Sans draws the ten digits 76.4 wide, "20,000 k tokens" 96.4.
+	for s, dejaVu := range map[string]float64{"0123456789": 76.4, "20,000 k tokens": 96.4} {
+		if got := textWidth(s); got < dejaVu {
+			t.Errorf("textWidth(%q) = %.1f, under its %.1f in DejaVu Sans", s, got, dejaVu)
+		}
+	}
+	// A CJK or full-width glyph is a full 12-unit em.
+	for _, s := range []string{"万", "１２", "１０ 万"} {
+		if got, em := textWidth(s), 12*float64(len([]rune(strings.ReplaceAll(s, " ", "")))); got < em {
+			t.Errorf("textWidth(%q) = %.1f, under its %.1f of full-width glyphs", s, got, em)
+		}
+	}
+}
+
+// An absurd label takes at most half the svg: the plot keeps the other half.
+func TestAxisLeftIsCappedAtHalfTheWidth(t *testing.T) {
+	long := strings.Repeat("9", 200)
+	if got := axisLeft([]string{long}, 560); got != 280 {
+		t.Errorf("axisLeft of a 200-digit label on 560 = %v, want 280", got)
+	}
+	if got := axisLeft([]string{"1"}, 560); got != plotL {
+		t.Errorf("axisLeft of a short label = %v, want %v", got, plotL)
+	}
+	c := Stack{Label: "L", Size: Half, X: []string{"a", "b"}, Fmt: func(float64) string { return long }, Empty: "none",
+		Parts: []Series{{Name: "n", Class: "f-seq1", Y: ys(p(1), p(2))}}}
+	out := string(c.Bars())
+	if g := reGrid.FindStringSubmatch(out); g == nil || num(t, g[1]) != 280 {
+		t.Errorf("gridline %v, want the plot from 280", g)
 	}
 }
 

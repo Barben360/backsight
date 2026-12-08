@@ -92,7 +92,7 @@ func (c Hist) HTML() template.HTML {
 	W := float64(c.Size.W)
 	ymax := math.Ceil(float64(max)/4) * 4
 	ticks := quarterTicks(c.Fmt, ymax)
-	left, right := axisLeft(ticks), W-8
+	left, right := axisLeft(ticks, W), W-8
 	m := len(bins)
 	slot := (right - left) / float64(m)
 	bw := math.Max(slot-4, 1)

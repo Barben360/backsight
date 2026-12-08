@@ -90,10 +90,11 @@ func (c Stack) title(d stackData, j int) string {
 }
 
 // frame writes the grid, the baseline and the x labels around the marks that
-// draw writes, then the hit rects, and wraps them in the figure.
-func (c Stack) frame(d stackData, top float64, centre func(j int) float64, hit func(j int) (x0, x1 float64), draw func(b *strings.Builder)) template.HTML {
+// draw writes, then the hit rects, and wraps them in the figure. ticks are
+// the value-axis labels of the gridlines bottom-up, left the plot's left edge
+// (axis gives both).
+func (c Stack) frame(d stackData, ticks []string, left float64, centre func(j int) float64, hit func(j int) (x0, x1 float64), draw func(b *strings.Builder)) template.HTML {
 	W := float64(c.Size.W)
-	ticks, left := c.axis(top)
 	right := W - 8
 	var b strings.Builder
 	for g := 0; g <= 4; g++ {
@@ -149,7 +150,7 @@ func (c Stack) frame(d stackData, top float64, centre func(j int) float64, hit f
 // plot's left edge that leaves them room.
 func (c Stack) axis(top float64) ([]string, float64) {
 	ticks := quarterTicks(c.Fmt, top)
-	return ticks, axisLeft(ticks)
+	return ticks, axisLeft(ticks, float64(c.Size.W))
 }
 
 // r1 rounds to the one decimal geometry is written with.
@@ -169,7 +170,7 @@ func (c Stack) Bars() template.HTML {
 	m := len(d.xs)
 	W := float64(c.Size.W)
 	top := niceMax(d.max)
-	_, left := c.axis(top)
+	ticks, left := c.axis(top)
 	right := W - 8
 	y := func(v float64) float64 { return plotBase - clamp(v/top, 0, 1)*plotH }
 	slot := (right - left) / float64(m)
@@ -228,7 +229,7 @@ func (c Stack) Bars() template.HTML {
 	}
 	centre := func(j int) float64 { return left + slot*(float64(j)+0.5) }
 	hit := func(j int) (float64, float64) { return left + slot*float64(j), left + slot*float64(j+1) }
-	return c.frame(d, top, centre, hit, draw)
+	return c.frame(d, ticks, left, centre, hit, draw)
 }
 
 // hatch writes 45 degree lines every hatchStep px inside the rect (x, y, w,
@@ -261,7 +262,7 @@ func (c Stack) Area() template.HTML {
 	m := len(d.xs)
 	W := float64(c.Size.W)
 	top := niceMax(d.max)
-	_, left := c.axis(top)
+	ticks, left := c.axis(top)
 	right := W - 8
 	y := func(v float64) float64 { return plotBase - clamp(v/top, 0, 1)*plotH }
 	step := right - left - 16
@@ -323,5 +324,5 @@ func (c Stack) Area() template.HTML {
 	hit := func(j int) (float64, float64) {
 		return math.Max(left, x(j)-step/2), math.Min(right, x(j)+step/2)
 	}
-	return c.frame(d, top, x, hit, draw)
+	return c.frame(d, ticks, left, x, hit, draw)
 }
