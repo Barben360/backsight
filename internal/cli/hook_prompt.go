@@ -523,12 +523,14 @@ func (h *hookEnv) userPrompt() []byte {
 	return h.answer(harness.EventUserPromptSubmit, text, banner)
 }
 
-// age renders " (4d ago)", or nothing for an unknown date.
-func age(a string) string {
-	if a == "" {
+// dated renders a memory line's date (recall.DateLabel, decision 0096
+// §7): " (2026-11-30, 8d ago)", " (mentioned 2026-11-30, 8d ago)", or
+// nothing for an unknown date.
+func dated(label string) string {
+	if label == "" {
 		return ""
 	}
-	return " (" + a + " ago)"
+	return " (" + label + ")"
 }
 
 // stickyWindow is A.1 recall.sticky_window_h.
@@ -581,7 +583,8 @@ func (h *hookEnv) promptRecall(st session.State, prompt, rule string, budget tim
 	at := now()
 	items = make([]session.Injection, 0, len(chosen))
 	for _, hit := range chosen {
-		items = append(items, session.Injection{ID: hit.ID, Text: hit.Text, Project: hit.Project, Source: hit.Source, Score: hit.Score, Scope: hit.Scope, Prompt: st.Prompts + 1, Rule: rule, At: at})
+		items = append(items, session.Injection{ID: hit.ID, Text: hit.Text, Project: hit.Project, Source: hit.Source, Score: hit.Score, Scope: hit.Scope, Prompt: st.Prompts + 1, Rule: rule, At: at,
+			Date: hit.Date, Mentioned: hit.Mentioned})
 	}
 	return sel, flags, items, res, ""
 }
@@ -742,7 +745,8 @@ func selectHits(hits []recall.Hit, rc config.Recall, skip func(recall.Hit) bool)
 			s.CutCount++
 			continue
 		}
-		prefix, suffix := "- "+memoryTag(hit.Project, hit.Source, hit.ID)+" ", age(hit.Age)+"\n"
+		// the date counts in the budget: the text is cut to make room for it
+		prefix, suffix := "- "+memoryTag(hit.Project, hit.Source, hit.ID)+" ", dated(hit.DateLabel())+"\n"
 		textRoom := rc.PromptChars - used - len([]rune(prefix)) - len([]rune(suffix))
 		text := strings.Join(strings.Fields(hit.Text), " ")
 		switch {

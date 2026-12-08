@@ -151,7 +151,7 @@ func TestMCPSearchReturnsHitsAndTheCreditFormat(t *testing.T) {
 	}
 	recallAnswer = `[{"id":"m1","text":"PostgreSQL 16 stays for billing.","type":"observation","tags":["project:billing"],"mentioned_at":"2026-10-20T09:00:00Z","source_fact_ids":["f1"],"scores":{"reranker":0.7}}]`
 	recallSourceFacts = `{"f1":{"tags":["kind:decision","kind:pitfall"]}}`
-	if out, _ := call(t, cs, "memory_search", map[string]any{"queries": []string{"postgres version"}}); !strings.Contains(out, "(2026-10-20 [decision, pitfall],") {
+	if out, _ := call(t, cs, "memory_search", map[string]any{"queries": []string{"postgres version"}}); !strings.Contains(out, "PostgreSQL 16 stays for billing. (mentioned 2026-10-20, ") || !strings.Contains(out, " ago [decision, pitfall], m1,") {
 		t.Errorf("kinds missing from the tool's answer: %s", out)
 	}
 	recallAnswer = "[]"
@@ -249,7 +249,9 @@ func TestStoreReplyGolden(t *testing.T) {
 	if n := utf8.RuneCountInString(saved); n > 300 {
 		t.Errorf("no-similar reply is %d characters, want at most 300:\n%s", n, saved)
 	}
-	hits := []recall.Hit{{ID: "7d1e93a0-0000-4000-8000-000000000001", Text: "Billing uses\nPostgreSQL 15.", Project: "billing", Age: "3d", Score: 0.91},
+	// dated as a search dates them (issue 393): an event date, a mention date
+	day := func(d int) time.Time { return time.Date(2026, 12, d, 9, 0, 0, 0, time.UTC) }
+	hits := []recall.Hit{{ID: "7d1e93a0-0000-4000-8000-000000000001", Text: "Billing uses\nPostgreSQL 15.", Project: "billing", Date: day(5), Age: "3d", Score: 0.91},
 		{ID: "8e2f04b1-0000-4000-8000-000000000002", Text: "Not shown.", Project: "billing", Age: "1d", Score: 0.85}}
 	similar := storeReply(res, nil, hits, 0.8, 1, true)
 	cliGolden(t, "store-reply-similar.golden", []byte(similar))
@@ -269,8 +271,8 @@ func TestStoreReplyGolden(t *testing.T) {
 	// a correction's two memories, best first, each with its Updated line
 	correction := res
 	correction.Kind = "correction"
-	two := storeReply(correction, nil, []recall.Hit{{ID: "8e2f04b1-0000-4000-8000-000000000002", Text: "The replicas run PostgreSQL 15.", Project: "billing", Age: "1d", Score: 0.65},
-		{ID: "7d1e93a0-0000-4000-8000-000000000001", Text: "Billing uses PostgreSQL 15.", Project: "billing", Age: "3d", Score: 0.7},
+	two := storeReply(correction, nil, []recall.Hit{{ID: "8e2f04b1-0000-4000-8000-000000000002", Text: "The replicas run PostgreSQL 15.", Project: "billing", Date: day(7), Mentioned: true, Age: "1d", Score: 0.65},
+		{ID: "7d1e93a0-0000-4000-8000-000000000001", Text: "Billing uses PostgreSQL 15.", Project: "billing", Date: day(5), Age: "3d", Score: 0.7},
 		{ID: "9a9a9a9a-0000-4000-8000-000000000003", Text: "Third.", Project: "billing", Age: "1d", Score: 0.62}}, 0.6, 2, true)
 	cliGolden(t, "store-reply-two.golden", []byte(two))
 	if i, j := strings.Index(two, "7d1e93a0-"), strings.Index(two, "8e2f04b1-"); i < 0 || j < i || strings.Contains(two, "Third.") {

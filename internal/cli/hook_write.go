@@ -124,9 +124,9 @@ func (h *hookEnv) gate() []byte {
 		res := eng.Search(h.ctx, recall.Query{Queries: []string{h.recallQuery(q)}, Current: h.project, MinReranker: h.cfg.Recall.MinScore,
 			GlobalMinReranker: h.cfg.Recall.GlobalMinScore, Limit: gateHits, Provenance: true})
 		if len(res.Hits) > 0 {
-			reason += "\nPossibly relevant memories " + instructions.HintsLine + ":"
+			reason += "\n" + instructions.GateHitsHeader
 			for _, hit := range res.Hits {
-				reason += fmt.Sprintf("\n- %s %s%s", memoryTag(hit.Project, hit.Source, hit.ID), clip(hit.Text, briefingItemChars), age(hit.Age))
+				reason += fmt.Sprintf("\n- %s %s%s", memoryTag(hit.Project, hit.Source, hit.ID), clip(hit.Text, briefingItemChars), dated(hit.DateLabel()))
 				if more := sameFactLine(hit); more != "" {
 					reason += "\n" + strings.TrimSuffix(more, "\n")
 				}

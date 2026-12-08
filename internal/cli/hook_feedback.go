@@ -284,12 +284,13 @@ func itemsFromInjections(ins []session.Injection) []feedback.Item {
 
 var (
 	// searchHitRE: a memory_search hit line, whole: its merged rank first,
-	// its id and score last.
-	searchHitRE = regexp.MustCompile(`(?m)^- #([0-9]+) .*, ([^\s,()]+), -?[0-9]+\.[0-9]+\)\r?$`)
+	// its id and score last, in its last parenthesis, after its date, kinds
+	// and source when it has them.
+	searchHitRE = regexp.MustCompile(`(?m)^- #([0-9]+) .*\((?:[^()]*, )?([^\s,()]+), -?[0-9]+\.[0-9]+\)\r?$`)
 	// searchRankRE: any line that starts like a hit.
 	searchRankRE = regexp.MustCompile(`(?m)^- #[0-9]+ `)
 	// searchTextRE: a hit line's text, before its last parenthesis.
-	searchTextRE = regexp.MustCompile(`^- #[0-9]+ (.*) \([^()]*, ([^\s,()]+), -?[0-9]+\.[0-9]+\)\r?$`)
+	searchTextRE = regexp.MustCompile(`^- #[0-9]+ (.*) \((?:[^()]*, )?([^\s,()]+), -?[0-9]+\.[0-9]+\)\r?$`)
 	// searchGroupRE: a project's group header, "[<project>]".
 	searchGroupRE = regexp.MustCompile(`^\[(.+)\]\r?$`)
 	// showIDRE: what memory_read journals must look like an id, never text.
@@ -348,8 +349,8 @@ func searchTexts(text string) map[string]string {
 }
 
 // storeHitRE: a memory_store answer's similar memory line, whole: its id
-// in the last parenthesis.
-var storeHitRE = regexp.MustCompile(`^- .* \([^()]* ago, ([^\s,()]+)\)\r?$`)
+// in the last parenthesis, after its date when it has one.
+var storeHitRE = regexp.MustCompile(`^- .* \((?:[^()]*, )?([^\s,()]+)\)\r?$`)
 
 // storeShows is the similar memories memory_store's answer shows
 // (storeReply), ranked from 1, each with the project of the line above

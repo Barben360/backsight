@@ -98,10 +98,15 @@ type Hit struct {
 	// Boost: what Engine.Adjust added to Score. RankWithoutBoost: the
 	// hit's place without it, from 1, 0 when only the boost let it in;
 	// only when the engine's Adjust answered.
-	Boost            float64   `json:"boost,omitempty"`
-	RankWithoutBoost int       `json:"rank_without_boost,omitempty"`
-	Date             time.Time `json:"date"`
-	Age              string    `json:"age"`
+	Boost            float64 `json:"boost,omitempty"`
+	RankWithoutBoost int     `json:"rank_without_boost,omitempty"`
+	// Date: when the memory happened, in the zone of the engine's clock
+	// (EventDate); Mentioned: it is only the date the memory was last
+	// mentioned. Zero when no date reads. Age: from Date to the search,
+	// "" for no date or a date ahead.
+	Date      time.Time `json:"date,omitzero"`
+	Mentioned bool      `json:"mentioned,omitempty"`
+	Age       string    `json:"age,omitempty"`
 	// Kinds: the kinds (decision, pitfall...) of the facts the memory was
 	// built from, or of the fact itself for a raw hit; only on a search that
 	// asked for them (Query.Kinds). Subagent: some of those facts came from
@@ -461,9 +466,10 @@ func (e *Engine) hit(r hindsight.RecallHit, scope, current string) Hit {
 		}
 	}
 	h.Score = float64(int(h.Score*10000+0.5)) / 10000
-	if t, err := time.Parse(time.RFC3339Nano, r.MentionedAt); err == nil {
-		h.Date = t
-		h.Age = Age(e.now().Sub(t))
+	at, mentioned := EventDate(hindsight.ServerTime(r.OccurredStart), r.SourceEventAt, hindsight.ServerTime(r.MentionedAt))
+	if !at.IsZero() {
+		now := e.now()
+		h.Date, h.Mentioned, h.Age = at.In(now.Location()), mentioned, ageAt(at, now)
 	}
 	return h
 }
@@ -603,6 +609,64 @@ func ProjectOf(tags []string) string {
 		}
 	}
 	return ""
+}
+
+// EventDate is the date a memory is shown and ranked with (decision
+// 0096 §7): its event date (own, the server's occurred_start); for an
+// observation, the newest event date of its listed source facts when it is
+// newer, since a repetition does not move it; else the mention date
+// (mentioned_at), mention true. Zero when none is known.
+func EventDate(own, newestSource, mentioned time.Time) (at time.Time, mention bool) {
+	if newestSource.After(own) {
+		own = newestSource
+	}
+	switch {
+	case !own.IsZero():
+		return own, false
+	case !mentioned.IsZero():
+		return mentioned, true
+	}
+	return time.Time{}, false
+}
+
+// DateLabel is how a memory's date reads wherever it is shown (decision
+// 0096 §7): "2026-11-30, 8d ago", "mentioned 2026-11-30, 8d ago" for a
+// mention date, the day in now's zone (the reading machine's); a date
+// ahead, a plan's, has no age; "" for no date, never 0001-01-01.
+func DateLabel(at time.Time, mentioned bool, now time.Time) string {
+	if at.IsZero() {
+		return ""
+	}
+	return dateLabel(at.In(now.Location()), ageAt(at, now), mentioned)
+}
+
+// DateLabel is the hit's date as DateLabel reads it at the search's time.
+func (h Hit) DateLabel() string {
+	if h.Date.IsZero() {
+		return ""
+	}
+	return dateLabel(h.Date, h.Age, h.Mentioned)
+}
+
+func dateLabel(local time.Time, age string, mentioned bool) string {
+	s := local.Format("2006-01-02")
+	if age != "" {
+		s += ", " + age + " ago"
+	}
+	if mentioned {
+		s = "mentioned " + s
+	}
+	return s
+}
+
+// ageAt is Age from at to now; "" for a date more than an hour ahead (a
+// planned date; a clock a little ahead reads 0m).
+func ageAt(at, now time.Time) string {
+	d := now.Sub(at)
+	if d < -time.Hour {
+		return ""
+	}
+	return Age(d)
 }
 
 // Age renders a duration as 5m, 3h, 4d, 2w, 5mo or 1y.

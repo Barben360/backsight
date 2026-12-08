@@ -294,18 +294,18 @@ func (h *hookEnv) recentBriefing(ctx context.Context) (text string, items []sess
 	}
 	at := now()
 	for _, m := range mems {
-		ago := ""
-		if w := m.When(); !w.IsZero() {
-			ago = recall.Age(at.Sub(w))
-		}
+		// a listing carries no source facts: the memory's own event date,
+		// else when it was mentioned (or last written), marked (0096 §7)
+		date, mentioned := recall.EventDate(hindsight.ServerTime(m.OccurredStart), time.Time{}, m.When())
 		src := listedSource(m)
-		tag := memoryTag(h.project, src, m.ID) + " " // within the item's characters
-		line := "- " + tag + clip(m.Text, briefingItemChars-len([]rune(tag))) + age(ago) + "\n"
+		tag, when := memoryTag(h.project, src, m.ID)+" ", dated(recall.DateLabel(date, mentioned, at)) // within the item's characters
+		line := "- " + tag + clip(m.Text, briefingItemChars-len([]rune(tag))-len([]rune(when))) + when + "\n"
 		if len([]rune(b.String()))+len([]rune(line)) > briefingChars {
 			break
 		}
 		b.WriteString(line)
-		items = append(items, session.Injection{ID: m.ID, Text: m.Text, Project: h.project, Source: src, Scope: "project", Prompt: 0, Rule: "briefing", At: at})
+		items = append(items, session.Injection{ID: m.ID, Text: m.Text, Project: h.project, Source: src, Scope: "project", Prompt: 0, Rule: "briefing", At: at,
+			Date: date, Mentioned: mentioned})
 	}
 	return strings.TrimRight(b.String(), "\n"), items, source, nil
 }
@@ -445,8 +445,9 @@ func (h *hookEnv) compactStart() []byte {
 		h.journalShows("briefing", pageShow(h.project, pageID, refreshed))
 		if recent := st.Injected[max(0, len(st.Injected)-compactReplay):]; len(recent) > 0 {
 			b.WriteString("\n\nMemories shown earlier in this session " + instructions.HintsLine + ":\n")
+			at := now()
 			for _, in := range recent {
-				fmt.Fprintf(&b, "- %s %s\n", memoryTag(in.Project, in.Source, in.ID), clip(in.Text, briefingItemChars))
+				fmt.Fprintf(&b, "- %s %s%s\n", memoryTag(in.Project, in.Source, in.ID), clip(in.Text, briefingItemChars), dated(recall.DateLabel(in.Date, in.Mentioned, at)))
 				keep = append(keep, in.ID)
 			}
 		}

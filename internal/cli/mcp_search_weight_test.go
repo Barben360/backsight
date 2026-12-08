@@ -87,18 +87,18 @@ func hitLine(out string, rank int) string {
 	return ""
 }
 
-// whole: the line carries hit i's whole text, its date, kinds slot and
-// age, as every line did before.
+// whole: the line carries hit i's whole text, its dated label, kinds
+// slot and source, as every line did before.
 func whole(line string, i int) bool {
-	return strings.Contains(line, weightText(i)) && strings.Contains(line, " ago, "+weightID(i)+", ")
+	return strings.Contains(line, weightText(i)) && regexp.MustCompile(` \(mentioned 2026-10-20, [0-9]+[a-z]+ ago(?: \[[^]]*\])?, from [a-z]+, `+weightID(i)+`, `).MatchString(line)
 }
 
 // shortened: the line of rank is hit i's text cut at 120 characters, its
-// date, source, id and score, and no age.
+// dated label (issue 393: with its age), source, id and score, no kinds.
 func shortened(line string, rank, i int) bool {
-	text, meta, ok := strings.Cut(strings.TrimPrefix(line, fmt.Sprintf("- #%d ", rank)), " (2026-10-20")
+	text, meta, ok := strings.Cut(strings.TrimPrefix(line, fmt.Sprintf("- #%d ", rank)), " (mentioned 2026-10-20")
 	return ok && strings.HasPrefix(text, fmt.Sprintf("memory %02d ", i)) && strings.HasSuffix(text, "…") && utf8.RuneCountInString(text) == searchCompactChars &&
-		!strings.Contains(line, "TAIL") && regexp.MustCompile(`^, from [a-z]+, `+weightID(i)+`, [0-9.]+\)$`).MatchString(meta)
+		!strings.Contains(line, "TAIL") && regexp.MustCompile(`^, [0-9]+[a-z]+ ago, from [a-z]+, `+weightID(i)+`, [0-9.]+\)$`).MatchString(meta)
 }
 
 // idOnly: the line of rank is hit i's id and score, no text.
@@ -160,7 +160,7 @@ func TestSearchPastRankEightIsOneShortLine(t *testing.T) {
 			t.Errorf("#%d (past rank 8) not one shortened line: %s", i, hitLine(out, i))
 		}
 	}
-	if l := hitLine(out, 11); !regexp.MustCompile(`^- #11 memory 11 short TAIL11 \(2026-10-20, from [a-z]+, ` + weightID(11) + `, [0-9.]+\)$`).MatchString(l) {
+	if l := hitLine(out, 11); !regexp.MustCompile(`^- #11 memory 11 short TAIL11 \(mentioned 2026-10-20, [0-9]+[a-z]+ ago, from [a-z]+, ` + weightID(11) + `, [0-9.]+\)$`).MatchString(l) {
 		t.Errorf("#11, a short text past 8: %s", l)
 	}
 	if strings.Count(out, "\n- #") != 12 || len(searchShows(out)) != 12 || len(searchTexts(out)) != 12 {
