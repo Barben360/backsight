@@ -443,7 +443,7 @@ jobs:
           cache: true
       # Node pinned for its npm: --allow-scripts needs npm 11 or newer
       # (Node 24.22.1 ships npm 11.19.1; the runner's own may be older).
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.22.1
       - name: Claude Code, pinned, in the job's own prefix and HOME
@@ -504,7 +504,7 @@ jobs:
           cache: true
       # Node pinned for its npm: --allow-scripts needs npm 11 or newer
       # (Node 24.22.1 ships npm 11.19.1; the runner's own may be older).
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.22.1
       - name: Claude Code, pinned, in the job's own prefix and HOME
@@ -626,7 +626,7 @@ jobs:
           echo "::error::the user manager of $USER never answered"
           exit 1
       # Setup wires Claude Code, as on Docker.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.22.1
       - name: Claude Code, pinned, in the job's own prefix and HOME
