@@ -381,6 +381,13 @@ type Feedback struct {
 	// cannot retire other projects' memories. Read from config.toml only:
 	// a repository's .backsight.toml never sets it.
 	CrossProjectRetire bool `toml:"cross_project_retire" json:"cross_project_retire"`
+	// StatesCheck: what jobs tick does with the delivered-state memories
+	// GitHub contradicts (an item they say is still open was merged or
+	// closed, a change they say is unreleased is in a release): "list"
+	// checks and records them for doctor and memory states, "retire"
+	// also retires them (reversible with forget --restore), "off" checks
+	// nothing (decision 0096 §4: ships with list).
+	StatesCheck string `toml:"states_check" json:"states_check"`
 }
 
 // DefaultBank is the memory bank setup and server install write into a new
@@ -413,7 +420,7 @@ func Default(d paths.Dirs, home string) Config {
 		Retain:     Retain{AppendMinChars: 30_000, AppendMaxWait: "6h"},
 		Backup:     Backup{Enabled: true, Dir: filepath.Join(d.Data, "backups"), KeepDaily: 7, KeepWeekly: 4},
 		Feedback: Feedback{Enabled: true, ConfidentRank: 2, MissHalfLifeDays: 90, CreditHalfLifeDays: 365, StopCheck: "always", MaxRetirements: 10, StaleShows: 10,
-			BoostWeight: 0.1, PriorCredits: 3, PriorMisses: 9, ShareLedger: true, CrossProjectRetire: true},
+			BoostWeight: 0.1, PriorCredits: 3, PriorMisses: 9, ShareLedger: true, CrossProjectRetire: true, StatesCheck: "list"},
 		Terminal: Terminal{Logo: "braille"},
 	}
 }
@@ -654,6 +661,7 @@ func (c Config) ValidateOn(goos, goarch string) error {
 	atLeast("feedback.miss_half_life_days", c.Feedback.MissHalfLifeDays, 0)
 	atLeast("feedback.credit_half_life_days", c.Feedback.CreditHalfLifeDays, 0)
 	oneOf("feedback.stop_check", c.Feedback.StopCheck, "always", "cited", "off")
+	oneOf("feedback.states_check", c.Feedback.StatesCheck, "list", "retire", "off")
 	atLeast("feedback.max_retirements", c.Feedback.MaxRetirements, 0)
 	atLeast("feedback.stale_shows", c.Feedback.StaleShows, 1)
 	if c.Feedback.BoostWeight < 0 {

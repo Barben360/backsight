@@ -900,7 +900,7 @@ func ownEntry(d paths.Dirs, dir, name string) bool {
 			d.OutboxDir(), d.QuarantineDir(), d.JournalFile(), d.PreImagesDir(), d.TelemetryDir(), d.EntitiesFile(), d.SetupFile(),
 			d.RestoreMarker(), d.UpdateMarker(), d.UpdateSnapshot(), d.BankTemplateFile(), d.BriefingTriggerFile(), d.AttributionDir(), d.FamiliesFile(), d.ConnectDir(), d.FeedbackDir(),
 			d.IndexDir(), d.MetricsDir(), d.DashboardDir()}
-		for _, n := range []string{"staging", "logs", "breaker.json", "reach.json", "split-sessions.json", "doctor-snapshot.json", "machine_id", "reattribute.jsonl", "reattribute.json", "noise-history.jsonl", serverCheckStamp} {
+		for _, n := range []string{"staging", "logs", "breaker.json", "reach.json", "states-check.json", "split-sessions.json", "doctor-snapshot.json", "machine_id", "reattribute.jsonl", "reattribute.json", "noise-history.jsonl", serverCheckStamp} {
 			own = append(own, filepath.Join(d.State, n))
 		}
 		if runtime.GOOS == "windows" {

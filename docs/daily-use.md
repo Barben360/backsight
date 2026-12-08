@@ -209,21 +209,23 @@ A hidden or reported memory that a session of another project retired shows both
 
 ## Checking memories of pull requests and issues
 
-A memory saying "PR #12 is open, not merged" is true the day it is written and wrong once the pull request is merged; nothing in the memory notices. This command checks them against GitHub:
+A memory saying "PR #12 is open, not merged" or "the fix is on main but not yet released" is true the day it is written and wrong once the pull request is merged or the release is out; nothing in the memory notices. This command checks them against GitHub:
 
 ```sh
 backsight memory states
 ```
 
-It reads the delivered-state memories that name a GitHub pull request or issue and say it is still open, asks GitHub through the `gh` CLI (install it and run `gh auth login` first), and lists those GitHub says were merged or closed since, each with its item, the date and `backsight forget <id>`. A memory naming an item that is still open is counted as still open. A memory it cannot be sure of is skipped and counted, never listed: one that also says the item was merged since, one about a pull request closed without a merge, one that is also a decision, convention or pitfall (its lasting part would go with it), one older than the item GitHub now has under that number (a repository recreated since), or a bare `PR #12` it cannot place in exactly one of your repositories.
+It reads the delivered-state memories that name a GitHub pull request, issue or release tag and say it is still open, waiting for a review or a decision, or not yet released, asks GitHub through the `gh` CLI (install it and run `gh auth login` first), and lists those GitHub contradicts (merged, closed, or in a published release since), each with its item, the date and `backsight forget <id>`. A memory GitHub agrees with is counted as still open. A memory it cannot be sure of is skipped and counted, never listed: one that also says the item was merged or released since, one about a pull request closed without a merge, one saying a branch or commit is not pushed (GitHub cannot tell), one older than the item GitHub now has under that number (a repository recreated since), one you restored after a retirement, or a bare `PR #12` it cannot place in exactly one of your repositories. One that is also a decision, convention or pitfall is listed apart, for you to read: its lasting part would go with it, so it is never retired here.
 
-To retire everything listed:
+To retire everything listed as outdated:
 
 ```sh
 backsight memory states --retire
 ```
 
-Each one is retired as `backsight forget` would, with GitHub's answer as the reason; `backsight forget --restore <id>` undoes one. Nothing runs on its own: the command changes the memory only with `--retire`.
+Each one is retired as `backsight forget` would, with GitHub's answer as the reason; `backsight forget --restore <id>` undoes one.
+
+The 15-minute `jobs tick` runs the same check every 6 hours, and after a briefing page is rewritten, on a PC where `gh` is installed and logged in. By default it only records what it finds: `backsight doctor` (`states-check`) says how many memories GitHub contradicts, and `backsight memory states` lists them. With `states_check = "retire"` in `[feedback]` the tick retires them itself, at most 20 per run (a run that finds more retires none and `doctor` asks you to review them), never one you restored, never one that also holds a decision, convention or pitfall; each is undone with `backsight forget --restore <id>`, and `backsight feedback log` names the check as the one that retired it. `states_check = "off"` turns the check off. The check never runs in a hook: nothing at session start or on a prompt calls GitHub.
 
 ## Pausing memory
 

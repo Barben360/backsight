@@ -54,7 +54,7 @@ func stateFacts(t *testing.T, facts ...[3]string) {
 	for _, f := range facts {
 		tags, _ := json.Marshal(strings.Split(f[2], ","))
 		text, _ := json.Marshal(f[1])
-		item := `{"id":"` + f[0] + `","text":` + string(text) + `,"fact_type":"world","type":"world","tags":` + string(tags) + `}`
+		item := `{"id":"` + f[0] + `","text":` + string(text) + `,"fact_type":"world","type":"world","tags":` + string(tags) + `,"document_id":"doc-` + f[0] + `"}`
 		items = append(items, item)
 		memories[f[0]] = item
 		for _, tg := range strings.Split(f[2], ",") {
@@ -294,7 +294,7 @@ func TestMemoryStatesProjectFilterAndExperienceFacts(t *testing.T) {
 	pointAt(t, home, fakeHindsight(t))
 	learntOwners(t, home, "github.com/acme")
 	stateFacts(t, [3]string{"w1", "Tool PR #1 is open and not merged.", "project:tool,kind:state"})
-	listAnswer["experience"] = `[{"id":"e1","text":"Other PR #2 is open and not merged.","fact_type":"experience","tags":["project:other","kind:state"]}]`
+	listAnswer["experience"] = `[{"id":"e1","text":"Other PR #2 is open and not merged.","fact_type":"experience","tags":["project:other","kind:state"],"document_id":"doc-e1"}]`
 	t.Cleanup(func() { listAnswer["experience"] = "" })
 	projectEntities["other"] = "[]"
 	fakeGitHub(t, map[string]any{"acme/tool#1": merged("2026-11-04T17:16:40Z"), "acme/other#2": merged("2026-11-04T17:16:40Z")})
@@ -371,8 +371,8 @@ esac
 func TestMemoryStatesSkipsAnItemNewerThanTheFact(t *testing.T) {
 	home := devInstall(t, true)
 	pointAt(t, home, fakeHindsight(t))
-	listAnswer["world"] = `[{"id":"old1","text":"PR https://github.com/acme/tool/pull/258 is not yet merged.","fact_type":"world","tags":["project:tool","kind:state"],"mentioned_at":"2026-10-25T10:00:00Z"},
-		{"id":"new1","text":"PR https://github.com/acme/tool/pull/259 is not yet merged.","fact_type":"world","tags":["project:tool","kind:state"],"mentioned_at":"2026-11-09T12:00:00Z"}]`
+	listAnswer["world"] = `[{"id":"old1","text":"PR https://github.com/acme/tool/pull/258 is not yet merged.","fact_type":"world","tags":["project:tool","kind:state"],"document_id":"d1","mentioned_at":"2026-10-25T10:00:00Z"},
+		{"id":"new1","text":"PR https://github.com/acme/tool/pull/259 is not yet merged.","fact_type":"world","tags":["project:tool","kind:state"],"document_id":"d2","mentioned_at":"2026-11-09T12:00:00Z"}]`
 	t.Cleanup(func() { listAnswer["world"] = "" })
 	created, _ := time.Parse(time.RFC3339, "2026-11-09T09:00:00Z")
 	recent := merged("2026-11-09T10:00:00Z")
@@ -385,9 +385,10 @@ func TestMemoryStatesSkipsAnItemNewerThanTheFact(t *testing.T) {
 }
 
 // A state fact that is also a decision, convention, pitfall or correction
-// is skipped: retiring it would lose its durable part. A ref named twice
-// is shown once.
-func TestMemoryStatesSkipsMixedKindsAndShowsARefOnce(t *testing.T) {
+// is checked, and listed for review when GitHub contradicts it, but never
+// retired, not even by --retire: retiring it would lose its durable part.
+// A ref named twice is shown once.
+func TestMemoryStatesListsMixedKindsForReviewAndShowsARefOnce(t *testing.T) {
 	home := devInstall(t, true)
 	pointAt(t, home, fakeHindsight(t))
 	learntOwners(t, home, "github.com/acme")
@@ -395,12 +396,190 @@ func TestMemoryStatesSkipsMixedKindsAndShowsARefOnce(t *testing.T) {
 		[3]string{"mix1", "Tool issue #130 remains open: litellm caps filelock below 4.0.", "project:tool,kind:state,kind:pitfall"},
 		[3]string{"two1", "Tool issue #131 is still open; the image is tracked in issue #131.", "project:tool,kind:state"},
 	)
-	calls := fakeGitHub(t, map[string]any{"acme/tool#130": ghItem{State: "closed"}, "acme/tool#131": ghItem{State: "closed"}})
-	code, res, out := statesJSON(t)
-	if code != output.OK || !slices.Equal(outdatedIDs(res), []string{"two1"}) || res.Skipped[skipMixedKind] != 1 || slices.Contains(*calls, "acme/tool#130") {
-		t.Fatalf("exit %d %+v %v\n%s", code, res, *calls, out)
+	fakeGitHub(t, map[string]any{"acme/tool#130": ghItem{State: "closed"}, "acme/tool#131": ghItem{State: "closed"}})
+	code, res, out := statesJSON(t, "--retire")
+	if code != output.OK || !slices.Equal(outdatedIDs(res), []string{"two1"}) || len(res.Review) != 1 || res.Review[0].ID != "mix1" {
+		t.Fatalf("exit %d %+v\n%s", code, res, out)
+	}
+	if got := strings.Join(curation, "\n"); strings.Contains(got, "mix1") || !strings.Contains(got, "two1") {
+		t.Errorf("only the state-only memory is retired:\n%s", got)
 	}
 	if n := len(res.Outdated[0].Refs); n != 1 {
 		t.Errorf("refs %+v, want #131 once", res.Outdated[0].Refs)
+	}
+	_, text, _ := run(t, "memory", "states")
+	if !strings.Contains(text, "also hold") || !strings.Contains(text, "backsight forget mix1") {
+		t.Errorf("text:\n%s", text)
+	}
+}
+
+// fakeGitHubAPI answers gh api from answers (path → a JSON string, or an
+// error; absent: 404), every item through it, and records each path.
+func fakeGitHubAPI(t *testing.T, answers map[string]any) *[]string {
+	t.Helper()
+	var calls []string
+	oldGet, oldIssue, oldLook := ghGet, ghIssue, ghLookPath
+	ghLookPath = func(string) (string, error) { return "/usr/bin/gh", nil }
+	ghIssue = ghIssueAPI
+	ghGet = func(_ context.Context, path string) ([]byte, error) {
+		calls = append(calls, path)
+		switch v := answers[path].(type) {
+		case string:
+			return []byte(v), nil
+		case error:
+			return nil, v
+		}
+		return nil, errGHNotFound
+	}
+	t.Cleanup(func() { ghGet, ghIssue, ghLookPath = oldGet, oldIssue, oldLook })
+	return &calls
+}
+
+// ghMergedPR is GitHub's issue answer for a pull request created on
+// 2026-11-01 and merged at mergedAt.
+func ghMergedPR(mergedAt string) string {
+	return `{"state":"closed","created_at":"2026-11-01T10:00:00Z","closed_at":"` + mergedAt + `","html_url":"https://github.com/acme/tool/pull/1","pull_request":{"merged_at":"` + mergedAt + `"}}`
+}
+
+// A state saying a change is not yet released is outdated once the latest
+// release holds its merge commit (GitHub's compare of the release's tag
+// with the commit says behind or identical), and holds while it does not
+// or while there is no release; a named release found published
+// contradicts it, a draft does not.
+func TestMemoryStatesChecksReleaseClaims(t *testing.T) {
+	home := devInstall(t, true)
+	pointAt(t, home, fakeHindsight(t))
+	learntOwners(t, home, "github.com/acme")
+	stateFacts(t,
+		[3]string{"rel1", "The fix from tool PR #364 is on main but not yet released.", "project:tool,kind:state"},
+		[3]string{"rel2", "Tool PR #365 was merged to main and is in no release.", "project:tool,kind:state"},
+		[3]string{"rel3", "Other PR #7 is merged but unreleased.", "project:other,kind:state"},
+		[3]string{"tag1", "tool v1.10.0 is not yet published.", "project:tool,kind:state"},
+		[3]string{"tag2", "tool v1.11.0 is not yet published.", "project:tool,kind:state"},
+		[3]string{"iss1", "The fix for tool issue #366 is not yet released.", "project:tool,kind:state"},
+		[3]string{"done1", "Tool PR #367 was not yet released on 2026-11-20; it was later released in v1.9.0.", "project:tool,kind:state"},
+	)
+	projectEntities["other"] = "[]"
+	calls := fakeGitHubAPI(t, map[string]any{
+		"repos/acme/tool/issues/364":              ghMergedPR("2026-11-02T10:00:00Z"),
+		"repos/acme/tool/pulls/364":               `{"merge_commit_sha":"aaa364"}`,
+		"repos/acme/tool/issues/365":              ghMergedPR("2026-11-03T10:00:00Z"),
+		"repos/acme/tool/pulls/365":               `{"merge_commit_sha":"bbb365"}`,
+		"repos/acme/tool/releases/latest":         `{"tag_name":"v1.9.0","published_at":"2026-11-05T09:00:00Z","draft":false}`,
+		"repos/acme/tool/compare/v1.9.0...aaa364": `{"status":"behind"}`,
+		"repos/acme/tool/compare/v1.9.0...bbb365": `{"status":"ahead"}`,
+		"repos/acme/other/issues/7":               ghMergedPR("2026-11-02T10:00:00Z"),
+		"repos/acme/other/pulls/7":                `{"merge_commit_sha":"ccc7"}`,
+		"repos/acme/tool/releases/tags/v1.10.0":   `{"tag_name":"v1.10.0","published_at":"2026-12-01T09:00:00Z","draft":false}`,
+		"repos/acme/tool/releases/tags/v1.11.0":   `{"tag_name":"v1.11.0","draft":true}`,
+		"repos/acme/tool/issues/366":              `{"state":"closed","created_at":"2026-11-01T10:00:00Z","closed_at":"2026-11-02T10:00:00Z"}`,
+	})
+	code, res, out := statesJSON(t)
+	if code != output.OK || !slices.Equal(outdatedIDs(res), []string{"rel1", "tag1"}) {
+		t.Fatalf("exit %d, outdated %v, want rel1 and tag1\n%s", code, outdatedIDs(res), out)
+	}
+	if r := res.Outdated[0].Refs[0]; r.Ref != "acme/tool#364" || r.State != "released" || r.Release != "v1.9.0" || r.At.Format(time.RFC3339) != "2026-11-05T09:00:00Z" {
+		t.Errorf("release evidence: %+v", r)
+	}
+	if r := res.Outdated[1].Refs[0]; r.Ref != "acme/tool@v1.10.0" || r.State != "published" {
+		t.Errorf("tag evidence: %+v", r)
+	}
+	// rel2 (ahead of the release), rel3 (no release: 404) hold; tag2 is a
+	// draft, iss1 names an issue (no commit), done1 says released since
+	if res.Checked != 7 || res.StillOpen != 2 || res.Skipped[skipNotFound] != 1 || res.Skipped[skipNotAPullRequest] != 1 || res.Skipped[skipSaysDone] != 1 {
+		t.Errorf("counts: %+v", res)
+	}
+	if slices.Contains(*calls, "repos/acme/tool/issues/367") {
+		t.Errorf("a fact saying it was released since is not checked: %v", *calls)
+	}
+	// the latest release is read once per repository and run
+	n := 0
+	for _, c := range *calls {
+		if c == "repos/acme/tool/releases/latest" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("latest release of acme/tool read %d times: %v", n, *calls)
+	}
+	code, res, out = statesJSON(t, "--retire")
+	want := `"reason":"outdated (backsight memory states): GitHub says acme/tool#364 released in v1.9.0 2026-11-05T09:00:00Z"`
+	if code != output.OK || !strings.Contains(strings.Join(curation, "\n"), want) {
+		t.Errorf("exit %d %+v\n%q\n%s", code, res, curation, out)
+	}
+}
+
+// A memory saying a branch or commit is not pushed is never decided (no
+// remote tells it), and the measured wording "awaits the user's decision"
+// is checked like "awaiting review".
+func TestMemoryStatesNotPushedAndAwaitingADecision(t *testing.T) {
+	home := devInstall(t, true)
+	pointAt(t, home, fakeHindsight(t))
+	learntOwners(t, home, "github.com/acme")
+	stateFacts(t,
+		[3]string{"push1", "Tool PR #20 is open; its last commit is not pushed.", "project:tool,kind:state"},
+		[3]string{"push2", "The branch feat/x of tool is not yet pushed.", "project:tool,kind:state"},
+		[3]string{"dec1", "Tool issue #21 awaits the user's decision.", "project:tool,kind:state"},
+	)
+	calls := fakeGitHub(t, map[string]any{"acme/tool#20": merged("2026-11-04T17:16:40Z"), "acme/tool#21": ghItem{State: "closed"}})
+	code, res, out := statesJSON(t, "--retire")
+	if code != output.OK || !slices.Equal(outdatedIDs(res), []string{"dec1"}) || res.Skipped[skipNotPushed] != 2 || res.Checked != 3 {
+		t.Fatalf("exit %d %+v\n%s", code, res, out)
+	}
+	if slices.Contains(*calls, "acme/tool#20") || strings.Contains(strings.Join(curation, "\n"), "push1") {
+		t.Errorf("a not-pushed claim is decided: %v %q", *calls, curation)
+	}
+}
+
+// The item a memory names was opened the same day as the memory, after
+// the start of the day the memory is dated: it is checked (the memory may
+// have been written at any hour of that day), whereas an item opened days
+// after is another item (a recreated repository) and skipped.
+func TestMemoryStatesChecksAnItemOpenedTheSameDay(t *testing.T) {
+	home := devInstall(t, true)
+	pointAt(t, home, fakeHindsight(t))
+	listAnswer["world"] = `[{"id":"day1","text":"PR https://github.com/acme/tool/pull/329 is open and awaiting the user's review and merge.","fact_type":"world","tags":["project:tool","kind:state"],"document_id":"d1","mentioned_at":"2026-11-12T00:00:00+00:00","updated_at":"2026-11-12T16:00:00Z"},
+		{"id":"day2","text":"PR https://github.com/acme/tool/pull/330 is not yet merged.","fact_type":"world","tags":["project:tool","kind:state"],"document_id":"d2","mentioned_at":"2026-11-12T00:00:00+00:00","updated_at":"2026-11-20T16:00:00Z"}]`
+	t.Cleanup(func() { listAnswer["world"] = "" })
+	sameDay := merged("2026-11-12T18:00:00Z")
+	sameDay.CreatedAt, _ = time.Parse(time.RFC3339, "2026-11-12T14:00:00Z")
+	later := merged("2026-11-14T18:00:00Z")
+	later.CreatedAt, _ = time.Parse(time.RFC3339, "2026-11-14T09:00:00Z")
+	fakeGitHub(t, map[string]any{"acme/tool#329": sameDay, "acme/tool#330": later})
+	code, res, out := statesJSON(t)
+	if code != output.OK || !slices.Equal(outdatedIDs(res), []string{"day1"}) || res.Skipped[skipNewerItem] != 1 {
+		t.Errorf("exit %d %+v\n%s", code, res, out)
+	}
+}
+
+// A memory the user restored after a retirement is never listed again:
+// the restore read from the server (its document's history, on any PC)
+// or from this PC's journal; a history that cannot be read leaves the
+// memory undecided.
+func TestMemoryStatesSkipsWhatTheUserRestored(t *testing.T) {
+	home := devInstall(t, true)
+	pointAt(t, home, fakeHindsight(t))
+	learntOwners(t, home, "github.com/acme")
+	stateFacts(t,
+		[3]string{"srv1", "Tool PR #1 is open and not merged.", "project:tool,kind:state"},
+		[3]string{"loc1", "Tool PR #2 is open and not merged.", "project:tool,kind:state"},
+		[3]string{"unk1", "Tool PR #3 is open and not merged.", "project:tool,kind:state"},
+		[3]string{"new1", "Tool PR #4 is open and not merged.", "project:tool,kind:state"},
+	)
+	documentHistory["doc-srv1"] = `{"total":2,"limit":1000,"offset":0,"items":[{"kind":"fact_restored","fact_id":"srv1"},{"kind":"fact_invalidated","fact_id":"srv1"}]}`
+	documentHistory["doc-unk1"] = "503"
+	documentHistory["doc-new1"] = `{"total":1,"limit":1000,"offset":0,"items":[{"kind":"fact_restored","fact_id":"another"}]}`
+	fakeGitHub(t, map[string]any{"acme/tool#1": merged("2026-11-04T17:16:40Z"), "acme/tool#2": merged("2026-11-04T17:16:40Z"),
+		"acme/tool#3": merged("2026-11-04T17:16:40Z"), "acme/tool#4": merged("2026-11-04T17:16:40Z")})
+	if code, out, _ := run(t, "forget", "--restore", "loc1"); code != output.OK {
+		t.Fatalf("restore: %s", out)
+	}
+	curation = nil
+	code, res, out := statesJSON(t, "--retire")
+	if code != output.OK || !slices.Equal(outdatedIDs(res), []string{"new1"}) || res.Skipped[skipRestored] != 2 || res.Skipped[skipRestoreUnknown] != 1 {
+		t.Fatalf("exit %d %+v\n%s", code, res, out)
+	}
+	if got := strings.Join(curation, "\n"); strings.Contains(got, "srv1") || strings.Contains(got, "loc1") || strings.Contains(got, "unk1") {
+		t.Errorf("retired a restored or undecided memory:\n%s", got)
 	}
 }

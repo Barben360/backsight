@@ -132,3 +132,96 @@ func TestNames(t *testing.T) {
 		}
 	}
 }
+
+// Wordings the measurement of 2026-12-08 found the check missed (issue
+// 368): a decision awaited, a release not made, a branch not pushed.
+func TestClaimsOpenAwaitingADecision(t *testing.T) {
+	for _, tc := range []struct {
+		text string
+		want bool
+	}{
+		{"PR #329 is open and awaiting the user's review and merge.", true},
+		{"Issue #371 awaits the user's decision on the default.", true},
+		{"PR #12 is awaiting a decision.", true},
+		{"The decision on PR #12 was taken on 2026-11-03.", false},
+	} {
+		if got := ClaimsOpen(tc.text); got != tc.want {
+			t.Errorf("ClaimsOpen(%q) = %v, want %v", tc.text, got, tc.want)
+		}
+	}
+}
+
+func TestClaimsUnreleased(t *testing.T) {
+	for _, tc := range []struct {
+		text string
+		want bool
+	}{
+		{"The fix from PR #364 is on main but not yet released.", true},
+		{"PR #364 was merged to main and is in no release.", true},
+		{"PR #364 is merged but unreleased.", true},
+		{"PR #364 is not yet in a release.", true},
+		{"The fix from PR #12 awaits the v1.4 release.", true},
+		{"backsight v1.10.0 is not yet published.", true},
+		{"PR #364 holds the fix. It is not released yet.", true},
+		// nothing named, or no claim
+		{"The fix is not yet released.", false},
+		{"PR #364 was released in v1.9.0.", false},
+		{"v1.9.0 was released on 2026-11-30.", false},
+		{"PR #12 fixed the parser; the next release is not yet planned.", false},
+	} {
+		if got := ClaimsUnreleased(tc.text); got != tc.want {
+			t.Errorf("ClaimsUnreleased(%q) = %v, want %v", tc.text, got, tc.want)
+		}
+	}
+}
+
+func TestSaysReleased(t *testing.T) {
+	for _, tc := range []struct {
+		text string
+		want bool
+	}{
+		{"PR #364 was not yet released on 2026-11-20; it was later released in v1.9.0.", true},
+		{"PR #364 has been released.", true},
+		{"PR #364 shipped in v1.9.0 after being unreleased for a week.", true},
+		{"PR #364 has not been released.", false},
+		{"PR #364 is merged but not yet released.", false},
+		{"PR #364 was merged into main.", false},
+	} {
+		if got := SaysReleased(tc.text); got != tc.want {
+			t.Errorf("SaysReleased(%q) = %v, want %v", tc.text, got, tc.want)
+		}
+	}
+}
+
+func TestClaimsNotPushed(t *testing.T) {
+	for _, tc := range []struct {
+		text string
+		want bool
+	}{
+		{"The branch feat/368-states-check is not pushed.", true},
+		{"Commit 5d41f21f is not yet pushed to origin.", true},
+		{"Two commits are unpushed.", true},
+		{"The branch was pushed to origin.", false},
+	} {
+		if got := ClaimsNotPushed(tc.text); got != tc.want {
+			t.Errorf("ClaimsNotPushed(%q) = %v, want %v", tc.text, got, tc.want)
+		}
+	}
+}
+
+func TestTags(t *testing.T) {
+	for _, tc := range []struct {
+		text string
+		want []Tag
+	}{
+		{"backsight v1.10.0 is not yet published.", []Tag{{Name: "v1.10.0", Qualifier: "backsight"}}},
+		{"The fix awaits the v1.4 release.", []Tag{{Name: "v1.4"}}},
+		{"Release v2.0.0-rc.1 is not out; v2.0.0-rc.1 again.", []Tag{{Name: "v2.0.0-rc.1"}}},
+		{"Hindsight 1.3.1 is not released.", nil}, // no "v": no tag
+		{"Version 3 of the plan.", nil},
+	} {
+		if got := Tags(tc.text); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("Tags(%q) = %+v, want %+v", tc.text, got, tc.want)
+		}
+	}
+}

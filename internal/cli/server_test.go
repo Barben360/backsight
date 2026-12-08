@@ -388,7 +388,10 @@ var (
 	// fakeCurates: a PATCH of a memory's state is kept like the server
 	// keeps it (state and invalidation_reason on GET, the reason dropped
 	// on a revert), and a recall leaves out the invalidated memories.
-	fakeCurates        bool
+	fakeCurates bool
+	// documentHistory: GET /documents/{id}/history answers by document id
+	// (a JSON object; a number: that status); absent: no event.
+	documentHistory    map[string]string
 	projectEntities    map[string]string
 	retainedTags       []string
 	retainedContents   []string     // the content of every accepted item
@@ -449,7 +452,7 @@ func fakeHindsight(t *testing.T) (port int) {
 	fakeDocCreated = map[string]time.Time{}
 	recallFailTag = ""
 	recallAnswer, recallTags, memories, projectEntities = "[]", nil, map[string]string{}, map[string]string{}
-	memoryStatus, memoryHistory = map[string]int{}, map[string]string{}
+	memoryStatus, memoryHistory, documentHistory = map[string]int{}, map[string]string{}, map[string]string{}
 	fakeCurates = false
 	recallQueries, recallSourceFacts, recallAskedSources, recallByQuery, recallMaxTokens = nil, "", 0, nil, nil
 	recentAnswer, listAnswer, curation = map[string]string{}, map[string]string{}, nil
@@ -907,6 +910,17 @@ func fakeHindsight(t *testing.T) (port int) {
 				retainedTimestamps = append(retainedTimestamps, ts)
 			}
 			_, _ = w.Write([]byte(`{"success":true}`))
+		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/documents/") && strings.HasSuffix(r.URL.Path, "/history"):
+			id := strings.TrimSuffix(r.URL.Path[strings.Index(r.URL.Path, "/documents/")+len("/documents/"):], "/history")
+			h, ok := documentHistory[id]
+			if st, err := strconv.Atoi(h); err == nil {
+				w.WriteHeader(st)
+				return
+			}
+			if !ok {
+				h = `{"document_id":"` + id + `","total":0,"limit":1000,"offset":0,"items":[]}`
+			}
+			_, _ = w.Write([]byte(h))
 		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/documents/"):
 			id := r.URL.Path[strings.Index(r.URL.Path, "/documents/")+len("/documents/"):]
 			if id == "backsight:epoch" && epochStatus.Load() != 0 {

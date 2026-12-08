@@ -133,15 +133,18 @@ var openClaims = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\bnot[ \t]+(?:yet[ \t]+)?(?:been[ \t]+)?merged\b`),
 	regexp.MustCompile(`(?i)\bunmerged\b`),
 	regexp.MustCompile(`(?i)\bready to merge\b`),
-	regexp.MustCompile(`(?i)\bawait(?:s|ing)?[ \t]+(?:the user's[ \t]+|a[ \t]+|your[ \t]+|its[ \t]+)?(?:review|merge|approval|ci)\b`),
-	regexp.MustCompile(`(?i)\bpending[ \t]+(?:the user's[ \t]+|a[ \t]+|your[ \t]+)?(?:review|merge|approval|ci)\b`),
+	// "awaits the user's decision" (issue 368: the measurement found it
+	// on items closed weeks before)
+	regexp.MustCompile(`(?i)\bawait(?:s|ing)?[ \t]+(?:the user's[ \t]+|a[ \t]+|your[ \t]+|its[ \t]+)?(?:review|merge|approval|ci|decision)\b`),
+	regexp.MustCompile(`(?i)\bpending[ \t]+(?:the user's[ \t]+|a[ \t]+|your[ \t]+)?(?:review|merge|approval|ci|decision)\b`),
 }
 
 var openSource = regexp.MustCompile(`(?i)^[ \t-]*source\b`)
 
-// claimIn is whether a sentence says something is not done yet.
-func claimIn(s string) bool {
-	for _, re := range openClaims {
+// claimOf is whether a sentence holds one of claims ("open source" is
+// none).
+func claimOf(claims []*regexp.Regexp, s string) bool {
+	for _, re := range claims {
 		for _, m := range re.FindAllStringIndex(s, -1) {
 			if !openSource.MatchString(s[m[1]:]) { // "is open source"
 				return true
@@ -157,16 +160,95 @@ func claimIn(s string) bool {
 // it ("It was ready to merge"). A claim about something else in the same
 // text ("the caching question is still open") does not count.
 func ClaimsOpen(text string) bool {
+	return claimsAbout(text, openClaims, func(sent string) bool { return len(Refs(sent)) > 0 })
+}
+
+// claimsAbout is whether a sentence of text holds one of claims and names
+// an item (names), or goes on about the item the sentence before names.
+func claimsAbout(text string, claims []*regexp.Regexp, names func(string) bool) bool {
 	prevRef := false
 	for _, s := range sentences(text) {
 		sent := text[s[0]:s[1]]
-		hasRef := len(Refs(sent)) > 0
-		if claimIn(sent) && (hasRef || prevRef && followUp.MatchString(sent)) {
+		hasRef := names(sent)
+		if claimOf(claims, sent) && (hasRef || prevRef && followUp.MatchString(sent)) {
 			return true
 		}
 		prevRef = hasRef
 	}
 	return false
+}
+
+var unreleasedClaims = []*regexp.Regexp{
+	regexp.MustCompile(`(?i)\bnot[ \t]+(?:yet[ \t]+)?(?:been[ \t]+)?(?:released|published|shipped)\b`),
+	regexp.MustCompile(`(?i)\bunreleased\b`),
+	regexp.MustCompile(`(?i)\bin[ \t]+no[ \t]+release\b`),
+	regexp.MustCompile(`(?i)\bnot[ \t]+(?:yet[ \t]+)?in[ \t]+(?:a|any)[ \t]+(?:release|tag)\b`),
+	regexp.MustCompile(`(?i)\b(?:await(?:s|ing)?|pending)[ \t]+(?:the[ \t]+|a[ \t]+|its[ \t]+)?(?:next[ \t]+)?(?:v\d+(?:\.\d+)*[ \t]+)?release\b`),
+}
+
+// ClaimsUnreleased is whether text says a pull request or a release it
+// names is not released yet ("not yet released", "in no release",
+// "unreleased", "awaits the v1.4 release"), in the sentence that names
+// it (a pull request, an issue or a version tag) or in the next one when
+// that one goes on about it.
+func ClaimsUnreleased(text string) bool {
+	return claimsAbout(text, unreleasedClaims, func(sent string) bool { return len(Refs(sent)) > 0 || len(Tags(sent)) > 0 })
+}
+
+var releasedClaims = []*regexp.Regexp{
+	regexp.MustCompile(`(?i)\b(?:was|were|been|is|are|got|later|then|since|now|finally|already)[ \t]+(?:released|published|shipped)\b`),
+	regexp.MustCompile(`(?i)\b(?:released|published|shipped)[ \t]+(?:in|as|with)[ \t]+v\d`),
+}
+
+// SaysReleased is whether text also says the change was released since,
+// not negated by the three words before ("has not been released"): such
+// a fact holds its own update.
+func SaysReleased(text string) bool { return saysAny(releasedClaims, text) }
+
+var notPushedClaims = []*regexp.Regexp{
+	regexp.MustCompile(`(?i)\bnot[ \t]+(?:yet[ \t]+)?(?:been[ \t]+)?pushed\b`),
+	regexp.MustCompile(`(?i)\bunpushed\b`),
+}
+
+// ClaimsNotPushed is whether text says something (a branch, a commit) is
+// not pushed: no remote tells it deterministically, so such a fact is
+// never decided.
+func ClaimsNotPushed(text string) bool {
+	for _, re := range notPushedClaims {
+		if re.MatchString(text) {
+			return true
+		}
+	}
+	return false
+}
+
+// Tag is a version tag a text names ("v1.10.0", "v2.0.0-rc.1": a "v",
+// then at least two numbers), with the word just before it when that
+// word may be a repository's name (Qualifier, lower case).
+type Tag struct {
+	Name, Qualifier string
+}
+
+var tagRef = regexp.MustCompile(`(?i)(?:\b([a-z][\w.-]*)[ \t]+)?\b(v\d+(?:\.\d+)+(?:-[0-9a-z]+(?:\.[0-9a-z]+)*)?)\b`)
+
+// notTagQualifier: words before a tag that name no repository.
+var notTagQualifier = map[string]bool{"release": true, "version": true, "tag": true, "tagged": true, "until": true, "next": true, "latest": true}
+
+// Tags lists the version tags text names, in order, each once.
+func Tags(text string) []Tag {
+	var out []Tag
+	for _, m := range tagRef.FindAllStringSubmatchIndex(text, -1) {
+		tg := Tag{Name: text[m[4]:m[5]]}
+		if m[2] >= 0 {
+			if q := strings.ToLower(text[m[2]:m[3]]); !notQualifier[q] && !notTagQualifier[q] {
+				tg.Qualifier = q
+			}
+		}
+		if !slices.ContainsFunc(out, func(o Tag) bool { return o.Name == tg.Name }) {
+			out = append(out, tg)
+		}
+	}
+	return out
 }
 
 var doneClaims = []*regexp.Regexp{
@@ -186,8 +268,12 @@ var negation = regexp.MustCompile(`(?i)(?:\b(?:not|never|nothing|no)\b|n't)`)
 // SaysDone is whether text also says the item was merged, closed or
 // delivered since, not negated by the three words before ("has not been
 // merged", "nothing has been merged"): such a fact holds its own update.
-func SaysDone(text string) bool {
-	for _, re := range doneClaims {
+func SaysDone(text string) bool { return saysAny(doneClaims, text) }
+
+// saysAny is whether text holds one of claims not negated by the three
+// words before it.
+func saysAny(claims []*regexp.Regexp, text string) bool {
+	for _, re := range claims {
 		for _, m := range re.FindAllStringIndex(text, -1) {
 			words := strings.Fields(text[:m[0]])
 			if len(words) > 3 {

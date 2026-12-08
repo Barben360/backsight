@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -336,5 +337,36 @@ func TestRecallReadsEventDatesOfHitsAndSourceFacts(t *testing.T) {
 	}
 	if !hits[1].SourceEventAt.IsZero() || !hits[2].SourceEventAt.IsZero() {
 		t.Errorf("an unparseable or absent source date counted: %v %v", hits[1].SourceEventAt, hits[2].SourceEventAt)
+	}
+}
+
+// FactRestored reads a document's history page by page and finds a
+// restore of the fact asked, not of another fact.
+func TestFactRestoredReadsTheDocumentHistory(t *testing.T) {
+	var paths []string
+	c := server(t, func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.EscapedPath()+"?"+r.URL.RawQuery)
+		switch {
+		case !strings.HasPrefix(r.URL.EscapedPath(), "/v1/default/banks/b/documents/session%3Aabc/history"):
+			w.WriteHeader(http.StatusNotFound)
+		case r.URL.Query().Get("offset") == "0":
+			_, _ = w.Write([]byte(`{"document_id":"session:abc","total":3,"limit":2,"offset":0,"items":[{"kind":"fact_invalidated","fact_id":"f1"},{"kind":"fact_restored","fact_id":"f2"}]}`))
+		default:
+			_, _ = w.Write([]byte(`{"document_id":"session:abc","total":3,"limit":2,"offset":2,"items":[{"kind":"fact_restored","fact_id":"f3","created_at":"2026-11-12T13:43:00Z"}]}`))
+		}
+	})
+	historyPage = 2
+	t.Cleanup(func() { historyPage = 1000 })
+	ctx := context.Background()
+	for id, want := range map[string]bool{"f1": false, "f2": true, "f3": true} {
+		if got, err := c.FactRestored(ctx, "b", "session:abc", id); err != nil || got != want {
+			t.Errorf("%s: %v %v, want %v", id, got, err, want)
+		}
+	}
+	if !slices.Contains(paths, "/v1/default/banks/b/documents/session%3Aabc/history?limit=2&offset=2") {
+		t.Errorf("second page not read: %q", paths)
+	}
+	if _, err := c.FactRestored(ctx, "b", "gone", "f1"); err == nil {
+		t.Error("a history that cannot be read must say so, never read as no restore")
 	}
 }

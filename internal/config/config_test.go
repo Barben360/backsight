@@ -564,7 +564,7 @@ func TestOwnOwnersAreRead(t *testing.T) {
 func TestFeedbackDefaultsAndValidation(t *testing.T) {
 	got := Default(dirs, "/home/u").Feedback
 	if want := (Feedback{Enabled: true, ConfidentRank: 2, MissHalfLifeDays: 90, CreditHalfLifeDays: 365, StopCheck: "always", MaxRetirements: 10, StaleShows: 10,
-		BoostWeight: 0.1, PriorCredits: 3, PriorMisses: 9, ShareLedger: true, CrossProjectRetire: true}); got != want {
+		BoostWeight: 0.1, PriorCredits: 3, PriorMisses: 9, ShareLedger: true, CrossProjectRetire: true, StatesCheck: "list"}); got != want {
 		t.Fatalf("defaults %+v, want %+v", got, want)
 	}
 	cfg, err := Load(write(t, "[feedback]\nenabled = false\nconfident_rank = 1\nmiss_half_life_days = 0\ncredit_half_life_days = 30\nstop_check = \"cited\"\n"), dirs, "/home/u")
@@ -572,7 +572,7 @@ func TestFeedbackDefaultsAndValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	if want := (Feedback{ConfidentRank: 1, CreditHalfLifeDays: 30, StopCheck: "cited", MaxRetirements: 10, StaleShows: 10,
-		BoostWeight: 0.1, PriorCredits: 3, PriorMisses: 9, ShareLedger: true, CrossProjectRetire: true}); cfg.Feedback != want {
+		BoostWeight: 0.1, PriorCredits: 3, PriorMisses: 9, ShareLedger: true, CrossProjectRetire: true, StatesCheck: "list"}); cfg.Feedback != want {
 		t.Errorf("read %+v, want %+v", cfg.Feedback, want)
 	}
 	for body, key := range map[string]string{
@@ -590,6 +590,23 @@ func TestFeedbackDefaultsAndValidation(t *testing.T) {
 		if _, err := Load(write(t, "[feedback]\nstop_check = \""+s+"\"\n"), dirs, "/home/u"); err != nil {
 			t.Errorf("stop_check %q refused: %v", s, err)
 		}
+	}
+}
+
+// states_check: the check of the memories saying an item is still open
+// ships listing only; retire and off are read, anything else refused with
+// its key.
+func TestStatesCheckKey(t *testing.T) {
+	if got := Default(dirs, "/home/u").Feedback.StatesCheck; got != "list" {
+		t.Errorf("default %q, want list", got)
+	}
+	for _, s := range []string{"list", "retire", "off"} {
+		if cfg, err := Load(write(t, "[feedback]\nstates_check = \""+s+"\"\n"), dirs, "/home/u"); err != nil || cfg.Feedback.StatesCheck != s {
+			t.Errorf("%q: %v %q", s, err, cfg.Feedback.StatesCheck)
+		}
+	}
+	if _, err := Load(write(t, "[feedback]\nstates_check = \"always\"\n"), dirs, "/home/u"); err == nil || !strings.Contains(err.Error(), "feedback.states_check") {
+		t.Errorf("always: %v", err)
 	}
 }
 
