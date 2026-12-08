@@ -7,7 +7,7 @@
 <div class="figs">
 {{range .Strip}}{{template "fig" .}}{{end}}</div>
 </section>
-<div class="grid-2">
+<div class="cards">
 {{template "pcard" .Growth}}
 {{with .Projects}}{{template "card-open" .Head}}
 {{template "devids" .Card}}{{template "lead" .Card}}{{template "nodata" .Note}}{{if .Bars}}<div class="tbl-wrap"><table class="tbl">
@@ -17,8 +17,6 @@
 {{end}}</tbody></table></div>
 {{if gt .Count .Shown}}<p class="tbl-more">Showing {{.Shown}} of {{.Count}} projects. Every project: <code>{{.More}}</code></p>
 {{end}}{{end}}{{template "card-close" .Head}}{{end}}
-</div>
-<div class="grid-3">
 {{with .Consolidation}}{{template "card-open" .Head}}
 {{template "devids" .Card}}{{template "nodata" .Note}}{{if .Rows}}{{template "dl" .Rows}}{{end}}{{with .Info}}<p class="xs muted">{{.}}</p>
 {{end}}{{template "ctail" .Card}}{{template "card-close" .Head}}{{end}}
@@ -42,7 +40,7 @@
 {{end}}{{end}}</details>
 {{end}}<div class="card-foot"><span class="muted">Shown: recent-weighted counts.</span></div>
 </section>
-{{end}}{{with .Dev}}<div class="grid-2">
+{{end}}{{with .Dev}}<div class="cards">
 {{template "pcard" .Active}}
 {{with .Concentration}}{{$more := .More}}{{template "card-open" .Head}}
 {{template "devids" .Card}}{{template "lead" .Card}}{{template "nodata" .Note}}{{if .Rows}}<p class="small sub">{{.Sentence.Memories}} took <b>{{.Sentence.Share}}</b> of the {{.Sentence.Shows}} shows.</p>

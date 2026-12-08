@@ -36,7 +36,7 @@
 {{template "card-close" .Head}}{{end}}
 
 {{/* widget: What should I do?. Reads .V.overview.Attention and .AttentionMore through attention (AttentionCard: Head, Count, Items, Whys, Calm, More, MoreHref). */}}
-<div class="grid-main">
+<div class="cards">
 {{with attention $r $.L $.CLI}}{{template "card-open" .Head}}
 {{if .Items}}{{$whys := .Whys}}<ul class="att">
 {{range $i, $it := .Items}}<li class="att-item"><span class="pill st {{$it.Class}}">{{$it.Word}}</span>
@@ -61,10 +61,8 @@
 {{end}}</tbody></table></div>
 {{else}}<div class="empty"><span>No sessions in this window.</span></div>
 {{end}}{{with latelyhead $r}}{{template "card-close" .}}{{end}}
-</div>
 
 {{/* widget: memory at a glance. Reads the metrics bank.size (extras observation, world, experience, documents), bank.growth and .V.overview.Info through glance (Glance: Head, Total, Growth, Kinds, Aria, Down, Badges, Nothing). */}}
-<div class="grid-main">
 {{with glance $r $.L $.Loc $.P}}<section class="card" aria-labelledby="{{.Head.ID}}">
 {{template "card-head" .Head}}
 {{with .Down}}<div class="state st-watch"><span class="i i-server"></span><span>{{.}}</span></div>
