@@ -844,11 +844,24 @@ func (d mcpDeps) correct(ctx context.Context, key *mcpKey, live session.Live, ve
 	}
 	// The history moves into the correction: the server deletes the
 	// observations drawn from a retired fact, and their history with them.
+	// The old text goes through the secret scan of every stored text,
+	// whole (before the clause cuts it), and so does the completed note:
+	// checkNote saw the agent's part only. A memory holding a secret is
+	// the user's to delete, never copied into a correction.
 	text := correction
 	for _, id := range ids {
-		if m, err := read(id); err == nil {
-			text += beforeClause(m)
+		m, err := read(id)
+		if err != nil {
+			continue
 		}
+		if _, kinds := redact.Text(m.Text); len(kinds) > 0 {
+			return "", errors.New("nothing stored: the text of memory " + id + " holds a secret (" + strings.Join(kinds, ", ") +
+				"), and a correction keeps the text it replaces; the user can delete that memory with `backsight forget " + id + " --purge`")
+		}
+		text += beforeClause(m)
+	}
+	if _, kinds := redact.Text(text); len(kinds) > 0 {
+		return "", errors.New("nothing stored: the correction completed with the text it replaces holds a secret (" + strings.Join(kinds, ", ") + "): remove it, secrets never go to memory")
 	}
 	sec, _ := key.get()
 	res, err := storeNote(ctx, d.dirs, d.home, cfg, sec, d.generation, live.SessionID, live.Cwd, "correction", proj, text, noteOptions{Replaces: ids, Evidence: evidence, checked: true})

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -280,5 +281,29 @@ func TestMemoryReadOfAMemoryNeverReplacedHasNoLink(t *testing.T) {
 	rawFact(creditA)
 	if read, _ := call(t, cs, "memory_read", map[string]any{"id": creditA}); strings.Contains(read, "replaced by") || strings.Contains(read, "replaces:") {
 		t.Errorf("a link out of nothing:\n%s", read)
+	}
+}
+
+// The text a correction is completed with goes through the secret scan
+// of every stored text: an old memory holding a secret, even past the
+// 160 characters the clause keeps, refuses the verdict with nothing
+// stored or retired, and names the command that deletes it.
+func TestCorrectionCompletedWithASecretIsRefused(t *testing.T) {
+	secret := "DB_PASSWORD=" + "Zx9kLmQ2" + "wPq8"
+	for name, text := range map[string]string{
+		"in the clause": "Prod uses " + secret + " for billing.",
+		"past the cut":  strings.Repeat("Billing runs PostgreSQL 14 on the primary. ", 5) + secret,
+	} {
+		cs, home := creditSession(t)
+		showIn(t, home, "S", creditA)
+		memories[creditA] = `{"id":"` + creditA + `","text":` + strconv.Quote(text) + `,"type":"world","tags":["project:proj"]}`
+		before := retained.Load()
+		out, isErr := call(t, cs, "memory_credit", verdict("outdated", "aaaaaaaa"))
+		if !isErr || !strings.Contains(out, "secret") || !strings.Contains(out, "backsight forget "+creditA+" --purge") || strings.Contains(out, "Zx9kLmQ2") {
+			t.Errorf("%s: %v %s", name, isErr, out)
+		}
+		if !nothingStored(t, home, before) || len(patches()) != 0 {
+			t.Errorf("%s: %d stored, patches %q", name, retained.Load()-before, patches())
+		}
 	}
 }
