@@ -375,7 +375,10 @@ func TestRecordBands(t *testing.T) {
 			left := num(t, hits[gapFrom].attr("x"))
 			right := num(t, hits[gapTo].attr("x")) + num(t, hits[gapTo].attr("width"))
 			near(t, "band left edge", x, left)
-			near(t, "band right edge", x+w, right)
+			// each right edge is an x plus a width, both written to 0.1: they may differ by that.
+			if math.Abs(x+w-right) > 0.11 {
+				t.Errorf("band right edge = %v, want %v", x+w, right)
+			}
 			// the source changes where the server's days begin.
 			if got := len(c.find("figure.chart div.chart-plot line.src-mk")); got != 1 {
 				t.Errorf("%d source marks, want 1", got)

@@ -106,7 +106,11 @@ func (c RangeBars) HTML() template.HTML {
 	}
 
 	W := float64(rbSize.W)
-	left, right := plotL, W-8
+	ticks := make([]string, len(rbTicks))
+	for i, ms := range rbTicks {
+		ticks[i] = c.Fmt.format(ms)
+	}
+	left, right := axisLeft(ticks, W), W-8
 	step := right - left
 	if m > 1 {
 		step = (right - left - 16) / float64(m-1)
@@ -118,10 +122,10 @@ func (c RangeBars) HTML() template.HTML {
 		return left + 8 + float64(j)*step
 	}
 	var b strings.Builder
-	for _, ms := range rbTicks {
+	for i, ms := range rbTicks {
 		gy := rbY(ms)
 		b.WriteString(`<line class="gl" x1="` + f(left) + `" x2="` + f(right) + `" y1="` + f(gy) + `" y2="` + f(gy) + `"></line>`)
-		b.WriteString(`<text class="ta-e" x="38" y="` + f(gy+4) + `">` + esc(c.Fmt.format(ms)) + `</text>`)
+		tick(&b, left, gy, ticks[i])
 	}
 	if c.WatchMS > 0 {
 		wy := rbY(c.WatchMS)

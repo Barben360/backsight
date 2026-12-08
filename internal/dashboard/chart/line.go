@@ -172,7 +172,6 @@ func (c Line) HTML() template.HTML {
 	}
 
 	W := float64(c.Size.W)
-	left, right := plotL, W-8
 	top := 1.0 // y axis spans 0..top
 	if !c.Rate {
 		top = 0
@@ -190,6 +189,8 @@ func (c Line) HTML() template.HTML {
 		}
 		top = niceMax(top)
 	}
+	ticks := quarterTicks(c.Fmt, top)
+	left, right := axisLeft(ticks, W), W-8
 	y := func(v float64) float64 { return plotBase - clamp(v/top, 0, 1)*plotH }
 	step := right - left - 16
 	if m > 1 {
@@ -208,7 +209,7 @@ func (c Line) HTML() template.HTML {
 	for g := 0; g <= 4; g++ {
 		gy := plotBase - float64(g)*plotH/4
 		b.WriteString(`<line class="gl" x1="` + f(left) + `" x2="` + f(right) + `" y1="` + f(gy) + `" y2="` + f(gy) + `"></line>`)
-		b.WriteString(`<text class="ta-e" x="38" y="` + f(gy+4) + `">` + esc(c.Fmt.format(top/4*float64(g))) + `</text>`)
+		tick(&b, left, gy, ticks[g])
 	}
 	ov := newOverlay(c.Markers, c.Bands, c.SourceAt, n)
 	ov.draw(&b, left, right, x, func(j int) (float64, float64) {
