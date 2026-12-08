@@ -325,6 +325,7 @@ You mostly use Claude Code or Codex as before. Commands you may need:
 | [daily use](docs/daily-use.md) | Sessions, projects, skills, searching, storing, forgetting. |
 | [Codex](docs/codex.md) | backsight in Codex: install, trusting the hooks, approvals, the sandbox, Codex's own memories, what differs from Claude Code. |
 | [import](docs/import.md) | Importing a folder of notes or another tool's memory files, with a LifeOS recipe. |
+| [harnesses](docs/harnesses.md) | Running Claude Code from another program: keeping its sessions out, the files to deny its agents, the transcript retention hazard. |
 | [GPU reranker](docs/gpu-reranker.md) | Faster recall with your NVIDIA, AMD or Intel GPU: what to install, the service to add, how to check and undo it. |
 | [how it works](docs/how-it-works.md) | Recall, the question gate, the save detector, latency and context cost, the hooks. |
 | [configuration](docs/configuration.md) | Every `config.toml` key. |
