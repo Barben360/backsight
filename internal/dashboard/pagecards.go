@@ -464,7 +464,7 @@ func costOf(d PageData) CostPage {
 		c.Extraction.Lede = "The server’s own figures, already every PC’s: the same with this PC or all PCs."
 	}
 	if c.Extraction.Note.Text == "" {
-		if ld, ok := d.lead(tokens, "tokens"); ok {
+		if ld, ok := d.lead(tokens, "used in this window"); ok {
 			c.Extraction.Leads = []Lead{ld}
 		}
 		c.Extraction.Extras = extrasOf(d.L, tokens, price)

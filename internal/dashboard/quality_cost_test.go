@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/Barben360/backsight/internal/dashboard/chart"
 	"github.com/Barben360/backsight/internal/dashboard/format"
@@ -629,35 +630,56 @@ func TestExtractionTickLabelsAreNotClipped(t *testing.T) {
 		{Day: "2026-10-05", Operation: "retain", Input: 12345678}, {Day: "2026-10-06", Operation: "consolidation", Input: 900000, Output: 40000},
 		{Day: "2026-10-07", Operation: "retain", Input: 3000000, Output: 120000},
 	}
-	out := string(extractionOf(en, "", rows))
-	ticks := regexp.MustCompile(`<text class="ta-e" x="([\d.]+)" y="[\d.]+">([^<]*)</text>`).FindAllStringSubmatch(out, -1)
-	grid := regexp.MustCompile(`<line class="gl" x1="([\d.]+)"`).FindStringSubmatch(out)
-	if len(ticks) != 5 || grid == nil {
-		t.Fatalf("%d tick labels, gridline %v: %.400s", len(ticks), grid, out)
-	}
-	plot, _ := strconv.ParseFloat(grid[1], 64)
-	for _, m := range ticks {
-		x, _ := strconv.ParseFloat(m[1], 64)
-		if !strings.HasSuffix(m[2], " tokens") || m[2] == " tokens" {
-			t.Errorf("tick %q lacks its number or unit", m[2])
+	// French groups thousands with a narrow no-break space: "20 000 k tokens".
+	fr := format.FromAcceptLanguage("fr")
+	for _, l := range []format.Locale{en, fr} {
+		out := string(extractionOf(l, "", rows))
+		ticks := regexp.MustCompile(`<text class="ta-e" x="([\d.]+)" y="[\d.]+">([^<]*)</text>`).FindAllStringSubmatch(out, -1)
+		grid := regexp.MustCompile(`<line class="gl" x1="([\d.]+)"`).FindStringSubmatch(out)
+		if len(ticks) != 5 || grid == nil {
+			t.Fatalf("%s: %d tick labels, gridline %v: %.400s", l.Tag, len(ticks), grid, out)
 		}
-		// The width in Noto Sans at 12 px, the dashboard's system-ui here, as headless
-		// Chrome measures it, rounded up: 3.3 a space or a comma, 4.4 a "t", 7.5 a digit
-		// or another letter of "k tokens" ("20,000 k tokens" draws 88.1 wide).
-		w := 0.0
-		for _, r := range m[2] {
-			switch r {
-			case ' ', ',', '.':
-				w += 3.3
-			case 't':
-				w += 4.4
-			default:
-				w += 7.5
+		if top := ticks[4][2]; l.Tag == "fr" && !strings.Contains(top, fr.Group) {
+			t.Fatalf("fr: top tick %q lacks the French group separator", top)
+		}
+		plot, _ := strconv.ParseFloat(grid[1], 64)
+		for _, m := range ticks {
+			x, _ := strconv.ParseFloat(m[1], 64)
+			if !strings.HasSuffix(m[2], " tokens") || m[2] == " tokens" {
+				t.Errorf("%s: tick %q lacks its number or unit", l.Tag, m[2])
+			}
+			// The width in Noto Sans at 12 px, the dashboard's system-ui here, as headless
+			// Chrome measures it, rounded up: 3.3 a space (narrow no-break too) or a comma,
+			// 4.4 a "t", 7.5 a digit or another letter of "k tokens" ("20,000 k tokens"
+			// draws 88.1 wide, "20 000 k tokens" 86.9).
+			w := 0.0
+			for _, r := range m[2] {
+				switch {
+				case unicode.IsSpace(r) || r == ',' || r == '.':
+					w += 3.3
+				case r == 't':
+					w += 4.4
+				default:
+					w += 7.5
+				}
+			}
+			if x-w < 0 || x >= plot {
+				t.Errorf("%s: tick %q spans %.1f to %.1f: clipped by the svg's left edge or over the plot at %.1f", l.Tag, m[2], x-w, x, plot)
 			}
 		}
-		if x-w < 0 || x >= plot {
-			t.Errorf("tick %q spans %.1f to %.1f: clipped by the svg's left edge or over the plot at %.1f", m[2], x-w, x, plot)
-		}
+	}
+}
+
+// The tokens card's headline is the number and its unit once, then what it
+// counts: not "1,000 tokens tokens".
+func TestExtractionLeadSaysTokensOnce(t *testing.T) {
+	c := cardOf(t, pageNode(t, "cost", false, func(d *PageData) { richCost(d.V["cost"]) }), "w-extraction-tokens")
+	lead := c.first("div.row.lead div")
+	if lead == nil {
+		t.Fatal("no headline number")
+	}
+	if got := strings.Join(strings.Fields(lead.text()), " "); got != "1,000 tokens used in this window" {
+		t.Errorf("headline %q, want %q", got, "1,000 tokens used in this window")
 	}
 }
 
@@ -1314,7 +1336,7 @@ func TestCostThisPCIsUnchanged(t *testing.T) {
 			t.Errorf("the main of this PC's page changed: sha256 %s, want %s", sum, want)
 		}
 	}
-	pin(plain, "caafef0e54b41e22569d7f64fcb7bd012d85a1ecc7f8bd06866b6e95c337c31c")
+	pin(plain, "8218318e6a0d410b0a83f734c7838edd74b63c8233e41bc9b01329718a7ac9fe")
 	pin(render(false, nil), "7ab9cc687f2ecad7226e6646a6847c1fece20d173e693e59f56e77097852f4ba")
 	// The latency card of this PC's page is still two lines and the limit.
 	n := parseHTML(t, plain)
