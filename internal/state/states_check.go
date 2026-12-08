@@ -18,7 +18,7 @@ import (
 type StatesCheck struct {
 	At     time.Time `json:"at"`
 	Mode   string    `json:"mode"`   // list | retire (feedback.states_check)
-	Status string    `json:"status"` // done | over_cap | no_gh | gh_logged_out | failed
+	Status string    `json:"status"` // done | partial | over_cap | no_gh | gh_logged_out | failed
 	Error  string    `json:"error,omitempty"`
 	// Read: live state memories read; Checked: of those, saying an item is
 	// still open, unreleased or not pushed; StillOpen: GitHub agrees.

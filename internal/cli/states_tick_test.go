@@ -221,6 +221,56 @@ func TestTickStatesCheckOverTheCapRetiresNone(t *testing.T) {
 	}
 }
 
+// A retirement the server refuses part way leaves the run partial: the
+// record says so with what failed, the tick's line and doctor say how
+// many were retired of how many, and the ones retired are journaled.
+func TestTickStatesCheckPartialRetirementIsNotHealthy(t *testing.T) {
+	home := devInstall(t, true)
+	pointAt(t, home, fakeHindsight(t))
+	appendConfig(t, home, "[feedback]\nstates_check = \"retire\"")
+	at := tickClock(t)
+	learntOwners(t, home, "github.com/acme")
+	stateFacts(t,
+		[3]string{"f1", "Tool PR #101 is open and not merged.", "project:tool,kind:state"},
+		[3]string{"f2", "Tool PR #102 is open and not merged.", "project:tool,kind:state"},
+		[3]string{"f3", "Tool PR #103 is open and not merged.", "project:tool,kind:state"},
+	)
+	fakeGitHubAPI(t, map[string]any{
+		"repos/acme/tool/issues/101": ghMergedPR("2026-11-04T17:16:40Z"),
+		"repos/acme/tool/issues/102": ghMergedPR("2026-11-04T17:16:40Z"),
+		"repos/acme/tool/issues/103": ghMergedPR("2026-11-04T17:16:40Z"),
+	})
+	memoryStatus["PATCH f2"] = 503
+	_, out, _ := run(t, "jobs", "tick", "--json")
+	rec, _ := state.LoadStatesCheck(pathsOf(home))
+	if rec.Status != "partial" || !slices.Equal(rec.Retired, []string{"f1"}) || !strings.Contains(rec.Error, "retired 1 of 3") {
+		t.Fatalf("record %+v", rec)
+	}
+	if !strings.Contains(out, "retired 1 of 3 state memories GitHub contradicts") {
+		t.Errorf("tick result:\n%s", out)
+	}
+	_, doc, _ := run(t, "doctor", "--json")
+	i := strings.Index(doc, `"id": "states-check"`)
+	if i < 0 || !strings.Contains(doc[i:min(len(doc), i+600)], `"status": "warn"`) || !strings.Contains(doc[i:min(len(doc), i+600)], "retired 1 of 3") {
+		t.Errorf("doctor must warn on a partial run:\n%s", doc)
+	}
+	events, _, _, err := feedback.ReadAll(pathsOf(home).FeedbackDir())
+	if err != nil || !slices.ContainsFunc(events, func(e feedback.Event) bool { return e.Kind == "forget" && slices.Equal(e.IDs, []string{"f1"}) }) {
+		t.Errorf("the retired one is not journaled: %v %+v", err, events)
+	}
+
+	// None retired at all: still partial, never "listed".
+	memoryStatus["PATCH f1"], memoryStatus["PATCH f3"] = 503, 503
+	*at = at.Add(statesCheckEvery)
+	_, out, _ = run(t, "jobs", "tick", "--json")
+	if rec, _ := state.LoadStatesCheck(pathsOf(home)); rec.Status != "partial" || len(rec.Retired) != 0 || !strings.Contains(rec.Error, "retired 0 of 3") {
+		t.Errorf("record with none retired %+v", rec)
+	}
+	if !strings.Contains(out, "retired 0 of 3 state memories GitHub contradicts") || strings.Contains(out, "listed (backsight memory states)") {
+		t.Errorf("tick result with none retired:\n%s", out)
+	}
+}
+
 // The check runs at most every 6 hours, and at the first tick after a
 // briefing page refreshed; off, it asks GitHub nothing.
 func TestTickStatesCheckRunsEverySixHoursAndAfterABriefingRefresh(t *testing.T) {

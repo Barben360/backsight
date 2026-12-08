@@ -10,9 +10,10 @@ import (
 )
 
 // The states check: what the tick's last check of the state memories
-// against GitHub found, a warning only when a run found more than it may
-// retire (the user reviews them), information when gh is missing or
-// logged out, or the check lists only.
+// against GitHub found, a warning when a run found more than it may
+// retire (the user reviews them) or the server refused part of its
+// retirements, information when gh is missing or logged out, or the
+// check lists only.
 func TestCheckStatesCheck(t *testing.T) {
 	at := usageNow.Add(-time.Hour)
 	with := func(rec *state.StatesCheck) paths.Dirs {
@@ -45,6 +46,8 @@ func TestCheckStatesCheck(t *testing.T) {
 		{"over the cap", "retire", &state.StatesCheck{At: at, Mode: "retire", Status: "over_cap", OverCap: true, Outdated: facts(21)}, Warn,
 			[]string{"21 state memories", "none retired", "backsight memory states --retire"}},
 		{"retired", "retire", &state.StatesCheck{At: at, Mode: "retire", Status: "done", Outdated: facts(2), Retired: []string{"a", "b"}}, OK, []string{"retired 2"}},
+		{"partial", "retire", &state.StatesCheck{At: at, Mode: "retire", Status: "partial", Outdated: facts(3), Retired: []string{"a"}, Error: "retired 1 of 3, then: HTTP 503"}, Warn,
+			[]string{"retired 1 of 3", "HTTP 503", "jobs tick retries", "backsight memory states --retire"}},
 		{"listed", "list", &state.StatesCheck{At: at, Mode: "list", Status: "done", Outdated: facts(3)}, Info, []string{"3 state memories", "not retired", "backsight memory states"}},
 		{"to review", "list", &state.StatesCheck{At: at, Mode: "list", Status: "done", Review: facts(1)}, Info, []string{"1 memory", "backsight memory states"}},
 		{"nothing", "list", &state.StatesCheck{At: at, Mode: "list", Status: "done", Read: 40, Checked: 3, StillOpen: 3}, OK, []string{"40 state memories read", "none contradicted"}},

@@ -88,6 +88,9 @@ func statesCheckInTick(ctx context.Context, d paths.Dirs, cfg config.Config, cl 
 	case len(res.Outdated) > statesRetireCap:
 		rec.Status, rec.OverCap = "over_cap", true
 	default:
+		// A restore made between the verdict above and this write is
+		// retired once more: the window is the run's few seconds, and the
+		// retirement is an invalidation forget --restore undoes.
 		for _, f := range res.Outdated {
 			if retireErr = cl.Invalidate(ctx, bank, f.ID, retireReason(f, "backsight jobs tick"), false); retireErr != nil {
 				break
@@ -99,6 +102,7 @@ func statesCheckInTick(ctx context.Context, d paths.Dirs, cfg config.Config, cl 
 			ledger.again()
 		}
 		if retireErr != nil {
+			rec.Status = "partial"
 			rec.Error = "retired " + fmt.Sprint(len(rec.Retired)) + " of " + fmt.Sprint(len(res.Outdated)) + ", then: " + retireErr.Error()
 		}
 	}
@@ -166,11 +170,10 @@ func statesTickText(rec state.StatesCheck, outdated int) string {
 	switch {
 	case rec.OverCap:
 		line = fmt.Sprintf("%s, more than the %d a run retires: none retired; review them with backsight memory states --retire", what, statesRetireCap)
+	case rec.Status == "partial":
+		line = fmt.Sprintf("retired %d of %s, the server refusing the rest (%s); the next run retries", len(rec.Retired), what, rec.Error)
 	case len(rec.Retired) > 0:
 		line = fmt.Sprintf("retired %s (undo one: backsight forget --restore <id>)", what)
-		if len(rec.Retired) < n {
-			line = fmt.Sprintf("retired %d of %s (%s)", len(rec.Retired), what, rec.Error)
-		}
 	case n > 0:
 		line = what + ", listed (backsight memory states)"
 	}

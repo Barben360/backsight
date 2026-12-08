@@ -12,9 +12,10 @@ import (
 const statesRetireCap = 20
 
 // checkStatesCheck reports jobs tick's last check of the state memories
-// against GitHub (decision 0096 §4), from its record: a warning only when
-// a run found more than it may retire, so retired none and leaves the
-// review to the user; information when gh is missing or logged out (the
+// against GitHub (decision 0096 §4), from its record: a warning when a
+// run found more than it may retire, so retired none and leaves the
+// review to the user, or when the server refused part of its
+// retirements; information when gh is missing or logged out (the
 // check is skipped, as it should be on a machine without gh), or when the
 // check lists only. mode is feedback.states_check.
 func checkStatesCheck(d paths.Dirs, mode string) Check {
@@ -52,13 +53,14 @@ func checkStatesCheck(d paths.Dirs, mode string) Check {
 		c.Status = Warn
 		c.Summary = fmt.Sprintf("%d state %s GitHub contradicts at %s, more than the %d a run retires: none retired", n, forms(n, "memory", "memories"), when, statesRetireCap)
 		c.Fix = "backsight memory states --retire (read the list first: backsight memory states)"
+	case "partial":
+		c.Status = Warn
+		c.Summary = fmt.Sprintf("the last check (%s) retired %d of %d state %s GitHub contradicts, then failed: %s", when, len(rec.Retired), n, forms(n, "memory", "memories"), rec.Error)
+		c.Fix = "jobs tick retries at its next run; to retire them now: backsight memory states --retire"
 	case "done":
 		switch {
 		case len(rec.Retired) > 0:
 			c.Summary = fmt.Sprintf("last check %s: retired %d state %s GitHub contradicts (undo one: backsight forget --restore <id>)", when, len(rec.Retired), forms(len(rec.Retired), "memory", "memories"))
-			if rec.Error != "" {
-				c.Status, c.Detail = Info, rec.Error
-			}
 		case n > 0:
 			c.Status = Info
 			c.Summary = fmt.Sprintf("last check %s: %d state %s GitHub contradicts, listed and not retired (states_check = %q)", when, n, forms(n, "memory", "memories"), rec.Mode)
