@@ -19,7 +19,8 @@ Dashboard: http://127.0.0.1:<port>/?code=<code>
 - **`--json`** prints `{url, port, expires_at}` instead of the line above (`backsight dashboard link --json` too).
 - **It runs in the foreground.** Ctrl+C stops it. It also stops on its own after 2 hours without a signed-in request. Your browser is signed in for as long as the dashboard is used: a session ends after 2 hours without use, and at most 8 browsers are signed in at once (the oldest is dropped).
 - **One at a time.** While a dashboard runs, `backsight dashboard` exits with code 20 and names its address; `backsight dashboard link` gives you a link to it.
-- **Fresh numbers.** A view's numbers are computed at most every 30 seconds, whatever the number of pages and browsers; the server's answers are kept up to 60 seconds and the doctor's checks up to 5 minutes. The page header has a Refresh link, and a preference reloads the page every minute.
+- **Fresh numbers.** A view's numbers are computed at most every 30 seconds, whatever the number of pages and browsers: a result is kept 30 seconds from when it is ready, so a page that took long to compute shows numbers that much older. The server's answers are kept up to 60 seconds and the doctor's checks up to 5 minutes. The page header has a Refresh link, and a preference reloads the page every minute.
+- **Slow pages.** While the next page loads, a thin bar moves across the top of the window (it stays still if your system asks for less motion, and goes away on Esc or after 35 seconds). A page waits up to 30 seconds. Overview, Pipeline and System wait for the doctor's checks, which can take several seconds on a large bank, at most once every 5 minutes.
 - **Changes to the configuration** (the server's address, the key, the prices) are read when the dashboard starts: press Ctrl+C and start it again.
 
 ## From another PC
@@ -192,7 +193,7 @@ A whole page can also be replaced by a short message:
 | "Preparing the dashboard." (building the metrics index from this PC's history; the page refreshes every 2 seconds) | Wait; the page refreshes itself. |
 | "An update is being applied." ("Try again in a minute.") | Wait, then use Try again. |
 | "backsight was updated." (stop this dashboard and start it again) | Press Ctrl+C in its terminal and run `backsight dashboard`. |
-| "The page took too long." | Use Try again. |
+| "The page took too long." (not ready within 30 seconds) | Use Try again. The page goes on being prepared for up to a further 30 seconds and is kept once ready, so Try again may show it at once. |
 | "This link has expired." (a one-time link, used or older than 2 minutes) | Run `backsight dashboard link` for a new one. |
 
 A page that is not found, a malformed request and a page that fails keep the page's own question as their title, with a sentence that says what is wrong; for a failure, run `backsight doctor`. A page that fails because the dashboard hit a fault of its own (a bug, not your data) also leaves a line in `logs/dashboard.log` under backsight's state directory (`backsight paths` prints it as `state`): `~/.local/state/backsight/logs/dashboard.log` on Linux, `%LOCALAPPDATA%\backsight\state\logs\dashboard.log` on Windows. The line says which view failed and where in the code, and never holds a memory's text. The file is readable by you alone, has secrets redacted, and rotates to `dashboard.log.1` at 10 MiB. Attach it when you report the bug. The dashboard serves the next request as usual.

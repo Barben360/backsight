@@ -158,9 +158,12 @@ func TestStaleChipIsCSSOnly(t *testing.T) {
 	if !regexp.MustCompile(`@keyframes stale-show\s*\{\s*to\s*\{\s*visibility:\s*visible;\s*\}\s*\}`).MatchString(css) {
 		t.Error("the keyframe does not end in visibility: visible")
 	}
+	// The waiting bar's rules aside: it moves while the next page loads
+	// (TestWaitingBarScriptAndStyle checks them).
+	still := regexp.MustCompile(`\.navwait[^{]*\{[^}]*\}`).ReplaceAllString(css, "")
 	decl := regexp.MustCompile(`(?m)(?:^|[;{\s])(animation|transition)[\w-]*\s*:`)
-	if n := len(decl.FindAllString(css, -1)); n != 1 {
-		t.Errorf("%d animation or transition declarations, want only the stale chip's", n)
+	if n := len(decl.FindAllString(still, -1)); n != 1 {
+		t.Errorf("%d animation or transition declarations, want only the stale chip's (and the waiting bar's)", n)
 	}
 	if strings.Contains(css, "transition") {
 		t.Error("a transition in the stylesheet")

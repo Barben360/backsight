@@ -21,6 +21,7 @@
 <script src="{{asset "copy.js"}}" defer></script>
 </head>
 <body{{if .Frame.Prefs.Keys}} data-keys="1"{{end}}>
+<div class="navwait" hidden aria-hidden="true"></div>
 {{end}}
 
 {{define "top"}}<div class="page{{if .Frame.Prefs.Compact}} d-compact{{end}}">
