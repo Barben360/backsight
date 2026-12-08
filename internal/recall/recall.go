@@ -116,6 +116,14 @@ type Hit struct {
 	// feedback journal; nil when unknown (an observation whose facts were
 	// not asked for, or left out of the answer). Not part of any output.
 	Sources []string `json:"-"`
+	// Facts: the ids of the source facts of an observation, on a search
+	// that read them (Query.Kinds, Query.Provenance); nil for a raw fact.
+	// Not part of any output.
+	Facts []string `json:"-"`
+	// SameFact: the ids of the lower hits drawn from one of this hit's
+	// source facts, best first, which take no place of their own
+	// (collapseSameFact).
+	SameFact []string `json:"same_fact,omitempty"`
 }
 
 // ScopeMeta is how one scope's calls went (telemetry, A.4).
@@ -243,6 +251,9 @@ func (e *Engine) Search(ctx context.Context, q Query) Result {
 			}
 			h.Source = hitSource(r, sourceTokens > 0)
 			h.Sources = hitSources(r, sourceTokens > 0)
+			if sourceTokens > 0 && r.Type == "observation" {
+				h.Facts = r.SourceFactIDs
+			}
 			if q.GlobalMinReranker > 0 && h.Reranker < q.GlobalMinReranker && !e.near(q, h.Project) {
 				continue
 			}
@@ -291,10 +302,12 @@ func queryHits(answers []answer, n int, hits []Hit) []int {
 // adjust applies Engine.Adjust, asked once with every merged hit's id
 // (sorted), after the floors on the server's score: hidden ones are
 // dropped, each boost is added to its score, which MinScore then sees.
-// The hits come best first. When Adjust answered, each carries its
-// RankWithoutBoost: its place in the list returned without any boost
-// (MinScore on the unboosted score), 0 for a hit the boost lifted over
-// MinScore.
+// The hits come best first, those drawn from the same fact as a better
+// one collapsed into it (collapseSameFact). When Adjust answered, each
+// carries its RankWithoutBoost: its place in the list returned without
+// any boost (MinScore on the unboosted score, collapsed the same way), 0
+// for a hit the boost lifted over MinScore or out from under a better
+// hit of its fact.
 func (e *Engine) adjust(best map[string]Hit, minScore float64) []Hit {
 	type scored struct {
 		hit  Hit
@@ -322,24 +335,29 @@ func (e *Engine) adjust(best map[string]Hit, minScore float64) []Hit {
 			return strings.Compare(a.hit.ID, b.hit.ID)
 		}
 	}
+	var rankWithoutBoost map[string]int
 	if learned != nil {
 		slices.SortFunc(all, byScore(func(s scored) float64 { return s.base }))
-		n := 0
-		for i := range all {
-			if all[i].base >= minScore {
-				n++
-				all[i].hit.RankWithoutBoost = n
+		var plain []Hit
+		for _, s := range all {
+			if s.base >= minScore {
+				plain = append(plain, s.hit)
 			}
+		}
+		rankWithoutBoost = map[string]int{}
+		for i, h := range collapseSameFact(plain) {
+			rankWithoutBoost[h.ID] = i + 1
 		}
 	}
 	slices.SortFunc(all, byScore(func(s scored) float64 { return s.hit.Score }))
 	var hits []Hit
 	for _, s := range all {
 		if s.hit.Score >= minScore {
+			s.hit.RankWithoutBoost = rankWithoutBoost[s.hit.ID]
 			hits = append(hits, s.hit)
 		}
 	}
-	return hits
+	return collapseSameFact(hits)
 }
 
 // round4 rounds v to 4 decimals; + 0 turns a negative zero into 0.

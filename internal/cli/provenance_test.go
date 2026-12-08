@@ -107,9 +107,9 @@ func TestPromptRecallTagsEachMemoryWithItsSource(t *testing.T) {
 func TestPromptShowsJournalEachMemorysSource(t *testing.T) {
 	home := hookHome(t)
 	recallAnswer = `[{"id":"0b4c2a52-0000-4000-8000-000000000001","text":"Billing keeps PostgreSQL 16.","type":"observation","tags":["project:billing"],"source_fact_ids":["f1"],"scores":{"reranker":0.9}},
-		{"id":"0c4c2a52-0000-4000-8000-000000000002","text":"Deploys run on Fridays.","type":"observation","tags":["project:billing"],"source_fact_ids":["f2","f1"],"scores":{"reranker":0.8}},
+		{"id":"0c4c2a52-0000-4000-8000-000000000002","text":"Deploys run on Fridays.","type":"observation","tags":["project:billing"],"source_fact_ids":["f2","f4"],"scores":{"reranker":0.8}},
 		{"id":"0d4c2a52-0000-4000-8000-000000000003","text":"The cron runs at 02:00.","type":"observation","tags":["project:billing"],"scores":{"reranker":0.7}}]`
-	recallSourceFacts = `{"f1":{"tags":["source:note"]},"f2":{"tags":["source:chat"]}}`
+	recallSourceFacts = `{"f1":{"tags":["source:note"]},"f2":{"tags":["source:chat"]},"f4":{"tags":["source:note"]}}`
 	prompt(t, home, "s1", longPrompt)
 	shows := eventsOf(journalEvents(t, home), "shows")
 	if len(shows) != 1 || shows[0].Path != "prompt" {
