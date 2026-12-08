@@ -221,12 +221,13 @@ func (h *hookEnv) journalShows(path string, items []feedback.Item, flags ...stri
 }
 
 // itemsFromHits ranks hits from 1 in the order shown, each with its boost,
-// its score and its rank among them without it.
+// its score, its rank among them without it, its sources and its kinds.
 func itemsFromHits(hits []recall.Hit) []feedback.Item {
 	items := make([]feedback.Item, 0, len(hits))
 	for i, hit := range hits {
 		items = append(items, feedback.Item{ID: hit.ID, Rank: i + 1, Reranker: hit.Reranker, Project: hit.Project,
-			Boost: hit.Boost, RankWithoutBoost: rankWithoutBoost(hits, hit), ScoreWithoutBoost: scoreWithoutBoost(hit), Source: feedback.JoinSources(hit.Sources)})
+			Boost: hit.Boost, RankWithoutBoost: rankWithoutBoost(hits, hit), ScoreWithoutBoost: scoreWithoutBoost(hit), Source: feedback.JoinSources(hit.Sources),
+			Kinds: feedback.JoinKinds(hit.ShownKinds)})
 	}
 	return items
 }

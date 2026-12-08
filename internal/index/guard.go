@@ -103,6 +103,19 @@ func sourceValue(s string) any {
 	return other
 }
 
+// kindsValue is a journal item's or retirement's memory kinds when they
+// have the shape the binary writes (feedback.ValidKinds), other when not,
+// nil when empty (unknown).
+func kindsValue(s string) any {
+	switch {
+	case s == "":
+		return nil
+	case feedback.ValidKinds(s):
+		return s
+	}
+	return other
+}
+
 func shapeOK(s string) bool { return shapeRE.MatchString(s) }
 
 // shapeValue is s when it has the enum shape, other when not, nil when

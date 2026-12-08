@@ -54,6 +54,52 @@ type Item struct {
 	// did not ask for, or left some out), on paths that do not know, and
 	// on lines written before the field (issue 348).
 	Source string `json:"source,omitempty"`
+	// Kinds: the memory's kinds (JoinKinds), the kind: tags of a raw
+	// fact or of every source fact of an observation (decision 0096 §2);
+	// empty when unknown (the recall did not list the facts, or left some
+	// out, or the path does not know), and on lines written before the
+	// field. An empty one is counted as unknown, never as a kind.
+	Kinds string `json:"kinds,omitempty"`
+}
+
+// UnknownKind names the shows and retirements whose memory's kinds were
+// not recorded; it is never a kind (ValidKinds refuses it, and "other",
+// what the metrics index keeps for kinds of another shape).
+const UnknownKind = "unknown"
+
+// reservedKind reports a word that is never a kind: UnknownKind, and
+// other, the metrics index's value for anything not of the shape.
+func reservedKind(k string) bool { return k == UnknownKind || k == "other" }
+
+// kindRE is one kind word: short, lowercase, as the bank's kind labels.
+var kindRE = regexp.MustCompile(`^[a-z][a-z_]{0,31}$`)
+
+// JoinKinds is the Kinds of a memory whose tags hold kinds: each valid
+// one once, sorted, joined by "+"; anything else (free text, UnknownKind)
+// is left out; "" for none.
+func JoinKinds(kinds []string) string {
+	var ok []string
+	for _, k := range kinds {
+		if kindRE.MatchString(k) && !reservedKind(k) {
+			ok = append(ok, k)
+		}
+	}
+	slices.Sort(ok)
+	return strings.Join(slices.Compact(ok), "+")
+}
+
+// ValidKinds reports whether s is a Kinds JoinKinds writes (not empty).
+func ValidKinds(s string) bool {
+	if s == "" {
+		return false
+	}
+	parts := strings.Split(s, "+")
+	for i, p := range parts {
+		if !kindRE.MatchString(p) || reservedKind(p) || (i > 0 && parts[i-1] >= p) {
+			return false
+		}
+	}
+	return true
 }
 
 // SourceWords are the words of a memory's Source, in their sorted order:
@@ -152,6 +198,10 @@ type Event struct {
 	// was retired as one of its sources: the observation is the slot of
 	// feedback.max_retirements (issue 317). Empty: the fact itself.
 	Of string `json:"of,omitempty"`
+	// Kinds: on a retire, hide or forget, the kinds of the memories it
+	// names (JoinKinds), when the writer read them (decision 0096 §2:
+	// the retirement record keeps the memory's kind); empty when unknown.
+	Kinds string `json:"kinds,omitempty"`
 }
 
 // CrossProject reports a retire or hide of a memory of another project

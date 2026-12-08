@@ -51,6 +51,7 @@ type retirePlan struct {
 	sources                    map[string][]sourceFact // observation → its facts, in order
 	listed                     []string                // the observations of sources, in id order
 	of                         map[string]string       // a fact named with its skipped observation → that observation
+	kinds                      map[string]string       // a raw fact → its kinds (feedback.JoinKinds), for its retirement record
 }
 
 // acted is the memories the plan retires or hides.
@@ -99,7 +100,7 @@ func onServer(key *mcpKey, f func(*hindsight.Client) error) error {
 // sources is skipped when one of them is named too, else its sources are
 // listed; a read that fails, another type, or no sources: hidden.
 func (d mcpDeps) classify(read func(id string) (hindsight.MemoryDetail, error), ids []string, owner func(string) string) retirePlan {
-	plan := retirePlan{sources: map[string][]sourceFact{}, of: map[string]string{}}
+	plan := retirePlan{sources: map[string][]sourceFact{}, of: map[string]string{}, kinds: map[string]string{}}
 	for _, id := range ids {
 		m, err := read(id)
 		switch {
@@ -108,6 +109,8 @@ func (d mcpDeps) classify(read func(id string) (hindsight.MemoryDetail, error), 
 			plan.unread = append(plan.unread, id)
 		case m.Type == "world" || m.Type == "experience":
 			plan.retire = append(plan.retire, id)
+			kinds, _ := recall.KindsOf(m.Tags)
+			plan.kinds[id] = feedback.JoinKinds(kinds)
 		case m.Type == "observation" && len(m.Sources) > 0:
 			fallback := recall.ProjectOf(m.Tags)
 			if fallback == "" {
@@ -230,7 +233,8 @@ func (d mcpDeps) retire(ctx context.Context, key *mcpKey, live session.Live, ver
 				if slots[id] != id {
 					of = slots[id]
 				}
-				d.journal(live, feedback.Event{Kind: feedback.KindRetire, IDs: []string{id}, Verdict: verdict, Outcome: "invalidated", Note: note, MemoryProject: canonicalProject(d.cfg, owner(id)), Of: of})
+				d.journal(live, feedback.Event{Kind: feedback.KindRetire, IDs: []string{id}, Verdict: verdict, Outcome: "invalidated", Note: note, MemoryProject: canonicalProject(d.cfg, owner(id)), Of: of,
+					Kinds: plan.kinds[id]})
 				continue
 			}
 			for _, rest := range ids[i:] {

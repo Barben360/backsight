@@ -165,6 +165,7 @@ func journalRows(rel string, off int64, line []byte) ([]row, int64, string) {
 			r.add("score_without_boost", swb)
 			r.add("project", nameValue(s.Project))
 			r.add("source", sourceValue(it.Source))
+			r.add("kinds", kindsValue(it.Kinds))
 			out = append(out, r)
 		}
 	case "credit":
@@ -217,6 +218,7 @@ func journalRows(rel string, off int64, line []byte) ([]row, int64, string) {
 			r.add("verdict", closedValue(e.Verdict, retireVerdicts))
 			r.add("outcome", closedValue(e.Outcome, retireOutcomes))
 			r.add("note_id", note)
+			r.add("kinds", kindsValue(e.Kinds))
 			out = append(out, r)
 		}
 	case feedback.KindRecall:
@@ -239,6 +241,7 @@ func journalRows(rel string, off int64, line []byte) ([]row, int64, string) {
 			r.add("score_without_boost", swb)
 			r.add("flags", flagsValue(e.Flags))
 			r.add("source", sourceValue(it.Source))
+			r.add("kinds", kindsValue(it.Kinds))
 			out = append(out, r)
 		}
 	case feedback.KindImport:

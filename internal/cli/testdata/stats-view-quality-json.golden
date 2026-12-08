@@ -520,6 +520,49 @@
         "delta": null,
         "drill": "backsight stats quality --dev"
       },
+      "used.by_kind": {
+        "value": 0,
+        "num": 0,
+        "den": 3,
+        "unit": "ratio",
+        "aggregation": "raw",
+        "status": "too_few",
+        "borderline": false,
+        "tags": [],
+        "ci": null,
+        "mdc": null,
+        "previous": null,
+        "delta": null,
+        "drill": "backsight stats quality --dev",
+        "extra": {
+          "all_ranks": {
+            "num": 0,
+            "den": 3,
+            "value": 0,
+            "mdc": null,
+            "status": "too_few"
+          },
+          "by_kind": {
+            "unknown": {
+              "all": {
+                "num": 0,
+                "den": 3,
+                "value": 0,
+                "mdc": null,
+                "status": "too_few"
+              },
+              "top8": {
+                "num": 0,
+                "den": 3,
+                "value": 0,
+                "mdc": null,
+                "status": "too_few"
+              }
+            }
+          },
+          "top_rank": 8
+        }
+      },
       "used.by_path": {
         "value": null,
         "num": 0,

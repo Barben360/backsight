@@ -64,6 +64,59 @@ func TestBySourceLines(t *testing.T) {
 	}
 }
 
+// used.by_kind reads one line per kind, the bank's kinds in a fixed order,
+// any other after them, unknown last, each at the top ranks with the
+// smallest change it can show when it has one, then at any rank; then
+// every show at any rank. The words never print a kind's key alone.
+func TestByKindLines(t *testing.T) {
+	stat := func(num, den int64, value, mdc any) map[string]any {
+		return map[string]any{"num": num, "den": den, "value": value, "mdc": mdc}
+	}
+	m := metrics.Metric{Extra: map[string]any{
+		"top_rank": int64(8),
+		"by_kind": map[string]any{
+			"unknown":  map[string]any{"all": stat(0, 2, 0.0, nil), "top8": stat(0, 2, 0.0, nil)},
+			"state":    map[string]any{"all": stat(5, 100, 0.05, 0.1386), "top8": stat(4, 60, 0.0667, 0.1789)},
+			"decision": map[string]any{"all": stat(1, 1, 1.0, nil), "top8": stat(0, 0, nil, nil)},
+			"habit":    map[string]any{"all": stat(1, 3, 0.3333, nil), "top8": stat(1, 3, 0.3333, nil)},
+		},
+		"all_ranks": stat(7, 106, 0.066, 0.1346),
+	}}
+	d, _ := metrics.DefOf("used.by_kind")
+	want := []string{
+		"decisions: none at ranks 1 to 8; 1 of 1 (100 %) at any rank",
+		"states: 4 of 60 (7 %) at ranks 1 to 8, smallest change it can show 18 pts; 5 of 100 (5 %) at any rank",
+		"kind habit: 1 of 3 (33 %) at ranks 1 to 8; 1 of 3 (33 %) at any rank",
+		"kind not recorded: 0 of 2 (0 %) at ranks 1 to 8; 0 of 2 (0 %) at any rank",
+		"every kind, any rank: 7 of 106 (7 %)",
+	}
+	if got := ExtraLines(d, m); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("lines:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// bank.churn adds one line per kind of the memories retired, hidden or
+// forgotten, in the same order, with the shows and uses they had before.
+func TestChurnByKindLines(t *testing.T) {
+	m := metrics.Metric{Extra: map[string]any{
+		"retire": int64(2), "hide": int64(1), "forget": int64(1), "unhide": int64(0),
+		"by_kind": map[string]any{
+			"unknown": map[string]any{"retired": int64(1), "shown": int64(0), "credited": int64(0)},
+			"state":   map[string]any{"retired": int64(3), "shown": int64(12), "credited": int64(1)},
+			"pitfall": map[string]any{"retired": int64(1), "shown": int64(1), "credited": int64(0)},
+		},
+	}}
+	d, _ := metrics.DefOf("bank.churn")
+	want := []string{
+		"pitfalls: 1 retired, after 1 show and 0 uses",
+		"states: 3 retired, after 12 shows and 1 use",
+		"kind not recorded: 1 retired, after 0 shows and 0 uses",
+	}
+	if got := ExtraLines(d, m); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("lines:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
 // Every key the time-to-recall funnel carries, and every state of a
 // never-extracted session, has a plain word of its own (Word falls back to
 // the key itself, which a person must not read as a snake_case name).

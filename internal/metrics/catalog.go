@@ -148,6 +148,14 @@ var Catalog = withDrills([]Def{
 		Action:     "A source used far less than the others brings memories that are shown without helping. A drop on every source at once points at how much is shown, not at one source: compare at the same ranks.",
 	},
 	{
+		ID: "used.by_kind", Label: "Used, by kind of memory", Unit: "ratio", Direction: "up", MinN: 20,
+		CI: "none", Scope: "machine", Source: "journal", Dev: true, Family: "quality", Series: "none", Command: "backsight stats quality --dev",
+		Extra:      []string{"by_kind", "all_ranks", "top_rank"},
+		Question:   "Are decisions, conventions, pitfalls, lessons and states used as often as each other?",
+		Definition: "Memories the prompt recall or a search showed, each counted once per session at its first show, and those the session then marked used or confirmed, at ranks 1 to 8 (all ranks beside it), split by the kind of the memory. A memory of several kinds counts under each; a memory whose kind was not recorded (shows from before this was recorded, and observations whose facts the recall did not list) counts as unknown, never as a kind. Each kind is judged on its own 20 shows and gives the smallest change it can show.",
+		Action:     "A kind used far less than the others is shown without helping: it is a candidate to keep out of the prompt recall.",
+	},
+	{
 		ID: "search.rescue_rate", Label: "Memories Claude found itself", Unit: "ratio", Direction: "none", MinN: 20,
 		CI: "none", Scope: "machine", Source: "journal", Dev: true, Family: "quality", Series: "none", Command: "backsight stats quality --dev",
 		Question:   "How much does Claude find that the prompt recall missed?",
@@ -278,9 +286,9 @@ var Catalog = withDrills([]Def{
 	{
 		ID: "bank.churn", Label: "Retired, hidden, restored", Unit: "count", Direction: "none", MinN: 0,
 		CI: "none", Scope: "machine", Source: "journal", Family: "bank", Series: "weekly", Command: "backsight memory stale",
-		Extra:      []string{"forget", "retire", "hide", "unhide"},
+		Extra:      []string{"forget", "retire", "hide", "unhide", "by_kind"},
 		Question:   "How many memories were retired, hidden or restored?",
-		Definition: "Forget, retire, hide and restore actions recorded per week.",
+		Definition: "Forget, retire, hide and restore actions recorded per week. Beside them, the memories retired, hidden or forgotten by the kind of the memory, with how often they had been shown, and marked used or confirmed, before: a memory of several kinds counts under each, one whose kind was never recorded as unknown.",
 		Action:     "A spike means a clean-up or a problem in what is stored; review with backsight memory stale.",
 	},
 	{

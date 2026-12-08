@@ -124,6 +124,13 @@ type Hit struct {
 	// source facts, best first, which take no place of their own
 	// (collapseSameFact).
 	SameFact []string `json:"same_fact,omitempty"`
+	// ShownKinds: the kinds the feedback journal records with a show of
+	// the hit (decision 0096 §2), as KindsOf reads them from a raw fact's
+	// own tags or from every source fact of an observation; nil when
+	// unknown (an observation whose facts were not asked for, or left out
+	// of the answer, or facts carrying no kind tag), never a guess. Not
+	// part of any output.
+	ShownKinds []string `json:"-"`
 }
 
 // ScopeMeta is how one scope's calls went (telemetry, A.4).
@@ -254,6 +261,7 @@ func (e *Engine) Search(ctx context.Context, q Query) Result {
 			if sourceTokens > 0 && r.Type == "observation" {
 				h.Facts = r.SourceFactIDs
 			}
+			h.ShownKinds = hitKinds(r, sourceTokens > 0)
 			if q.GlobalMinReranker > 0 && h.Reranker < q.GlobalMinReranker && !e.near(q, h.Project) {
 				continue
 			}
@@ -514,6 +522,23 @@ func hitSources(r hindsight.RecallHit, asked bool) []string {
 		return nil
 	}
 	return SourcesOf(r.SourceTags)
+}
+
+// hitKinds is a hit's kinds when they are known: a raw fact's own tags;
+// an observation's facts, when they were asked for and all listed; nil
+// otherwise, and when none carries a kind tag.
+func hitKinds(r hindsight.RecallHit, asked bool) []string {
+	var kinds []string
+	switch {
+	case r.Type != "observation":
+		kinds, _ = KindsOf(r.Tags)
+	case asked && len(r.SourceFactIDs) > 0 && r.SourceFactsMissing == 0:
+		kinds, _ = KindsOf(r.SourceTags)
+	}
+	if len(kinds) == 0 {
+		return nil
+	}
+	return kinds
 }
 
 // SourcesOf is every word SourceOf would read in the tags given, each once

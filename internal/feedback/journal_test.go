@@ -432,3 +432,53 @@ func TestJoinAndValidSource(t *testing.T) {
 		}
 	}
 }
+
+// A memory's kinds are its kind words each once, sorted, joined by "+";
+// only that shape of short lowercase words is valid, so no free text
+// reaches the journal or the index through a tag.
+func TestJoinAndValidKinds(t *testing.T) {
+	for _, tc := range []struct {
+		kinds []string
+		want  string
+	}{
+		{nil, ""}, {[]string{"state"}, "state"}, {[]string{"state", "decision", "state"}, "decision+state"},
+		{[]string{"Decision", "a b"}, ""}, {[]string{"pitfall", "not a kind"}, "pitfall"}, {[]string{"other", "unknown", "state"}, "state"},
+	} {
+		if got := JoinKinds(tc.kinds); got != tc.want {
+			t.Errorf("JoinKinds(%v) = %q, want %q", tc.kinds, got, tc.want)
+		}
+	}
+	for s, want := range map[string]bool{
+		"state": true, "decision+state": true, "convention+decision+lesson+pitfall+state": true, "plan": true, "user_preference": true,
+		"": false, "state+decision": false, "state+state": false, "+state": false, "state+": false, "State": false,
+		"a b": false, "unknown": false, "other": false, "other+state": false, strings.Repeat("x", 33): false,
+	} {
+		if got := ValidKinds(s); got != want {
+			t.Errorf("ValidKinds(%q) = %v, want %v", s, got, want)
+		}
+	}
+}
+
+// A shows item and a retirement carry the memory's kinds; lines written
+// before the field read with none.
+func TestKindsRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	j := NewJournal(dir, Common{Session: "s1"})
+	if err := j.Append(Event{Kind: "shows", Path: "prompt", Items: []Item{{ID: "m1", Rank: 1, Kinds: "decision+state"}, {ID: "m2", Rank: 2}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := j.Append(Event{Kind: KindRetire, IDs: []string{"m1"}, Kinds: "state"}); err != nil {
+		t.Fatal(err)
+	}
+	events, _, _, err := ReadAll(dir)
+	if err != nil || len(events) != 2 {
+		t.Fatalf("%v %+v", err, events)
+	}
+	if events[0].Items[0].Kinds != "decision+state" || events[0].Items[1].Kinds != "" || events[1].Kinds != "state" {
+		t.Errorf("read back %+v", events)
+	}
+	raw, _ := os.ReadFile(filepath.Join(dir, MonthFile(events[0].TS)))
+	if strings.Count(string(raw), `"kinds"`) != 2 {
+		t.Errorf("an unknown kind was written: %s", raw)
+	}
+}

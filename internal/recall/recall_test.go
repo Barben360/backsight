@@ -890,3 +890,53 @@ func TestObservationWithoutSourceFactsIsMixed(t *testing.T) {
 		t.Errorf("%+v", res.Hits)
 	}
 }
+
+// Each hit's ShownKinds are the kinds the feedback journal records with a
+// show: those of every source fact of an observation when the recall asked
+// for them and the answer listed all of them, a raw fact's own; nil when
+// unknown (facts not asked, cut by the budget, gone, or no kind tag), so
+// that a show of unknown kind is never counted as a kind.
+func TestSearchShownKindsAreKnownOrNil(t *testing.T) {
+	obs := `{"results":[
+		{"id":"o1","text":"Both.","type":"observation","tags":["project:billing"],"source_fact_ids":["f1","f2"],"scores":{"reranker":0.8}},
+		{"id":"o2","text":"Gone.","type":"observation","tags":["project:billing"],"source_fact_ids":["gone"],"scores":{"reranker":0.7}},
+		{"id":"o3","text":"Untagged.","type":"observation","tags":["project:billing"],"source_fact_ids":["f3"],"scores":{"reranker":0.6}},
+		{"id":"o4","text":"None listed.","type":"observation","tags":["project:billing","kind:state"],"scores":{"reranker":0.5}}],
+		"source_facts":{"f1":{"tags":["kind:state","source:chat"]},"f2":{"tags":["kind:decision","kind:state"]},"f3":{"tags":["source:note"]}}}`
+	var bodies []string
+	for _, q := range []Query{{Provenance: true}, {Kinds: true}} {
+		q.Queries, q.Current = []string{"pg"}, "billing"
+		res := kindsEngine(t, obs, `{"results":[]}`, &bodies).Search(context.Background(), q)
+		got := map[string]string{}
+		for _, h := range res.Hits {
+			got[h.ID] = strings.Join(h.ShownKinds, ",")
+			if h.ShownKinds != nil && len(h.ShownKinds) == 0 {
+				t.Errorf("%s: empty, not nil", h.ID)
+			}
+		}
+		if want := map[string]string{"o1": "decision,state", "o2": "", "o3": "", "o4": ""}; !maps.Equal(got, want) {
+			t.Errorf("%+v: kinds %v, want %v", q, got, want)
+		}
+	}
+	cut := `{"results":[{"id":"o1","text":"Cut.","type":"observation","tags":["project:billing"],"source_fact_ids":["f1","f9"],"scores":{"reranker":0.8}}],
+		"source_facts":{"f1":{"tags":["kind:state"]}},"source_facts_truncated":true}`
+	res := kindsEngine(t, cut, `{"results":[]}`, &bodies).Search(context.Background(), Query{Queries: []string{"pg"}, Current: "billing", Provenance: true})
+	if len(res.Hits) != 1 || res.Hits[0].ShownKinds != nil {
+		t.Errorf("facts cut: %+v", res.Hits)
+	}
+	res = kindsEngine(t, obs, `{"results":[]}`, &bodies).Search(context.Background(), Query{Queries: []string{"pg"}, Current: "billing"})
+	for _, h := range res.Hits {
+		if h.ShownKinds != nil {
+			t.Errorf("no source facts asked: %+v", h)
+		}
+	}
+	raw := `{"results":[{"id":"w1","text":"A raw fact.","type":"world","tags":["project:billing","kind:pitfall","source:chat"],"scores":{"reranker":0.9}}]}`
+	res = kindsEngine(t, `{"results":[]}`, raw, &bodies).Search(context.Background(), Query{Queries: []string{"pg"}, Current: "billing"})
+	if len(res.Hits) != 1 || strings.Join(res.Hits[0].ShownKinds, ",") != "pitfall" {
+		t.Errorf("raw fact: %+v", res.Hits)
+	}
+	js, _ := json.Marshal(res.Hits[0])
+	if strings.Contains(string(js), "pitfall") {
+		t.Errorf("ShownKinds reached the JSON output: %s", js)
+	}
+}

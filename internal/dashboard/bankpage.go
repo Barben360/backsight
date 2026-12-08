@@ -163,6 +163,7 @@ func bankOf(d PageData) BankPage {
 		}
 		b.Churn.Charts = []PathChart{{HTML: partsOf(l, "Memories retired, hidden, restored or forgotten, per week", d.more(), churn, churnOrder,
 			wordsOf(churnOrder, func(k string) string { return wordOr(views.RetireWords, k, k) }), []string{"f-seq1", "f-seq2", "f-seq3", "f-neutral"}, "")}}
+		b.Churn.Extras = foundLines(churn, views.ExtraLines) // by kind of memory
 	}
 
 	b.Imports = Card{Head: d.head(imports), Note: d.noData(imports), Dev: d.devIDs(imports)}
