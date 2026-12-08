@@ -385,6 +385,10 @@ var (
 	memories           map[string]string
 	memoryStatus       map[string]int    // "<METHOD> <memory id>" → the status that call answers ("GET <id>/history" for a history)
 	memoryHistory      map[string]string // GET /memories/{id}/history answer (a JSON list) by id; absent: 404
+	// fakeCurates: a PATCH of a memory's state is kept like the server
+	// keeps it (state and invalidation_reason on GET, the reason dropped
+	// on a revert), and a recall leaves out the invalidated memories.
+	fakeCurates        bool
 	projectEntities    map[string]string
 	retainedTags       []string
 	retainedContents   []string     // the content of every accepted item
@@ -446,6 +450,7 @@ func fakeHindsight(t *testing.T) (port int) {
 	recallFailTag = ""
 	recallAnswer, recallTags, memories, projectEntities = "[]", nil, map[string]string{}, map[string]string{}
 	memoryStatus, memoryHistory = map[string]int{}, map[string]string{}
+	fakeCurates = false
 	recallQueries, recallSourceFacts, recallAskedSources, recallByQuery, recallMaxTokens = nil, "", 0, nil, nil
 	recentAnswer, listAnswer, curation = map[string]string{}, map[string]string{}, nil
 	recentByTag, tagCounts, documentUnits = map[string]string{}, map[string]int{}, map[string]int{}
@@ -656,6 +661,9 @@ func fakeHindsight(t *testing.T) (port int) {
 			if a, ok := recallByQuery[body.Query]; ok {
 				answer = a
 			}
+			if fakeCurates {
+				answer = withoutInvalidated(answer)
+			}
 			_, _ = w.Write([]byte(`{"results":` + answer + extra + `}`))
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/memories/list") && r.URL.Query().Get("time_field") == "created_at" && fakeCreated != nil:
 			createdListing(w, r.URL.Query())
@@ -813,6 +821,9 @@ func fakeHindsight(t *testing.T) (port int) {
 				}
 			}
 			curation = append(curation, r.Method+" "+r.URL.EscapedPath()+" "+string(body))
+			if fakeCurates && r.Method == http.MethodPatch && strings.Contains(r.URL.Path, "/memories/") {
+				curate(r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:], body)
+			}
 			_, _ = w.Write([]byte(`{}`))
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/reflect"):
 			body, _ := io.ReadAll(r.Body)
@@ -1492,4 +1503,40 @@ func TestMaintenanceLockRefusesWhenTheMarkerVanishes(t *testing.T) {
 	if h := state.Inspect(d.MaintenanceLock()); h != nil {
 		t.Errorf("maintenance lock left: %+v", h)
 	}
+}
+
+// curate keeps a state PATCH on memory id as Hindsight 1.2.0 does: an
+// invalidated memory reads back with its state and reason; a revert
+// moves it back to valid, its reason gone (fakeCurates).
+func curate(id string, body []byte) {
+	var patch struct{ State, Reason string }
+	var m map[string]any
+	if json.Unmarshal(body, &patch) != nil || patch.State == "" || json.Unmarshal([]byte(memories[id]), &m) != nil {
+		return
+	}
+	m["state"] = patch.State
+	delete(m, "invalidation_reason")
+	if patch.State == "invalidated" {
+		m["invalidation_reason"] = patch.Reason
+	}
+	b, _ := json.Marshal(m)
+	memories[id] = string(b)
+}
+
+// withoutInvalidated is a recall answer without the memories curate
+// invalidated.
+func withoutInvalidated(answer string) string {
+	var hits []map[string]any
+	if json.Unmarshal([]byte(answer), &hits) != nil {
+		return answer
+	}
+	kept := hits[:0]
+	for _, h := range hits {
+		id, _ := h["id"].(string)
+		if !strings.Contains(memories[id], `"state":"invalidated"`) {
+			kept = append(kept, h)
+		}
+	}
+	b, _ := json.Marshal(kept)
+	return string(b)
 }

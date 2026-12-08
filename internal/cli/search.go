@@ -264,7 +264,12 @@ func newReadCmd(e *env) *cobra.Command {
 			if err != nil {
 				return blocked(err)
 			}
-			return e.emit("read", m, func() string { return readText(m) })
+			return e.emit("read", m, func() string {
+				if d, _, err := machine(); err == nil {
+					return readWithLinks(d, m)
+				}
+				return readText(m)
+			})
 		},
 	}
 }

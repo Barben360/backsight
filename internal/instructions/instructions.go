@@ -52,8 +52,11 @@ import (
 // description says a memory_search hit past #8 is cut and one already shown this session is its id
 // only, and memory_credit's used and confirmed answers are the lines to print alone, its description
 // saying to fill in their <…>; v24 (issue 393): the prompt recall's and the refused question's headers say a
-// state is as of its date, and so does a search answer's first line when a hit is a state.
-const Version = "v24"
+// state is as of its date, and so does a search answer's first line when a hit is a state; v25 (decision 0096 §5):
+// memory_store's answer offers no Updated line where memory_credit is offered, and asks for memory_credit outdated on the memory the fact replaces, the change
+// as "was X until <date>; now Y", evidence optional; memory_credit's answer for it is the Updated line, with
+// its undo; the store and credit descriptions and the remember skill say so.
+const Version = "v25"
 
 // Credit is the citation format of instruction sets v4 to v6, still asked
 // for where memory_credit is not offered: with feedback.enabled off, and in
@@ -307,14 +310,17 @@ const (
 		"Example: \"Decision (2026-10-24): billing keeps PostgreSQL 16 because partial indexes are required.\" " +
 		"Close the loop: when a recalled open item is settled (shipped, abandoned, root cause found) or a recalled memory is contradicted by the code or the user, " +
 		"store ONE dated fact that names the old claim in its own words (\"State (2026-10-27): <item> is <status>; replaces open item <old wording>\"); kind correction for a contradiction. " +
-		"Print the line the result gives: Updated if the fact updates the memory it shows (no parallel fact), else Saved; a repeat: say so in it."
+		"A fact that updates the memory it shows (no parallel fact) says \"was X until <date>; now Y\" and retires it as the result says. " +
+		"Print the line the result gives; a repeat: say so in it."
 	ReadDescription = "Read one memory by id: its text, dates, project and the source facts (with their kinds and documents) it was built from. " +
 		"A memory_search hit past #8 is cut (…), one already shown this session is its id only: read either here."
 	CreditDescription = "Declare the memories shown in this session that informed your answer; a search sent in the same message must return its result first. " +
 		"Verdict `used` (the default) returns the line to print in your final message, its <…> filled in. " +
 		"Use verdict confirmed only for a memory whose fact this session established independently of it (the user's words, a file, a command output): " +
 		"it did not inform the answer, and you checked it here. Never as a default, never for a memory you did not check; it takes no evidence and returns its own line to print. " +
-		"Use verdict wrong when this session shows the memory is false, outdated when it was true but no longer is; give the right fact as correction and what in this session shows it as evidence (the user's words, a file, a command output). " +
+		"Use verdict wrong when this session shows the memory is false, outdated when it was true but no longer is; give the right fact as correction " +
+		"(a change: \"was <old value> until <date>; now <new value>\") and what in this session shows it as evidence (the user's words, a file, a command output), " +
+		"optional for a memory a memory_store answer showed. " +
 		"When verdicts differ, make one call per verdict. " +
 		"Example: {\"ids\": [\"7e1f9d03\"], \"verdict\": \"wrong\", \"correction\": \"Billing runs PostgreSQL 16, not 15.\", \"evidence\": \"psql --version printed 16.4\"}."
 )
@@ -383,7 +389,7 @@ func SkillsFor(client, shim string) []Skill {
 				"Store the fact the user gave with this request with the `memory_store` tool.\n\n") +
 				"Pick the kind (decision, correction, convention, pitfall, state, lesson) and the project (the current one; \"transverse\" for user-wide rules). " +
 				"Write 1-3 sentences in English with the why and absolute dates, exact identifiers, no secrets. " +
-				"Then print the line the tool returns: Updated when the fact updates the similar memory it shows, Saved otherwise.\n",
+				"Then print the line the tool returns; when the fact replaces the similar memory it shows, follow its answer, which retires that memory and gives the Updated line.\n",
 		},
 		{
 			Name: "pause",

@@ -31,8 +31,8 @@ func TestSizes(t *testing.T) {
 		{"search description (#271: when to name another project)", SearchDescription, 1100},
 		{"projects line, twelve names", ProjectsLine("backsight", []string{"hindsight-stack", "hindsight-claude-spec"}, []string{"my-homelab", "infirlib", "ski-2027", "resume", "jobouchon", "hindsight-stack-old", "photo-sorter", "garage-door", "billing-api", "web-shop", "dotfiles", "notes-app"}, 3), 520},
 		{"project named line", ProjectNamed([]string{"my-homelab", "infirlib"}), 200},
-		{"store description (0083 C7: ≈ 40 % under v15's 1 496)", StoreDescription, 910},
-		{"credit description (0083 C7: ≈ 40 % under v14's 1 630)", CreditDescription, 980},
+		{"store description (0083 C7: ≈ 40 % under v15's 1 496; 0096 §5: + the was/now wording)", StoreDescription, 960},
+		{"credit description (0083 C7: ≈ 40 % under v14's 1 630; 0096 §5: + the was/now wording, evidence optional)", CreditDescription, 1100},
 		{"read description", ReadDescription, 300},
 		{"pointer line", Pointer([]string{"https://github.com/o/r/issues/1", "https://github.com/o/r/pull/2", "o/r#3"}), 300},
 	} {
@@ -68,11 +68,12 @@ func TestCreditAskIsQuotedVerbatimWhereClaudeIsAskedToDeclare(t *testing.T) {
 // v8: memory_credit takes the verdicts wrong and outdated, with their
 // rubric and an example each.
 func TestGuideV8(t *testing.T) {
-	if Version != "v24" {
+	if Version != "v25" {
 		t.Errorf("version %s", Version)
 	}
 	for _, want := range []string{
-		"Use verdict wrong when this session shows the memory is false, outdated when it was true but no longer is; give the right fact as correction and what in this session shows it as evidence (the user's words, a file, a command output).",
+		"Use verdict wrong when this session shows the memory is false, outdated when it was true but no longer is; give the right fact as correction ",
+		`(a change: "was <old value> until <date>; now <new value>")`, "what in this session shows it as evidence (the user's words, a file, a command output), optional for a memory a memory_store answer showed.",
 		`"verdict": "wrong"`, `"correction":`, `"evidence":`,
 	} {
 		if !strings.Contains(CreditDescription, want) {
@@ -290,7 +291,7 @@ func TestStoreDescriptionCarriesTheRubric(t *testing.T) {
 func TestStoreDescriptionClosesTheLoop(t *testing.T) {
 	for _, want := range []string{"Close the loop", "when a recalled open item is settled (shipped, abandoned, root cause found)",
 		"contradicted by the code or the user", "ONE dated fact", "names the old claim in its own words", "replaces open item", "kind correction",
-		"updates the memory it shows (no parallel fact)"} {
+		"updates the memory it shows (no parallel fact)", `"was X until <date>; now Y"`, "retires it as the result says"} {
 		if !strings.Contains(StoreDescription, want) {
 			t.Errorf("store description lacks %q", want)
 		}
@@ -559,6 +560,7 @@ var wordings = map[string]string{
 	"v22": "24d3414842e023629584c06e31adc3ee9aa749534274b553a3944649af507bdc",
 	"v23": "1178c25575f7ecbba7ff04c80ccf451a77cab664120312f59e16486dd1a4c570",
 	"v24": "87686aa1ca754dc9b4a6cbf21721764653ce7998810c797c028f9d7641e5444f",
+	"v25": "c476d7c5b2ef6bf2a9d7856f80dfdd4e953215969abe25d5af1741de94e61f54",
 }
 
 func wordingHash() string {
@@ -567,7 +569,7 @@ func wordingHash() string {
 		RecallHeader, GateHitsHeader, StateAsOf, HintsLine, BriefingHeader("p"), BriefingModelHeader("p", "1d"), BriefingModelEnd, BriefingQuery, BriefingEmpty, BriefingRaw,
 		FirstSessionNotice("s", "p"), SubagentGuide, SearchDescription, StoreDescription, ReadDescription, FailureHeader,
 		CreditAsk, CreditDescription, CreditLine("p", []string{"a", "b"}), ConfirmedLine("p", []string{"a", "b"}), StopCheckHeader, StopCheckAsk,
-		SavedLine("p", "k"), UpdatedLine("p", "k", "i"), StoreReplacesIt, StoreReplacesOne, RetiredLine("wrong", "p", "i"), RetiredLine("outdated", "p", "i"),
+		SavedLine("p", "k"), UpdatedLine("p", "k", "i"), UpdatedRetiredLine("p", "k", "i"), StoreReplacesIt, StoreReplacesOne, RetiredLine("wrong", "p", "i"), RetiredLine("outdated", "p", "i"),
 		HiddenLine("wrong", "p", "i", true), HiddenLine("outdated", "p", "i", false), NotRetiredLine("p", "i", "r", true), NotRetiredLine("p", "i", "r", false),
 		NothingLine, RetroLine, Pointer([]string{"#1", "https://example.com/2"}),
 		ProjectsLine("p", []string{"l"}, []string{"a", "b"}, 1), ProjectNamed([]string{"a"}), ProjectNamed([]string{"a", "b"}), UnknownProjects([]string{"x"}, []string{"a"})}

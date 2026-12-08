@@ -45,7 +45,7 @@ Every line about the memory has the same shape: 🧠 alone when a memory was rea
 |---|---|
 | 🧠 **From memory (my-project · 0b4c2a52)** — … | A memory informed the answer. |
 | 🧠💾 **Saved (my-project · decision)** — … | Claude stored a new fact with `memory_store`. |
-| 🧠🔄 **Updated (my-project · correction · replaces 7d1e93a0)** — … | The fact stored updates the similar memory `memory_store` showed. It retires nothing: when the fact makes that memory false or obsolete, Claude also reports it outdated with `memory_credit`, as the answer asks. |
+| 🧠🔄 **Updated (my-project · decision · replaces 7d1e93a0)** — … · undo: `backsight forget --restore <id>` | The fact Claude stored replaces the similar memory `memory_store` showed, and that memory is retired ([below](#when-a-new-fact-replaces-an-old-one)). With `feedback.enabled` off, `memory_store` hands back this line without the undo: it then retires nothing. |
 | 🧠❌ **Wrong, retired (my-project · 7e1f9d03)** — … · undo: `backsight forget --restore <id>` | Claude reported a memory false; it is retired on the server ([below](#memories-claude-reports-wrong)). |
 | 🧠✔ **Confirmed by memory (my-project · 5a1d0c33)** — … | A memory the session checked on its own (your words, a file, a command output) and found true, though it did not inform the answer. It counts like a used one for the ranking by use. |
 | 🧠⌛ **Outdated, retired (my-project · c93a0e17)** — … · undo: `backsight forget --restore <id>` | The same for a memory that was true and no longer is. |
@@ -169,6 +169,8 @@ When a memory shown in a session proves false or no longer true, Claude reports 
 - for an [observation](glossary.md#observation), Claude is first shown the facts it is drawn from, then names the wrong ones, which are invalidated;
 - an observation whose facts the server cannot list is hidden on this machine: recall here stops returning it, until the server rewrites or drops it. Your other machines on the same server hide it too, from their next fetch of the shared counts (within 6 hours, `feedback.share_ledger`).
 
+`wrong` and `outdated` are one mechanism: both store the right fact and retire the memory the same way, and differ only by the label of the line Claude prints. Every correction stored this way keeps the old value: backsight adds the retired memory's text and date to it (`Before: "<old text>" (2026-11-02).`, or `(mentioned …)` when only the day it was mentioned is known), since the server deletes the observations drawn from a retired fact, and their history with them. Claude is asked to word a change as "was X until <date>; now Y".
+
 Claude tells you which memory it retired and why. To undo it:
 
 ```sh
@@ -176,6 +178,16 @@ backsight forget --restore <id>
 ```
 
 The fact is valid again, or the observation no longer marked hidden, and the report no longer counts against it. For a hidden observation, the restore applies on the machine where you run it: run it on each machine where you want it back.
+
+## When a new fact replaces an old one
+
+When Claude stores a fact with `memory_store` and the answer shows a similar memory that the fact makes obsolete (CI moved from self-hosted to GitHub-hosted runners, say), Claude retires that memory with `memory_credit` (`verdict: outdated`) and the change as "was X until <date>; now Y". It needs no other evidence for a memory a `memory_store` answer showed in the same session: the fact it just stored is the evidence, and backsight writes "replaced by a fact stored in this session" with that note's id. Any other memory still needs evidence. The answer is the line Claude prints:
+
+> 🧠🔄 **Updated (my-project · decision · replaces 7d1e93a0)** — CI runs on GitHub-hosted runners · undo: `backsight forget --restore <id>`
+
+From then on recall returns the new fact, not the old one. The same limits apply as for any retirement: `feedback.max_retirements` per session, `feedback.cross_project_retire` for another project's memory, an observation retired through the facts it is drawn from, and `backsight forget --restore <id>` to undo it. When the stored fact only repeats the memory shown, nothing is retired and Claude prints the Saved line.
+
+`memory_read` shows the link both ways: a retired memory names the correction note that replaced it (`replaced by: note:<id> (outdated)`), and a memory drawn from that correction names what it replaced (`replaces: <id>`). After `backsight forget --restore <id>` the memory comes back to recall, and on the machine that retired it the link stays shown, marked `restored since`. `backsight read <id>` shows the same lines.
 
 ## Reviewing stale memories
 

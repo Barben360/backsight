@@ -220,6 +220,22 @@ func (h *hookEnv) journalShows(path string, items []feedback.Item, flags ...stri
 	h.feedbackError(telemetry.FeedbackReasonJournalWrite, h.journal.Append(feedback.Event{Kind: "shows", Turn: h.turnID(), Agent: h.in.AgentID, Call: h.in.ToolUseID, Path: path, Items: items, Flags: flags}))
 }
 
+// journalStoreShows journals the similar memories a memory_store answer
+// showed (path store) with the note it stored and that note's kind, from
+// the call's input: a memory_credit outdated on one of them is then
+// answered with the Updated line, and needs no evidence (decision 0096 §5).
+func (h *hookEnv) journalStoreShows(items []feedback.Item, note string) {
+	if !h.feedbackOn() || len(items) == 0 {
+		return
+	}
+	var in struct {
+		Kind string `json:"kind"`
+	}
+	_ = json.Unmarshal(h.in.ToolInput, &in)
+	h.feedbackError(telemetry.FeedbackReasonJournalWrite, h.journal.Append(feedback.Event{Kind: "shows", Turn: h.turnID(), Agent: h.in.AgentID, Call: h.in.ToolUseID,
+		Path: feedback.PathStore, Items: items, Note: note, NoteKind: noteKind(in.Kind)}))
+}
+
 // itemsFromHits ranks hits from 1 in the order shown, each with its boost,
 // its score, its rank among them without it, its sources and its kinds.
 func itemsFromHits(hits []recall.Hit) []feedback.Item {

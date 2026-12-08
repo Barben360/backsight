@@ -135,7 +135,16 @@ type MemoryDetail struct {
 	OccurredEnd   string   `json:"occurred_end"`
 	DocumentID    string   `json:"document_id"`
 	State         string   `json:"state"`
-	Sources       []struct {
+	// InvalidationReason: why an invalidated memory was retired, as the
+	// PATCH that retired it said (empty once restored).
+	InvalidationReason string `json:"invalidation_reason,omitempty"`
+	// Metadata: of the document the memory was extracted from, the keys
+	// backsight reads (a correction note's replaces: the memories it
+	// retired, comma-separated).
+	Metadata *struct {
+		Replaces string `json:"replaces,omitempty"`
+	} `json:"metadata,omitempty"`
+	Sources []struct {
 		ID         string   `json:"id"`
 		Text       string   `json:"text"`
 		Type       string   `json:"type"`

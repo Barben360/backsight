@@ -4,8 +4,6 @@ Similar memories: does this fact update or repeat one of them?
 - Billing uses PostgreSQL 15. (2026-12-05, 3d ago, 7d1e93a0-0000-4000-8000-000000000001)
 [billing]
 - The replicas run PostgreSQL 15. (mentioned 2026-12-07, 1d ago, 8e2f04b1-0000-4000-8000-000000000002)
-If this fact replaces one of them, report that one outdated with memory_credit, so it is retired.
-Print one line in your final message, an Updated line if the fact updates one of them:
-> 🧠🔄 **Updated (billing · correction · replaces 7d1e93a0)** — <the fact, in a few words>
-> 🧠🔄 **Updated (billing · correction · replaces 8e2f04b1)** — <the fact, in a few words>
+If this fact replaces one of them, call memory_credit with verdict outdated, that one's id and the change as correction ("was <old value> until <date>; now <new value>"); evidence can be left out. That retires it, and its answer is the Updated line to print instead of the Saved line.
+Otherwise print this line in your final message (a repeat: say so in it):
 > 🧠💾 **Saved (billing · correction)** — <the fact, in a few words>

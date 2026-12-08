@@ -160,7 +160,7 @@ type Settled struct {
 // forget, retire, hide, unhide, stale, recall (KindRecall) or import
 // (KindImport); each kind fills the fields it needs.
 // Note is the correction note a retire or hide comes with (its id, never
-// its text). Source is where an import event's shows were found
+// its text); on a store shows line, the note that store queued. Source is where an import event's shows were found
 // (telemetry, transcripts).
 type Event struct {
 	Schema  int       `json:"schema"`
@@ -202,6 +202,10 @@ type Event struct {
 	// names (JoinKinds), when the writer read them (decision 0096 §2:
 	// the retirement record keeps the memory's kind); empty when unknown.
 	Kinds string `json:"kinds,omitempty"`
+	// NoteKind: on a store shows line, the kind of the note the store
+	// queued (Note is its id), for the Updated line of a memory_credit
+	// outdated on the memory it showed (decision 0096 §5).
+	NoteKind string `json:"note_kind,omitempty"`
 }
 
 // CrossProject reports a retire or hide of a memory of another project

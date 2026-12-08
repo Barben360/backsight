@@ -185,12 +185,16 @@ func TestMCPStoreShowsSimilarMemoriesAndStores(t *testing.T) {
 	if !strings.Contains(strings.Join(retainedTags, "|"), "kind:correction") {
 		t.Errorf("tags %v", retainedTags)
 	}
-	// the lines to print: Updated, since a similar memory is listed, or Saved
+	// the line to print, Saved; the Updated line is memory_credit's answer
+	// once the memory shown is retired (decision 0096 §5)
 	for _, want := range []string{"in your final message", "\n> 🧠💾 **Saved (billing · correction)** — <the fact, in a few words>\n",
-		"\n> 🧠🔄 **Updated (billing · correction · replaces m9)** — <the fact, in a few words>\n"} {
+		"call memory_credit with verdict outdated"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("store answer lacks %q:\n%s", want, out)
 		}
+	}
+	if strings.Contains(out, "Updated (") {
+		t.Errorf("an Updated line that retires nothing:\n%s", out)
 	}
 }
 
@@ -215,8 +219,7 @@ func TestMCPStoreShowsTheOneSimilarMemoryAboveTheBar(t *testing.T) {
 	if want := "- " + string([]rune(long)[:199]) + "… ("; !strings.Contains(out, want) || strings.Contains(out, "TAIL-NOT-SHOWN") {
 		t.Errorf("text not cut at 200 characters:\n%s", out)
 	}
-	for _, want := range []string{"in your final message", "\n> 🧠💾 **Saved (billing · decision)** — <the fact, in a few words>\n",
-		"\n> 🧠🔄 **Updated (billing · decision · replaces 95959595)** — <the fact, in a few words>\n"} {
+	for _, want := range []string{"in your final message", "\n> 🧠💾 **Saved (billing · decision)** — <the fact, in a few words>\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("store answer lacks %q:\n%s", want, out)
 		}
@@ -261,14 +264,18 @@ func TestStoreReplyGolden(t *testing.T) {
 	if got := storeReply(res, nil, hits, 0.95, 1, true); got != saved {
 		t.Errorf("hits under the bar must give the saved reply:\n%s", got)
 	}
-	// the memory shown can be reported outdated, where memory_credit is offered
-	if !strings.Contains(similar, "\nIf this fact replaces it, report it outdated with memory_credit, so it is retired.\n") {
-		t.Errorf("no retire hint:\n%s", similar)
+	// the memory shown is retired with memory_credit outdated, whose
+	// answer is the Updated line: the store offers none (decision 0096 §5)
+	if !strings.Contains(similar, "\n"+instructions.StoreReplacesIt+"\nOtherwise print this line in your final message (a repeat: say so in it):\n> 🧠💾 **Saved (billing · decision)**") ||
+		strings.Contains(similar, "Updated (") {
+		t.Errorf("no retire hint, or an Updated line:\n%s", similar)
 	}
-	if got := storeReply(res, nil, hits, 0.8, 1, false); strings.Contains(got, "memory_credit") || !strings.Contains(got, "7d1e93a0") {
-		t.Errorf("without memory_credit the hint names it:\n%s", got)
+	// without memory_credit, the Updated line stays a label
+	if got := storeReply(res, nil, hits, 0.8, 1, false); strings.Contains(got, "memory_credit") || !strings.Contains(got, "7d1e93a0") ||
+		!strings.Contains(got, "\n> 🧠🔄 **Updated (billing · decision · replaces 7d1e93a0)** — <the fact, in a few words>\n") {
+		t.Errorf("without memory_credit the hint names it, or the Updated label is gone:\n%s", got)
 	}
-	// a correction's two memories, best first, each with its Updated line
+	// a correction's two memories, best first
 	correction := res
 	correction.Kind = "correction"
 	two := storeReply(correction, nil, []recall.Hit{{ID: "8e2f04b1-0000-4000-8000-000000000002", Text: "The replicas run PostgreSQL 15.", Project: "billing", Date: day(7), Mentioned: true, Age: "1d", Score: 0.65},
@@ -301,8 +308,7 @@ func TestCorrectionStoreShowsTwoMemoriesFromALowerBarThatCanBeRetired(t *testing
 	if isErr || !strings.Contains(out, creditA) || !strings.Contains(out, creditB) || strings.Contains(out, creditC) || strings.Contains(out, "Unrelated") {
 		t.Fatalf("a correction: %v\n%s", isErr, out)
 	}
-	for _, want := range []string{"\nIf this fact replaces one of them, report that one outdated with memory_credit, so it is retired.\n",
-		"> 🧠🔄 **Updated (proj · correction · replaces aaaaaaaa)** — ", "> 🧠🔄 **Updated (proj · correction · replaces bbbbbbbb)** — ", "> 🧠💾 **Saved (proj · correction)** — "} {
+	for _, want := range []string{"\n" + instructions.StoreReplacesOne + "\n", "> 🧠💾 **Saved (proj · correction)** — "} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in\n%s", want, out)
 		}
@@ -313,7 +319,8 @@ func TestCorrectionStoreShowsTwoMemoriesFromALowerBarThatCanBeRetired(t *testing
 	if len(shows) != 1 || shows[0].Path != "store" || itemsText(shows[0].Items) != creditA+":1:0,"+creditB+":2:0" || itemProjects(shows[0].Items) != "proj,proj" {
 		t.Fatalf("store shows %+v", shows)
 	}
-	if out, isErr := call(t, cs, "memory_credit", verdict("outdated", "bbbbbbbb")); isErr || !retiredRE.MatchString(out) {
+	if out, isErr := call(t, cs, "memory_credit", verdict("outdated", "bbbbbbbb")); isErr || !retiredRE.MatchString(out) ||
+		!strings.Contains(out, "> 🧠🔄 **Updated (proj · correction · replaces bbbbbbbb)** — ") {
 		t.Errorf("the 0.67 memory the correction showed: %v %s", isErr, out)
 	}
 	if p := patches(); len(p) != 1 || !strings.Contains(p[0], "/memories/"+creditB+" ") {
@@ -1177,7 +1184,8 @@ func TestCorrectionNoteCarriesReplacesAndEvidence(t *testing.T) {
 	if d.Metadata["replaces"] != creditA+","+creditB || d.Metadata["evidence"] != args["evidence"] || d.Metadata["kind"] != "correction" || d.Metadata["session"] != "S" {
 		t.Errorf("metadata %v", d.Metadata)
 	}
-	if d.OriginalText != args["correction"] || !slices.Contains(d.Tags, "kind:correction") || !slices.Contains(d.Tags, "project:proj") {
+	// completed with each old value (decision 0096 §5): the fake's facts have no date
+	if want := args["correction"].(string) + strings.Repeat(` Before: "Billing runs PostgreSQL 14.".`, 2); d.OriginalText != want || !slices.Contains(d.Tags, "kind:correction") || !slices.Contains(d.Tags, "project:proj") {
 		t.Errorf("document %+v", d)
 	}
 	// the correction and the evidence live in the note only

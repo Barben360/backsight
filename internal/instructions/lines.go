@@ -62,7 +62,10 @@ func ConfirmedLine(project string, ids8 []string) string {
 
 // SavedLine and UpdatedLine are memory_store's: a new fact, or one that
 // updates id, the memory the tool showed as similar. A note has no memory
-// id yet, so the line names its kind.
+// id yet, so the line names its kind. memory_store hands back UpdatedLine
+// only where memory_credit is not offered (feedback off): there it is a
+// label and retires nothing; elsewhere the Updated line is
+// UpdatedRetiredLine, memory_credit's answer.
 func SavedLine(project, kind string) string {
 	return line(emojiSaved, "Saved", project+" · "+kind, "<the fact, in a few words>")
 }
@@ -71,13 +74,28 @@ func UpdatedLine(project, kind, id string) string {
 	return line(emojiUpdated, "Updated", project+" · "+kind+" · replaces "+short(id), "<the fact, in a few words>")
 }
 
+// UpdatedRetiredLine is memory_credit's answer for a memory a
+// memory_store answer showed and the agent reported outdated: the stored
+// fact of kind replaced it, which is now retired (decision 0096 §5). An
+// unknown kind (a store journaled by an older binary) is left out.
+func UpdatedRetiredLine(project, kind, id string) string {
+	scope := project + " · " + kind + " · replaces " + short(id)
+	if kind == "" {
+		scope = project + " · replaces " + short(id)
+	}
+	return line(emojiUpdated, "Updated", scope, "<the fact, in a few words>"+undo(id))
+}
+
 // StoreReplacesIt and StoreReplacesOne follow the memories memory_store
-// shows, where memory_credit is offered (v18, issue 317): an Updated line
-// names the memory a fact replaces but retires nothing, so a fact that
-// makes it false or obsolete is reported outdated, while it counts as shown.
+// shows, where memory_credit is offered (v25, decision 0096 §5): the store
+// alone retires nothing and cannot tell an update from a repeat, so the
+// agent that judges the fact replaces a memory retires it with
+// memory_credit outdated, whose answer is the Updated line.
 const (
-	StoreReplacesIt  = "If this fact replaces it, report it outdated with memory_credit, so it is retired."
-	StoreReplacesOne = "If this fact replaces one of them, report that one outdated with memory_credit, so it is retired."
+	StoreReplacesIt = "If this fact replaces it, call memory_credit with verdict outdated, its id and the change as correction " +
+		"(\"was <old value> until <date>; now <new value>\"); evidence can be left out. That retires it, and its answer is the Updated line to print instead of the Saved line."
+	StoreReplacesOne = "If this fact replaces one of them, call memory_credit with verdict outdated, that one's id and the change as correction " +
+		"(\"was <old value> until <date>; now <new value>\"); evidence can be left out. That retires it, and its answer is the Updated line to print instead of the Saved line."
 )
 
 // why is what a wrong or outdated verdict's line says.

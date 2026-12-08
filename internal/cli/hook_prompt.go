@@ -856,7 +856,11 @@ func (h *hookEnv) postToolUse() {
 	case strings.HasSuffix(h.in.ToolName, "memory_read"):
 		h.journalShows("read", h.readShow(h.in.ToolInput))
 	case strings.HasSuffix(h.in.ToolName, "memory_store"):
-		h.journalShows(feedback.PathStore, stored)
+		var note string
+		if len(notes) > 0 {
+			note = notes[0]
+		}
+		h.journalStoreShows(stored, note)
 	}
 }
 
