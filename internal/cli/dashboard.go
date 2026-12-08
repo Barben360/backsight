@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -17,6 +18,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Barben360/backsight/internal/buildinfo"
+	"github.com/Barben360/backsight/internal/config"
 	"github.com/Barben360/backsight/internal/dashboard"
 	"github.com/Barben360/backsight/internal/fsutil"
 	"github.com/Barben360/backsight/internal/index"
@@ -217,7 +219,8 @@ func dashboardConfig(_ context.Context, d paths.Dirs, home string, port int, std
 	}
 	return dashboard.Config{
 		Dirs: d, Port: port, Now: now, Version: buildinfo.Version, Stderr: stderr, Source: src,
-		Log: &dashboardLog{path: filepath.Join(d.State, "logs", "dashboard.log")},
+		HindsightUI: hindsightUI(src.Config, src.Configured, d.SecretsFile()),
+		Log:         &dashboardLog{path: filepath.Join(d.State, "logs", "dashboard.log")},
 		OpenIndex: func(ctx context.Context) (dashboard.Index, error) {
 			ix, err := index.Open(ctx, indexOptionsAt(d, home, stderr))
 			if err != nil {
@@ -304,4 +307,28 @@ func browserCommand(goos, url string) []string {
 		return []string{"rundll32", "url.dll,FileProtocolHandler", url}
 	}
 	return []string{"xdg-open", url}
+}
+
+// hindsightUI is the Hindsight web UI the dashboard links to: on this PC
+// for a local server on the Docker runtime, at 127.0.0.1:<server.ui_port>
+// whatever the exposure (a private exposure publishes it on 127.0.0.1
+// too); on the server's host in remote mode, at an address this PC does
+// not know; none on the native runtime (no control plane) or without a
+// config. The key is read from secrets at each use, never kept.
+func hindsightUI(cfg config.Config, configured bool, secrets string) dashboard.HindsightUI {
+	switch {
+	case !configured:
+		return dashboard.HindsightUI{}
+	case cfg.Server.Mode == "remote":
+		return dashboard.HindsightUI{Remote: true}
+	case cfg.Server.Mode != "local" || cfg.RuntimeKind() != "docker" || cfg.Server.UIPort <= 0:
+		return dashboard.HindsightUI{}
+	}
+	return dashboard.HindsightUI{
+		URL: "http://" + net.JoinHostPort("127.0.0.1", strconv.Itoa(cfg.Server.UIPort)),
+		Key: func() (string, error) {
+			s, err := config.LoadSecrets(secrets)
+			return s.UIKey, err
+		},
+	}
 }

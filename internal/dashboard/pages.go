@@ -178,6 +178,8 @@ type Frame struct {
 	Switch                                 *Switch   // the scope line's this PC / all PCs switch; nil: the line as shipped
 	Client                                 string    // the coding tool the URL asks for: every link and form keeps it; "" every one
 	Tools                                  *Tools    // the scope line's choice of coding tool; nil: the line as shipped
+	HindsightUI                            string    // uiHere: this PC runs the Hindsight web UI; uiRemote: the memory server's host does; "" none
+	UILink                                 string    // the top bar's link to the UI (a new tab); "" none
 }
 
 // Choice is a link among several; Current marks the one shown.
@@ -457,8 +459,10 @@ func (s *Server) frame(r *http.Request, title string, p Prefs) Frame {
 		Nav: navFor(path, p.Dev), Prefs: p, Windows: windowsFor(path, q),
 		AllProjects: without(path, "project"), ProjectInput: q.Get("project"), Keep: keep,
 		PrefMenu: prefMenu(path, p), Machines: machines, Client: client,
-		Sticky: stickyOf(q, s.now()),
+		Sticky:      stickyOf(q, s.now()),
+		HindsightUI: uiState(s.cfg.HindsightUI),
 	}
+	f.UILink = uiLink(f.HindsightUI)
 	// The text page takes no parameter: it offers no window or filter. It
 	// never refreshes on its own: each reading of the text is a click. The
 	// menu still shows the preference as set.

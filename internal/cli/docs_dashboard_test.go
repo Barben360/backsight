@@ -42,7 +42,9 @@ func TestPrivacyDashboardSection(t *testing.T) {
 		"**`--open`** puts the one-time link on the browser's command line",
 		"can read every page and any memory's text", "Local development servers",
 		"Over `ssh -L`", "`backsight report` never includes `dashboard/`", "--purge-local",
-		"reads the memory server you configured")
+		"reads the memory server you configured",
+		"**Open the Hindsight UI**", "`hindsight_cp_access`", "never the key itself", "no page, address or log",
+		"without forwarding the UI's port too", "browser PC's own `127.0.0.1:<ui_port>`")
 }
 
 // The local record's memory-docs row says a conversation's document id is
@@ -59,6 +61,9 @@ func TestDashboardGuideSections(t *testing.T) {
 		"at most 8 browsers", "at most every 30 seconds", "start it again")
 	requireInSection(t, "../../docs/dashboard.md", "From another PC",
 		"same on both ends", "other users of that PC")
+	requireInSection(t, "../../docs/dashboard.md", "The Hindsight UI",
+		"**Hindsight UI ↗**", "**Open the Hindsight UI ↗**", "in a new tab", "`ui_key`", "`hindsight_cp_access`", "never the key itself", "valid 24 hours",
+		"not the port", "asks for the key", "native runtime", "memory server's host", "forward the UI's port too")
 	requireInSection(t, "../../docs/dashboard.md", "What the pages show",
 		"`backsight stats overview`", "backsight stats <view> --json", "not an interface for scripts")
 	requireInSection(t, "../../docs/dashboard.md", "Privacy",
