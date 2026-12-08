@@ -66,7 +66,7 @@ var contextRules = []string{
 	"a delivered state only with a reason or location the conversation lacks", `"transverse" only for a user-wide rule`, "default: the current project", "it reaches every project",
 	"Example: \"Decision", "state the fact itself", "Close the loop", "a recalled open item is settled (shipped, abandoned, root cause found)",
 	"contradicted by the code or the user", "names the old claim in its own words", "kind correction for a contradiction", "parallel fact",
-	"Updated if the fact updates the memory it shows",
+	"updates the memory it shows", `"was X until <date>; now Y"`, "retires it as the result says",
 	// read
 	"source facts",
 	// the session
@@ -95,7 +95,7 @@ var creditRules = []string{
 	"none with verdict none", "1-10 memory ids", "established independently of it", "Never as a default, never for a memory you did not check",
 	"it takes no evidence", "one call per verdict", "Use verdict wrong when this session shows the memory is false, outdated when it was true but no longer is",
 	"give the right fact as correction", "used (default), confirmed, none, wrong or outdated", "1-3 sentences, as for memory_store",
-	"at most 300 characters", `"verdict": "wrong"`,
+	"at most 300 characters", `"verdict": "wrong"`, `"was <old value> until <date>; now <new value>"`, "optional for a memory a memory_store answer showed",
 }
 
 func TestStaticContextTeachesEachRuleOnce(t *testing.T) {
@@ -125,9 +125,10 @@ func TestStaticContextBudget(t *testing.T) {
 	for _, feedback := range []bool{true, false} {
 		// 0089 P2: + the source words (5 110 in v22); issue 349: + how a
 		// shortened or id-only search hit is read and the credit line filled in (5 234 in v23), against
-		// about 2 000 characters off each search answer.
-		if n := utf8.RuneCountInString(staticContext(t, feedback)); n > 5250 {
-			t.Errorf("feedback %v: static context %d chars (max 5 250)", feedback, n)
+		// about 2 000 characters off each search answer; decision 0096 §5: + the "was X until <date>;
+		// now Y" wording of a change and the evidence a stored fact replaces (5 393 in v24).
+		if n := utf8.RuneCountInString(staticContext(t, feedback)); n > 5400 {
+			t.Errorf("feedback %v: static context %d chars (max 5 400)", feedback, n)
 		}
 	}
 }

@@ -425,7 +425,7 @@ func newMCPServer(deps mcpDeps) *mcp.Server {
 			case err != nil:
 				text = "memory unavailable: " + err.Error()
 			default:
-				text = readText(m)
+				text = readWithLinks(deps.dirs, m)
 			}
 			deps.tw.Emit(telemetry.Tool{Name: "memory_read", MS: int(time.Since(start).Milliseconds()), Hits: map[bool]int{true: 1}[err == nil], OK: err == nil, ResultChars: utf8.RuneCountInString(text)})
 			if err != nil {
@@ -572,8 +572,10 @@ func (d mcpDeps) credit(ctx context.Context, key *mcpKey, verdict string, a cred
 		if strings.TrimSpace(a.Correction) == "" {
 			return "", fmt.Errorf("correction: give the right fact, 1-3 sentences, with verdict %s", verdict)
 		}
-		if n := utf8.RuneCountInString(strings.TrimSpace(a.Evidence)); n == 0 || n > maxEvidence {
-			return "", fmt.Errorf("evidence: give what in this session shows it, 1 to %d characters (the user's words, a file, a command output)", maxEvidence)
+		// No evidence is judged once the ids resolve: a memory a store
+		// answer showed needs none (decision 0096 §5).
+		if n := utf8.RuneCountInString(strings.TrimSpace(a.Evidence)); n > maxEvidence {
+			return "", evidenceRefusal(false)
 		}
 	default:
 		return "", errors.New(`verdict: "used", "confirmed", "none", "wrong" or "outdated"`)
@@ -616,7 +618,16 @@ func (d mcpDeps) credit(ctx context.Context, key *mcpKey, verdict string, a cred
 		if err := d.callDirsRefusal(d.freshPrivacy(), found); err != nil {
 			return "", err
 		}
-		return d.correct(ctx, key, live, verdict, a, ids, owner)
+		events, _ := sessionJournal(d.dirs, live.SessionID)
+		stored := storeShown(events, live.SessionID)
+		if strings.TrimSpace(a.Evidence) == "" {
+			ev, ok := storedEvidence(ids, stored)
+			if !ok {
+				return "", evidenceRefusal(true)
+			}
+			a.Evidence = ev
+		}
+		return d.correct(ctx, key, live, verdict, a, ids, owner, stored)
 	}
 	// One line per project, in the order the ids were given.
 	var order []string
@@ -639,6 +650,16 @@ func (d mcpDeps) credit(ctx context.Context, key *mcpKey, verdict string, a cred
 		lines = append(lines, build(p, groups[p]))
 	}
 	return strings.Join(lines, "\n"), nil
+}
+
+// evidenceRefusal refuses a wrong or outdated verdict's evidence; missing:
+// none was given for a memory no memory_store answer showed.
+func evidenceRefusal(missing bool) error {
+	msg := fmt.Sprintf("evidence: give what in this session shows it, 1 to %d characters (the user's words, a file, a command output)", maxEvidence)
+	if missing {
+		msg += "; it can be left out only for memories a memory_store answer showed in this session"
+	}
+	return errors.New(msg)
 }
 
 // shownProjects is the project of each memory shown: the one its latest
@@ -674,7 +695,10 @@ func shownProjects(shown []feedback.Show, current string) func(id string) string
 // facts is named stops the call before anything is stored: its facts are
 // listed for a second call. The correction and the evidence go into the
 // note and the invalidation reason only, never the journal or telemetry.
-func (d mcpDeps) correct(ctx context.Context, key *mcpKey, live session.Live, verdict string, a creditArgs, ids []string, owner func(string) string) (string, error) {
+// The note's text is the correction completed with each memory's old text
+// and date (beforeClause); an outdated memory a store answer showed
+// (stored) is answered with the Updated line (decision 0096 §5).
+func (d mcpDeps) correct(ctx context.Context, key *mcpKey, live session.Live, verdict string, a creditArgs, ids []string, owner func(string) string, stored map[string]storedFact) (string, error) {
 	cfg := d.freshPrivacy()
 	resolver := project.New(d.home, cfg.Projects.Transverse)
 	// Near: the session's project, the transverse pool and the projects it
@@ -810,8 +834,24 @@ func (d mcpDeps) correct(ctx context.Context, key *mcpKey, live session.Live, ve
 	if done+len(fresh) > limit {
 		return "", capRefusal(limit, done, plan.acted(), owner)
 	}
+	if verdict == "outdated" {
+		plan.updated = map[string]string{}
+		for _, id := range plan.retire {
+			if f, ok := stored[id]; ok {
+				plan.updated[id] = f.kind
+			}
+		}
+	}
+	// The history moves into the correction: the server deletes the
+	// observations drawn from a retired fact, and their history with them.
+	text := correction
+	for _, id := range ids {
+		if m, err := read(id); err == nil {
+			text += beforeClause(m)
+		}
+	}
 	sec, _ := key.get()
-	res, err := storeNote(ctx, d.dirs, d.home, cfg, sec, d.generation, live.SessionID, live.Cwd, "correction", proj, correction, noteOptions{Replaces: ids, Evidence: evidence, checked: true})
+	res, err := storeNote(ctx, d.dirs, d.home, cfg, sec, d.generation, live.SessionID, live.Cwd, "correction", proj, text, noteOptions{Replaces: ids, Evidence: evidence, checked: true})
 	d.tw.Emit(storeEvent("correction", res, true))
 	if err != nil {
 		return "", err
@@ -957,9 +997,11 @@ const (
 // err when the note was kept but not sent, then the line to print. The
 // best limit of hits at bar or above (the score after boost), if any, come
 // before it, best first, on two lines each, its project then its text cut
-// at 200 characters; an Updated line naming each joins the Saved one, and
-// with credit (memory_credit is offered) the answer says how to retire
-// the memory the fact replaces (issue 317).
+// at 200 characters. With credit (memory_credit is offered), the answer
+// says how to retire the memory the fact replaces, with memory_credit
+// outdated, whose answer is the Updated line: this one offers none, since
+// it retires nothing (decision 0096 §5). Without, an Updated line naming
+// each joins the Saved one, a label as before (issue 317).
 func storeReply(res storeResult, err error, hits []recall.Hit, bar float64, limit int, credit bool) string {
 	var b strings.Builder
 	b.WriteString(storeText(res))
@@ -993,7 +1035,8 @@ func storeReply(res storeResult, err error, hits []recall.Hit, bar float64, limi
 		fmt.Fprintf(&b, "[%s]\n- %s (%s)\n", tagProject(h.Project), clip(singleLine(h.Text), storeSimilarChars), tail)
 	}
 	if credit {
-		b.WriteString(hint + "\n")
+		b.WriteString(hint + "\nOtherwise print this line in your final message (a repeat: say so in it):\n" + saved + "\n")
+		return b.String()
 	}
 	b.WriteString(ask)
 	for _, h := range shown {
