@@ -59,8 +59,9 @@ func windowQuery(p views.Params, keys ...string) string {
 
 // dayScope is the query a link to a day keeps: the zone, so that the day is
 // read in it, and the project and path the page is filtered by, so that a
-// filtered calendar opens a filtered day. The window is not kept: a day is
-// its own window.
+// filtered calendar opens a filtered day. The window is not set here: a day
+// is its own window (keepScope still passes the page's along, for the way
+// back).
 func dayScope(p views.Params) string { return windowQuery(p, "tz", "project", "path") }
 
 // idLink is an id as the chip shows it: 8 characters, the whole id on hover.

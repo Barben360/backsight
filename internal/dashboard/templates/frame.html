@@ -59,7 +59,7 @@
 {{end}}<label>Project <input type="text" name="project" value="{{.Frame.ProjectInput}}"></label>
 <button type="submit">Filter</button>
 </form>
-<a href="{{.Frame.AllProjects}}"{{if not .Frame.ProjectInput}} aria-current="true"{{end}}><span class="check">{{if not .Frame.ProjectInput}}✓{{end}}</span>All projects</a>
+<a href="{{.Frame.AllProjects}}" data-project="all"{{if not .Frame.ProjectInput}} aria-current="true"{{end}}><span class="check">{{if not .Frame.ProjectInput}}✓{{end}}</span>All projects</a>
 <a href="/projects">Choose from the list →</a>
 </div>
 </details>

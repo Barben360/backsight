@@ -396,7 +396,7 @@ func TestAcceptanceClientPagesCountOneTool(t *testing.T) {
 		if got := current(doc, `.scopebar nav.tseg`, "true"); !slices.Equal(got, []string{"Codex"}) {
 			t.Errorf("the tool choice shows %q, want Codex", got)
 		}
-		if !strings.Contains(p.Body, `href="/quality?client=codex"`) {
+		if !strings.Contains(p.Body, `href="/quality?days=90&amp;client=codex"`) {
 			t.Error("the navigation drops the filter")
 		}
 	})

@@ -41,7 +41,7 @@ func TestClientFilterOnThePages(t *testing.T) {
 		}
 	}
 	page = get("/?days=90&dev=0&client=codex", 200)
-	for _, want := range []string{`data-client="Codex" aria-current="true">Codex</a>`, `href="/quality?client=codex"`,
+	for _, want := range []string{`data-client="Codex" aria-current="true">Codex</a>`, `href="/quality?days=90&amp;client=codex"`,
 		`<input type="hidden" name="client" value="codex">`, "--client codex"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("Codex overview lacks %q", want)

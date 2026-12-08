@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"html/template"
 	"io/fs"
 	"net"
@@ -159,6 +160,7 @@ type Frame struct {
 	Windows, Nav                           []Choice
 	AllProjects, ProjectInput              string      // the path without the project filter; the filter's current text
 	Keep                                   [][2]string // query pairs the project form carries along
+	Sticky                                 [][2]string // the window and project every link carries (keepScope); nil: none
 	PrefMenu                               []PrefGroup
 	Prefs                                  Prefs
 	Scope                                  *metrics.Scope       // the first declared view's; nil on state pages
@@ -455,12 +457,13 @@ func (s *Server) frame(r *http.Request, title string, p Prefs) Frame {
 		Nav: navFor(path, p.Dev), Prefs: p, Windows: windowsFor(path, q),
 		AllProjects: without(path, "project"), ProjectInput: q.Get("project"), Keep: keep,
 		PrefMenu: prefMenu(path, p), Machines: machines, Client: client,
+		Sticky: stickyOf(q, s.now()),
 	}
 	// The text page takes no parameter: it offers no window or filter. It
 	// never refreshes on its own: each reading of the text is a click. The
 	// menu still shows the preference as set.
 	if kindOf[r.Pattern] == "text" {
-		f.Windows, f.Keep, f.Machines, f.Client = nil, nil, "", ""
+		f.Windows, f.Keep, f.Machines, f.Client, f.Sticky = nil, nil, "", "", nil
 		f.Prefs.Refresh = false
 	}
 	return f
@@ -612,7 +615,7 @@ func (s *Server) servePage(spec pageSpec) http.HandlerFunc {
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write(keepClient(keepMachines(body, data.Frame.Machines), data.Frame.Client))
+		_, _ = w.Write(keepClient(keepMachines(keepScope(body, data.Frame.Sticky), data.Frame.Machines), data.Frame.Client))
 		if r.Method == http.MethodGet {
 			s.served.Add(1)
 		}
@@ -770,7 +773,7 @@ func (s *Server) statePage(w http.ResponseWriter, r *http.Request, status int, k
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	_, _ = w.Write(keepClient(keepMachines(buf.Bytes(), data.Frame.Machines), data.Frame.Client))
+	_, _ = w.Write(keepClient(keepMachines(keepScope(buf.Bytes(), data.Frame.Sticky), data.Frame.Machines), data.Frame.Client))
 }
 
 // Switch is the scope line's choice between this PC and all PCs on this
@@ -1089,6 +1092,96 @@ func isTextRoute(href string) bool {
 	path, _, _ := strings.Cut(href, "#")
 	path, _, _ = strings.Cut(path, "?")
 	return strings.HasPrefix(path, "/memories/") && strings.HasSuffix(path, "/text")
+}
+
+// windowGroup are the keys that set a window: a link with any of them has
+// its own and takes none of the page's.
+var windowGroup = []string{"days", "since", "until"}
+
+// stickyOf is the window and project of the query q that every link of the
+// page carries (keepScope): the window as asked (days, or since and until,
+// and the zone) when the views accept it at now, else none, so that a
+// refused window is not handed on; days=7, the default, is left out. The
+// project goes along when given once.
+func stickyOf(q url.Values, now time.Time) [][2]string {
+	var out [][2]string
+	win := url.Values{}
+	for _, k := range append(slices.Clone(windowGroup), "tz") {
+		if v, ok := q[k]; ok {
+			win[k] = v
+		}
+	}
+	if p, err := views.FromValues("overview", win); err == nil {
+		if _, err := views.Query("overview", p, "", now); err == nil {
+			switch {
+			case p.Since != "":
+				out = append(out, [2]string{"since", p.Since})
+				if p.Until != "" {
+					out = append(out, [2]string{"until", p.Until})
+				}
+			case p.DaysSet && p.Days != 7:
+				out = append(out, [2]string{"days", strconv.Itoa(p.Days)})
+			}
+			if p.TZ != "" {
+				out = append(out, [2]string{"tz", p.TZ})
+			}
+		}
+	}
+	if v := q["project"]; len(v) == 1 && v[0] != "" {
+		out = append(out, [2]string{"project", v[0]})
+	}
+	return out
+}
+
+// keepScope is the page body with the sticky pairs (stickyOf) on every link
+// inside the dashboard, as keepMachines keeps machines=all, so the window and
+// the project follow the reader from page to page, through the pages without
+// a picker too. Left alone: the preferences (which take the page to come
+// back to), the assets and the memory text pages (no parameters). A link
+// that sets its own window (days, since or until) keeps it, and a key the
+// link already has is not added again; the "All projects" link
+// (data-project="all") takes the window but not the project.
+func keepScope(body []byte, sticky [][2]string) []byte {
+	if len(sticky) == 0 {
+		return body
+	}
+	return anchorTag.ReplaceAllFunc(body, func(tag []byte) []byte {
+		clears := bytes.Contains(tag, []byte(`data-project="all"`))
+		return hrefAttr.ReplaceAllFunc(tag, func(attr []byte) []byte {
+			href := string(hrefAttr.FindSubmatch(attr)[1])
+			if strings.HasPrefix(href, "//") || strings.HasPrefix(href, "/prefs") || strings.HasPrefix(href, "/assets/") || isTextRoute(href) {
+				return attr
+			}
+			path, frag, hasFrag := strings.Cut(href, "#")
+			_, rawQuery, _ := strings.Cut(path, "?")
+			has := map[string]bool{}
+			for _, p := range strings.Split(html.UnescapeString(rawQuery), "&") {
+				if p != "" {
+					has[keyOf(p)] = true
+				}
+			}
+			own := slices.ContainsFunc(windowGroup, func(k string) bool { return has[k] })
+			var add []string
+			for _, kv := range sticky {
+				if has[kv[0]] || own && slices.Contains(windowGroup, kv[0]) || clears && kv[0] == "project" {
+					continue
+				}
+				add = append(add, kv[0]+"="+url.QueryEscape(kv[1]))
+			}
+			if len(add) == 0 {
+				return attr
+			}
+			sep := "?"
+			if strings.Contains(path, "?") {
+				sep = "&amp;"
+			}
+			path += sep + strings.Join(add, "&amp;")
+			if hasFrag {
+				path += "#" + frag
+			}
+			return []byte(` href="` + path + `"`)
+		})
+	})
 }
 
 // keepMachines is the page body with machines=all on every link inside the
