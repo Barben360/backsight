@@ -171,11 +171,11 @@ func TestNativeLockMatchesThePin(t *testing.T) {
 
 func TestNativeVersionAndOrder(t *testing.T) {
 	n := newNative(t, nil)
-	want := "1.2.0-" + nativelock.Hash12()
+	want := "1.3.1-" + nativelock.Hash12()
 	if n.Version() != want {
 		t.Errorf("Version() = %q, want %q", n.Version(), want)
 	}
-	if HindsightVersionOf(n.Version()) != "1.2.0" {
+	if HindsightVersionOf(n.Version()) != "1.3.1" {
 		t.Errorf("HindsightVersionOf(%q) = %q", n.Version(), HindsightVersionOf(n.Version()))
 	}
 	// Ruling R9: WithVersion is honoured as Docker's is.

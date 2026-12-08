@@ -5,8 +5,8 @@
 # throwaway `docker run --rm` (nothing else is touched): its Python version
 # and its site-packages become the constraints (torch dropped: the native
 # runtime runs onnx only). `uv pip compile --generate-hashes` then resolves
-# hindsight-api-slim[local-onnx,embedded-db]==<the image's tag> and
-# pg0-embedded==0.15.2 for Linux x86_64 under those constraints into
+# hindsight-api-slim[local-onnx]==<the image's tag> and
+# pg0-embedded==<pg0, below> for Linux x86_64 under those constraints into
 # internal/server/nativelock/requirements-linux-amd64.txt, which backsight
 # embeds and installs with `uv pip install --require-hashes --no-deps`.
 #
@@ -15,6 +15,12 @@
 # image's own nor an override (a deliberate exception is named in
 # NATIVE_LOCK_EXTRA, space-separated package names, and recorded in the
 # header).
+#
+# pg0-embedded is the one package held back below the image's version, and
+# recorded in the header as "# held back: pg0-embedded==<pg0> (image:
+# version)"; the constraints take <pg0>. It is refused when the image ships
+# no pg0-embedded, or one not newer than <pg0> (drop the hold then), and
+# when overrides.txt names it.
 #
 # internal/server/nativelock/overrides.txt (NATIVE_LOCK_OVERRIDES names
 # another file, tests) lists the deliberate departures from the image,
@@ -54,6 +60,14 @@ set -euo pipefail
 export LC_ALL=C
 root=$(cd "$(dirname "$0")/.." && pwd)
 linux_lock=${NATIVE_LOCK_LINUX:-$root/internal/server/nativelock/requirements-linux-amd64.txt}
+# pg0-embedded is held back at 0.15.2 (PostgreSQL 18.1): pg0 0.18.1's
+# PostgreSQL 18.7 bundle ships its own libreadline.so.8 and pg0 puts the
+# bundle's lib/ on LD_LIBRARY_PATH, so initdb's `postgres -V`, run through
+# /bin/sh, fails where /bin/sh is bash linked to readline 8.3 (undefined
+# symbol rl_print_keybinding; Arch, CachyOS). Hindsight 1.3.1's embedded-db
+# extra requires pg0-embedded>=0.18.1, so hindsight-api-slim is resolved
+# without it: Hindsight imports pg0 only to run an embedded database of its
+# own, and the native runtime gives it a postgresql:// URL instead.
 pg0=0.15.2
 msvc_runtime=14.44.35112
 # The packages only the Windows lock holds (markers in the wheels' metadata),
@@ -66,7 +80,7 @@ WINDOWS_EXCEPTIONS=""
 WINDOWS_OVERRIDES="onnxruntime: markitdown 0.1.5b1 caps it at 1.20.1 on win32 only; Linux runs the locked version with it"
 # Overrides forced past a dependent's declared cap (uv --override, "name:
 # reason", one per line). Each must also be in overrides.txt.
-FORCED=${NATIVE_LOCK_FORCED-"filelock: litellm 1.104.0 declares filelock<4.0, but its proxy CLI is its only import, with FileLock(path, timeout=, mode=); huggingface-hub (FileLock, SoftFileLock, WeakFileLock, Timeout) declares filelock>=3.10 with no cap; both APIs are unchanged in 4.x; litellm 1.109.1 declares filelock<5"}
+FORCED=${NATIVE_LOCK_FORCED-""}
 check=0 shared=0 target=linux
 while [ $# -gt 0 ]; do
   case $1 in
@@ -163,7 +177,7 @@ if [ "$target" = windows ]; then
   for o in $( (printf '%s\n' "$WINDOWS_OVERRIDES"; printf '%s\n' "$FORCED") | sed -n 's/:.*//p'); do
     grep "^$o==" "$work/constraints.txt" >> "$work/overrides.txt" || die "WINDOWS_OVERRIDES or FORCED names $o, which the Linux lock lacks"
   done
-  printf '%s\n' "hindsight-api-slim[local-onnx,embedded-db]==$tag" "pg0-embedded==$pg0" "msvc-runtime==$msvc_runtime" > "$work/in.txt"
+  printf '%s\n' "hindsight-api-slim[local-onnx]==$tag" "pg0-embedded==$pg0" "msvc-runtime==$msvc_runtime" > "$work/in.txt"
   env -u UV_INDEX_URL -u UV_EXTRA_INDEX_URL -u UV_DEFAULT_INDEX -u UV_INDEX -u UV_FIND_LINKS \
     -u PIP_INDEX_URL -u PIP_EXTRA_INDEX_URL UV_NO_CONFIG=1 \
     uv pip compile --quiet --no-header --no-annotate --generate-hashes \
@@ -175,7 +189,7 @@ if [ "$target" = windows ]; then
     echo "# python: $pyline"
     echo "# platform: $platform"
     echo "# linux-lock: $hash12"
-    grep '^# override: ' "$linux_lock" || true
+    grep -E '^# (override|held back): ' "$linux_lock" || true
     cat "$work/body.txt"
   } > "$work/lock.txt"
   shared_check "$work/lock.txt" "$linux_lock"
@@ -202,7 +216,15 @@ sed -n 's/\.dist-info$//p' "$work/image.txt" | sed -E 's/^(.*)-([0-9][^-]*)$/\1=
 shipped=$(sed -n 's/^hindsight-api-slim==//p' "$work/constraints.txt")
 [ "$shipped" = "$tag" ] || die "the image $image ships hindsight-api-slim ${shipped:-none}, its tag says $tag"
 
-printf '%s\n' "hindsight-api-slim[local-onnx,embedded-db]==$tag" "pg0-embedded==$pg0" > "$work/in.txt"
+printf '%s\n' "hindsight-api-slim[local-onnx]==$tag" "pg0-embedded==$pg0" > "$work/in.txt"
+
+# The hold: the image's pg0-embedded, newer than $pg0, gives way to it.
+image_pg0=$(sed -n 's/^pg0-embedded==//p' "$work/constraints.txt")
+[ -n "$image_pg0" ] || die "the image ships no pg0-embedded: nothing to hold pg0-embedded $pg0 back from"
+c=$(pep440_cmp "$image_pg0" "$pg0") || die "cannot compare the image's pg0-embedded $image_pg0 with the held-back $pg0: check it by hand"
+[ "$c" = 1 ] || die "the image ships pg0-embedded $image_pg0, not newer than the held-back $pg0: drop the hold in scripts/native-lock.sh"
+sed -i "s/^pg0-embedded==.*/pg0-embedded==$pg0/" "$work/constraints.txt"
+held="# held back: pg0-embedded==$pg0 (image: $image_pg0)"
 
 # The overrides: name==version (PEP 503 names), checked line by line, then
 # "# override:" header lines; the constraints take their versions.
@@ -214,6 +236,7 @@ bad=$(awk '/^[[:space:]]*(#|$)/ { next }
 $(echo "$bad" | sed 's/^/  /')"
 { grep -Ev '^[[:space:]]*(#|$)' "$overrides_file" || true; } | sed 's/: .*//' | norm | sort > "$work/overrides.txt"
 twice=$(sed 's/==.*//' "$work/overrides.txt" | uniq -d | tr '\n' ' ')
+! grep -q '^pg0-embedded==' "$work/overrides.txt" || die "$overrides_file names pg0-embedded, which scripts/native-lock.sh holds back"
 [ -z "$twice" ] || die "$overrides_file names ${twice% } twice"
 : > "$work/override-header.txt"
 while IFS='=' read -r name _ ver; do
@@ -259,6 +282,7 @@ out=$work/lock.txt
   echo "# python: $py (image: $py)"
   echo "# platform: $platform"
   cat "$work/override-header.txt"
+  echo "$held"
   [ -z "$extra" ] || echo "# not in the image: $extra"
   cat "$work/body.txt"
 } > "$out"
