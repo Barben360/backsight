@@ -542,16 +542,37 @@ func (f *Flusher) missingFrom(pr PendingReplace, ranges []RecordRange, one bool,
 func holdsRecord(text string, r transcript.Record, clamped bool) bool {
 	for _, t := range r.Turns {
 		l := turnLine(t)
-		want := encodeLine(l)
-		if clamped {
-			l.Timestamp = ""
-			want = strings.TrimSuffix(encodeLine(l), "}") + `,"timestamp":"`
-		}
-		if !strings.Contains(text, want) {
+		l.Timestamp = ""
+		head := strings.TrimSuffix(encodeLine(l), "}") + `,"timestamp":"`
+		if !holdsLine(text, head, t.Timestamp, clamped) {
 			return false
 		}
 	}
 	return true
+}
+
+// holdsLine says whether text has a line that starts with head (a turn
+// line up to its time) and whose time is at's instant, whatever UTC
+// offset it was written with: a line sent before local offsets is in
+// UTC, one sent from another zone carries that zone's (decision 0096
+// §10). Any time will do when clamped.
+func holdsLine(text, head string, at time.Time, clamped bool) bool {
+	at = at.Truncate(time.Second) // RFC 3339 as turnLine writes it
+	for {
+		i := strings.Index(text, head)
+		if i < 0 {
+			return false
+		}
+		text = text[i+len(head):]
+		if clamped {
+			return true
+		}
+		if j := strings.Index(text, `"}`); j >= 0 {
+			if got, err := time.Parse(time.RFC3339, text[:j]); err == nil && got.Equal(at) {
+				return true
+			}
+		}
+	}
 }
 
 // resendReplaced sends missing, records of project's document doc another

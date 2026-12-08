@@ -53,6 +53,10 @@ func (f *fakeBank) handler(w http.ResponseWriter, r *http.Request) {
 		_ = json.Unmarshal(raw, &body)
 		f.patches = append(f.patches, body.Updates)
 		for k, v := range body.Updates {
+			if string(v) == "null" { // the server's default again
+				delete(f.overrides, k)
+				continue
+			}
 			f.overrides[k] = v
 		}
 		_, _ = w.Write([]byte(`{}`))
@@ -71,11 +75,11 @@ func client(t *testing.T, f *fakeBank) *hindsight.Client {
 
 func TestApplyCreatesBankAndSendsTemplate(t *testing.T) {
 	f := &fakeBank{overrides: map[string]json.RawMessage{"reflect_mission": json.RawMessage(`"user's own"`)}}
-	res, err := ApplyBank(context.Background(), client(t, f), "claude-memory", "", false)
+	res, err := ApplyBank(context.Background(), client(t, f), "claude-memory", "", false, Zone{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.Created || !res.Sent || res.Hash != TemplateHash() || len(f.patches) != 1 {
+	if !res.Created || !res.Sent || res.Hash != TemplateHash("") || len(f.patches) != 1 {
 		t.Fatalf("%+v patches %d", res, len(f.patches))
 	}
 	p := f.patches[0]
@@ -117,11 +121,11 @@ func TestApplyCreatesBankAndSendsTemplate(t *testing.T) {
 
 func TestApplyUnchangedTemplateSendsNothing(t *testing.T) {
 	f := &fakeBank{banks: []string{"claude-memory"}, overrides: map[string]json.RawMessage{}}
-	res, err := ApplyBank(context.Background(), client(t, f), "claude-memory", TemplateHash(), false)
+	res, err := ApplyBank(context.Background(), client(t, f), "claude-memory", TemplateHash(""), false, Zone{})
 	if err != nil || res.Created || res.Sent || len(f.patches) != 0 || hasCall(f, "PUT") {
 		t.Errorf("%+v %v calls %v", res, err, f.calls)
 	}
-	res, err = ApplyBank(context.Background(), client(t, f), "claude-memory", TemplateHash(), true)
+	res, err = ApplyBank(context.Background(), client(t, f), "claude-memory", TemplateHash(""), true, Zone{})
 	if err != nil || !res.Sent || res.Created || len(f.patches) != 1 || !hasCall(f, "PUT") {
 		t.Errorf("--force must re-send: %+v %v", res, err)
 	}
@@ -129,7 +133,7 @@ func TestApplyUnchangedTemplateSendsNothing(t *testing.T) {
 
 func TestApplyNewTemplateResends(t *testing.T) {
 	f := &fakeBank{banks: []string{"claude-memory"}, overrides: map[string]json.RawMessage{}}
-	res, err := ApplyBank(context.Background(), client(t, f), "claude-memory", "older-template-hash", false)
+	res, err := ApplyBank(context.Background(), client(t, f), "claude-memory", "older-template-hash", false, Zone{})
 	// A new template also refreshes the profile: PUT then PATCH.
 	if err != nil || res.Created || !res.Sent || !hasCall(f, "PUT") {
 		t.Errorf("%+v %v", res, err)
@@ -148,7 +152,7 @@ func TestApplyVerifiesReadBack(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	c, _ := hindsight.New(srv.URL, "k", 2*time.Second)
-	if _, err := ApplyBank(context.Background(), c, "claude-memory", "", false); err == nil || !strings.Contains(err.Error(), "retain_strategies") {
+	if _, err := ApplyBank(context.Background(), c, "claude-memory", "", false, Zone{}); err == nil || !strings.Contains(err.Error(), "retain_strategies") {
 		t.Errorf("want a read-back error naming the missing keys, got %v", err)
 	}
 }
@@ -166,7 +170,7 @@ func hasCall(f *fakeBank, method string) bool {
 // must get its template.
 func TestApplyRecreatedBankGetsTemplateDespiteHash(t *testing.T) {
 	f := &fakeBank{overrides: map[string]json.RawMessage{}}
-	res, err := ApplyBank(context.Background(), client(t, f), "claude-memory", TemplateHash(), false)
+	res, err := ApplyBank(context.Background(), client(t, f), "claude-memory", TemplateHash(""), false, Zone{})
 	if err != nil || !res.Created || !res.Sent || len(f.patches) != 1 || f.banks[0] != "claude-memory" {
 		t.Errorf("%+v %v banks %v", res, err, f.banks)
 	}
@@ -183,7 +187,7 @@ func TestApplyServerErrors(t *testing.T) {
 			f.handler(w, r)
 		}))
 		c, _ := hindsight.New(srv.URL, "k", 2*time.Second)
-		if _, err := ApplyBank(context.Background(), c, "claude-memory", "", false); err == nil {
+		if _, err := ApplyBank(context.Background(), c, "claude-memory", "", false, Zone{}); err == nil {
 			t.Errorf("%s failure not reported", name)
 		}
 		srv.Close()
@@ -191,7 +195,7 @@ func TestApplyServerErrors(t *testing.T) {
 }
 
 func TestMissionsStartWithTheEnglishRule(t *testing.T) {
-	tmpl := bankTemplate()
+	tmpl := bankTemplate("")
 	for _, m := range []string{bankMission, tmpl["retain_mission"].(string), tmpl["observations_mission"].(string)} {
 		if !strings.HasPrefix(m, "Write every") || !strings.Contains(strings.SplitN(m, ".", 2)[0], "English") {
 			t.Errorf("mission must open with the English rule: %q", m)
@@ -205,17 +209,17 @@ func TestBankDrift(t *testing.T) {
 	f := &fakeBank{banks: []string{"b"}, overrides: map[string]json.RawMessage{}}
 	c := client(t, f)
 	ctx := context.Background()
-	if _, err := ApplyBank(ctx, c, "b", "", false); err != nil {
+	if _, err := ApplyBank(ctx, c, "b", "", false, Zone{}); err != nil {
 		t.Fatal(err)
 	}
-	if drift, err := BankDrift(ctx, c, "b"); err != nil || len(drift) != 0 {
+	if drift, err := BankDrift(ctx, c, "b", ""); err != nil || len(drift) != 0 {
 		t.Fatalf("right after apply: %v %v", drift, err)
 	}
 	var strategies map[string]map[string]any
 	_ = json.Unmarshal(f.overrides["retain_strategies"], &strategies)
 	strategies["conversation"]["server_default"] = 1 // added by the server: still holds
 	f.overrides["retain_strategies"], _ = json.Marshal(strategies)
-	if drift, _ := BankDrift(ctx, c, "b"); len(drift) != 0 {
+	if drift, _ := BankDrift(ctx, c, "b", ""); len(drift) != 0 {
 		t.Errorf("an extra key inside a value is no drift: %v", drift)
 	}
 	strategies["conversation"]["retain_chunk_size"] = 8000
@@ -226,7 +230,7 @@ func TestBankDrift(t *testing.T) {
 	labels[0]["values"] = labels[0]["values"].([]any)[1:] // one kind dropped
 	f.overrides["entity_labels"], _ = json.Marshal(labels)
 	delete(f.overrides, "retain_mission")
-	drift, err := BankDrift(ctx, c, "b")
+	drift, err := BankDrift(ctx, c, "b", "")
 	if err != nil || strings.Join(drift, ",") != "enable_observations,entity_labels,retain_mission,retain_strategies" {
 		t.Errorf("drift %v %v", drift, err)
 	}
@@ -239,7 +243,7 @@ func TestAppliedTemplateRoundTrips(t *testing.T) {
 	if _, err := LoadApplied(p); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("absent: %v", err)
 	}
-	if err := SaveApplied(p); err != nil {
+	if err := SaveApplied(p, ""); err != nil {
 		t.Fatal(err)
 	}
 	if runtime.GOOS != "windows" {
@@ -248,12 +252,12 @@ func TestAppliedTemplateRoundTrips(t *testing.T) {
 		}
 	}
 	got, err := LoadApplied(p)
-	if err != nil || got.Hash() != TemplateHash() || got.Name != bankName {
-		t.Fatalf("%v: hash %s, want %s", err, got.Hash(), TemplateHash())
+	if err != nil || got.Hash() != TemplateHash("") || got.Name != bankName {
+		t.Fatalf("%v: hash %s, want %s", err, got.Hash(), TemplateHash(""))
 	}
 	f := &fakeBank{banks: []string{"b"}, overrides: map[string]json.RawMessage{}}
 	c := client(t, f)
-	if _, err := ApplyBank(context.Background(), c, "b", "", false); err != nil {
+	if _, err := ApplyBank(context.Background(), c, "b", "", false, Zone{}); err != nil {
 		t.Fatal(err)
 	}
 	if drift, err := DriftFrom(context.Background(), c, "b", got.Config); err != nil || len(drift) != 0 {
@@ -261,7 +265,7 @@ func TestAppliedTemplateRoundTrips(t *testing.T) {
 	}
 	// Another template (an older one without the subagent strategy) does
 	// not hold on a bank given this one.
-	old := Current().Config
+	old := Current("").Config
 	old["retain_strategies"] = map[string]any{"conversation": old["retain_strategies"].(map[string]any)["conversation"]}
 	old["enable_observations"] = false
 	if drift, _ := DriftFrom(context.Background(), c, "b", old); strings.Join(drift, ",") != "enable_observations" {
@@ -278,7 +282,7 @@ func TestAppliedTemplateRoundTrips(t *testing.T) {
 const importRuleText = `The source is a file imported from another memory or notes tool. Keep durable statements (decisions, conventions, pitfalls, facts about people, projects and tools) with their reason. A log line, a status, a to-do or a draft without a conclusion holds no fact.`
 
 func TestTemplateHasImportStrategy(t *testing.T) {
-	strategies, _ := Current().Config["retain_strategies"].(map[string]any)
+	strategies, _ := Current("").Config["retain_strategies"].(map[string]any)
 	imp, ok := strategies["import"].(map[string]any)
 	if !ok {
 		t.Fatalf("retain_strategies = %v, want an import strategy", strategies)
@@ -294,7 +298,7 @@ func TestTemplateHasImportStrategy(t *testing.T) {
 
 func TestApplyNewTemplateSendsTheImportStrategy(t *testing.T) {
 	f := &fakeBank{banks: []string{"claude-memory"}, overrides: map[string]json.RawMessage{}}
-	if _, err := ApplyBank(context.Background(), client(t, f), "claude-memory", "older-template-hash", false); err != nil {
+	if _, err := ApplyBank(context.Background(), client(t, f), "claude-memory", "older-template-hash", false, Zone{}); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.patches) != 1 {
@@ -310,7 +314,7 @@ func TestApplyNewTemplateSendsTheImportStrategy(t *testing.T) {
 // sends, by name, in a fixed order.
 func strategyText(t *testing.T) []byte {
 	t.Helper()
-	strategies, _ := Current().Config["retain_strategies"].(map[string]any)
+	strategies, _ := Current("").Config["retain_strategies"].(map[string]any)
 	var b strings.Builder
 	for _, name := range []string{"conversation", "document", "subagent", "import"} {
 		s, _ := strategies[name].(map[string]any)
@@ -333,7 +337,7 @@ func TestStrategyInstructionsGolden(t *testing.T) {
 // in every strategy; the old item asking for every delivered state ("what
 // was shipped, merged or configured") is gone.
 func TestStrategiesKeepOutcomesAndDropProcessSteps(t *testing.T) {
-	strategies, _ := Current().Config["retain_strategies"].(map[string]any)
+	strategies, _ := Current("").Config["retain_strategies"].(map[string]any)
 	for _, name := range []string{"conversation", "document", "subagent", "import"} {
 		s, _ := strategies[name].(map[string]any)
 		text, _ := s["retain_custom_instructions"].(string)
@@ -362,7 +366,7 @@ func TestStrategiesKeepOutcomesAndDropProcessSteps(t *testing.T) {
 // not the developer's rule, a permission for one task keeps its scope, and
 // consolidation never dates a rule by the day it was mentioned.
 func TestRulesKeepPlansAndTaskScopes(t *testing.T) {
-	strategies, _ := Current().Config["retain_strategies"].(map[string]any)
+	strategies, _ := Current("").Config["retain_strategies"].(map[string]any)
 	text := func(name string) string {
 		s, _ := strategies[name].(map[string]any)
 		v, _ := s["retain_custom_instructions"].(string)
@@ -388,7 +392,7 @@ func TestRulesKeepPlansAndTaskScopes(t *testing.T) {
 	if strings.Contains(text("document"), "keep every durable statement in it, with its reason.\n") || strings.HasSuffix(text("document"), "keep every durable statement in it, with its reason.") {
 		t.Errorf("document strategy keeps every statement without the plan exception:\n%s", text("document"))
 	}
-	mission, _ := Current().Config["observations_mission"].(string)
+	mission, _ := Current("").Config["observations_mission"].(string)
 	for _, want := range []string{
 		"A fact with no date of its own is not a change: never write \"since <date>\" from the date it was mentioned.",
 		"A rule the developer stated outranks one inferred from an agent's report.",

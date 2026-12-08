@@ -194,6 +194,9 @@ func TestValidate(t *testing.T) {
 		{"digest not sha256", func(c *Config) { c.Server.Digest = "latest" }, "server.digest"},
 		{"digest short", func(c *Config) { c.Server.Digest = "sha256:abc" }, "server.digest"},
 		{"bank dotdot", func(c *Config) { c.Server.Bank = ".." }, "server.bank"},
+		{"timezone unknown", func(c *Config) { c.Server.Timezone = "Mars/Olympus" }, "server.timezone"},
+		{"timezone of the host", func(c *Config) { c.Server.Timezone = "Local" }, "server.timezone"},
+		{"timezone offset", func(c *Config) { c.Server.Timezone = "+01:00" }, "server.timezone"},
 		{"global_min_score range", func(c *Config) { c.Recall.GlobalMinScore = 1.2 }, "recall.global_min_score"},
 		{"store_similar_min_score range", func(c *Config) { c.Recall.StoreSimilarMinScore = -0.1 }, "recall.store_similar_min_score"},
 		{"store_correction_min_score range", func(c *Config) { c.Recall.StoreCorrectionMinScore = 1.1 }, "recall.store_correction_min_score"},
@@ -250,6 +253,20 @@ func TestValidate(t *testing.T) {
 				t.Errorf("want an error naming %q, got %v", c.wantInErr, err)
 			}
 		})
+	}
+}
+
+// server.timezone: an IANA zone name, the bank's own; empty (the default)
+// leaves the bank's zone to the server.
+func TestServerTimezone(t *testing.T) {
+	if Default(dirs, "/home/u").Server.Timezone != "" {
+		t.Error("the default sets a zone")
+	}
+	for _, zone := range []string{"Europe/Paris", "America/New_York", "UTC"} {
+		cfg, err := Load(write(t, "[server]\ntimezone = "+strconv.Quote(zone)+"\n"), dirs, "/home/u")
+		if err != nil || cfg.Server.Timezone != zone {
+			t.Errorf("%s: %q %v", zone, cfg.Server.Timezone, err)
+		}
 	}
 }
 

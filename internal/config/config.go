@@ -80,6 +80,12 @@ type Server struct {
 	// Scheduler refused the server's task (decision 0080); elsewhere it
 	// does nothing.
 	StartOnSession bool `toml:"start_on_session" json:"start_on_session,omitempty"`
+	// Timezone is the bank's zone (its default_timezone), an IANA name:
+	// the zone the server shows memory times in when it consolidates,
+	// reflects or lists observations. Empty (the default) leaves it to the
+	// server (UTC unless set there); backsight never guesses it from the
+	// host, since PCs in other zones share the bank (decision 0096 §10).
+	Timezone string `toml:"timezone" json:"timezone,omitempty"`
 }
 
 // RuntimeKind is the server's runtime: "docker" or "native".
@@ -546,6 +552,11 @@ func (c Config) ValidateOn(goos, goarch string) error {
 	}
 	if d := c.Server.Digest; d != "" && !digestRE.MatchString(d) {
 		bad("server.digest", "%q is not empty or sha256:<64 hex>", d)
+	}
+	if z := c.Server.Timezone; z != "" {
+		if _, err := time.LoadLocation(z); err != nil || z == "Local" {
+			bad("server.timezone", "%q is not an IANA zone name such as Europe/Paris", z)
+		}
 	}
 	oneOf("server.runtime", c.Server.Runtime, "", "docker", "native")
 	if c.Server.Runtime == "native" {

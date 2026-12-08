@@ -223,7 +223,7 @@ func Run(ctx context.Context, env Env) Report {
 	if cl != nil && bank.Status != Error {
 		add(checkUntagged(ctx, cl, tg.Bank))
 		if tg.Source == "config" {
-			add(checkBankConfig(ctx, cl, tg.Bank, env.Dirs, cfgErr == nil && cfg.Server.Mode != "local"))
+			add(checkBankConfig(ctx, cl, tg.Bank, env.Dirs, cfgErr == nil && cfg.Server.Mode != "local", cfg.Server.Timezone))
 			add(checkEpoch(ctx, cl, tg.Bank, env.Dirs))
 			add(checkPurged(ctx, cl, tg.Bank, env))
 			add(checkQueueAge(ctx, cl, tg.Bank, nowFn()))
@@ -577,10 +577,14 @@ func failedRetains(ctx context.Context, cl *hindsight.Client, bank string, now t
 // binary"). The comparison is against the templates' own values, never a
 // hash of what the server returns (Hindsight normalises settings). On a
 // client of a shared server (remote) the bank is its host's: see
-// hostBankConfig.
-func checkBankConfig(ctx context.Context, cl *hindsight.Client, bank string, d paths.Dirs, remote bool) Check {
+// hostBankConfig. zone is server.timezone, part of the template on the
+// host only: a client's key names no zone of the host's.
+func checkBankConfig(ctx context.Context, cl *hindsight.Client, bank string, d paths.Dirs, remote bool, zone string) Check {
 	c := Check{ID: "bank-config", Status: OK, Summary: "bank settings match backsight's template"}
-	drift, err := server.BankDrift(ctx, cl, bank)
+	if remote {
+		zone = ""
+	}
+	drift, err := server.BankDrift(ctx, cl, bank, zone)
 	if remote {
 		return hostBankConfig(drift, err)
 	}
@@ -592,7 +596,7 @@ func checkBankConfig(ctx context.Context, cl *hindsight.Client, bank string, d p
 	if st, err := state.Load(d.StateFile()); err == nil {
 		recorded = st.BankConfigHash
 	}
-	current := server.TemplateHash()
+	current := server.TemplateHash(zone)
 	changed := func() Check {
 		c.Status, c.Summary, c.Detail = Warn, "bank settings were changed on the server", "keys that differ from backsight's template: "+strings.Join(drift, ", ")
 		c.Fix = "backsight bank apply --force (puts backsight's values back: it overwrites the edits made to these keys on the server)"

@@ -52,13 +52,14 @@ func applyBank(ctx context.Context, d paths.Dirs, cfg config.Config, sec config.
 			cfg.Server.Bank, renamed = r.To, r.From+" → "+r.To
 		}
 	}
-	res, err := server.ApplyBank(ctx, cl, cfg.Server.Bank, st.BankConfigHash, force)
+	zone := server.Zone{Name: cfg.Server.Timezone, Was: appliedZone(d)}
+	res, err := server.ApplyBank(ctx, cl, cfg.Server.Bank, st.BankConfigHash, force, zone)
 	res.Renamed, res.RenameWarning = renamed, warning
 	if err != nil {
 		return res, blocked(err)
 	}
 	if _, rerr := os.Stat(d.BankTemplateFile()); res.Sent || st.BankConfigHash != res.Hash || rerr != nil {
-		if err := recordBank(d, "bank apply", res.Hash); err != nil {
+		if err := recordBank(d, "bank apply", res.Hash, cfg.Server.Timezone); err != nil {
 			return res, blocked(err)
 		}
 	}
@@ -78,13 +79,24 @@ func bankBusy(d paths.Dirs) error {
 	return refuseWhileBusy(d)
 }
 
+// appliedZone is the bank's zone (server.timezone) of the template last
+// applied, from its record: "" none, or no record.
+func appliedZone(d paths.Dirs) string {
+	t, err := server.LoadApplied(d.BankTemplateFile())
+	if err != nil {
+		return ""
+	}
+	return t.Zone()
+}
+
 // recordBank records hash as the template the bank holds: in state.json,
-// and the template itself when it is this binary's (doctor compares the
-// bank with it once a later binary carries another). "" clears the hash:
-// the next client install or update apply sends the template.
-func recordBank(d paths.Dirs, command, hash string) error {
-	if hash == server.TemplateHash() {
-		if err := server.SaveApplied(d.BankTemplateFile()); err != nil {
+// and the template itself when it is this binary's with server.timezone
+// zone (doctor compares the bank with it once a later binary carries
+// another). "" clears the hash: the next client install or update apply
+// sends the template.
+func recordBank(d paths.Dirs, command, hash, zone string) error {
+	if hash == server.TemplateHash(zone) {
+		if err := server.SaveApplied(d.BankTemplateFile(), zone); err != nil {
 			return err
 		}
 	}
@@ -116,7 +128,7 @@ func bankStep(ctx context.Context, plan bool, add func(name, status, detail stri
 		add("bank", "failed", err.Error())
 		return
 	}
-	if st.BankConfigHash == server.TemplateHash() {
+	if st.BankConfigHash == server.TemplateHash(cfg.Server.Timezone) {
 		add("bank", "unchanged", "bank "+cfg.Server.Bank+" holds this backsight's template")
 		return
 	}
@@ -182,8 +194,9 @@ func newBankApplyCmd(e *env) *cobra.Command {
 				if err != nil {
 					return blocked(err)
 				}
-				pending := force || st.BankConfigHash != server.TemplateHash()
-				res := map[string]any{"bank": cfg.Server.Bank, "would_send": pending, "template_hash": server.TemplateHash()}
+				hash := server.TemplateHash(cfg.Server.Timezone)
+				pending := force || st.BankConfigHash != hash
+				res := map[string]any{"bank": cfg.Server.Bank, "would_send": pending, "template_hash": hash}
 				return e.emit("bank apply", res, func() string {
 					if pending {
 						return fmt.Sprintf("bank %s: template would be sent\n", cfg.Server.Bank)
@@ -209,28 +222,29 @@ func newBankApplyCmd(e *env) *cobra.Command {
 // archive's settings are older than the hash this client recorded. When
 // it cannot, the recorded hash is cleared, so the next client install or
 // update apply sends the template; its warning names bank apply. cl runs
-// on restore's temporary key, before any client sends again.
-func restoreBank(ctx context.Context, cl *hindsight.Client, d paths.Dirs, bank string, add func(name, status, detail string)) (warning string) {
+// on restore's temporary key, before any client sends again. zone is
+// server.timezone.
+func restoreBank(ctx context.Context, cl *hindsight.Client, d paths.Dirs, bank, zone string, add func(name, status, detail string)) (warning string) {
 	failed := func(err error) string {
 		detail := err.Error()
-		if cerr := recordBank(d, "restore", ""); cerr != nil {
+		if cerr := recordBank(d, "restore", "", zone); cerr != nil {
 			detail += "; the recorded template could not be cleared either (" + cerr.Error() + ")"
 		}
 		add("bank", "failed", detail)
 		return "the restored bank's settings could not be brought to this backsight's template (" + detail + "): run backsight bank apply"
 	}
-	drift, err := server.BankDrift(ctx, cl, bank)
+	drift, err := server.BankDrift(ctx, cl, bank, zone)
 	if err != nil {
 		return failed(err)
 	}
 	detail := "the archive's bank settings hold this backsight's template"
 	if len(drift) > 0 {
-		if _, err := server.ApplyBank(ctx, cl, bank, "", true); err != nil {
+		if _, err := server.ApplyBank(ctx, cl, bank, "", true, server.Zone{Name: zone, Was: appliedZone(d)}); err != nil {
 			return failed(err)
 		}
 		detail = "the archive's bank settings differed from this backsight's template (" + strings.Join(drift, ", ") + "): template applied"
 	}
-	if err := recordBank(d, "restore", server.TemplateHash()); err != nil {
+	if err := recordBank(d, "restore", server.TemplateHash(zone), zone); err != nil {
 		return failed(err)
 	}
 	add("bank", map[bool]string{true: "done", false: "unchanged"}[len(drift) > 0], detail)

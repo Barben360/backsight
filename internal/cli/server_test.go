@@ -613,6 +613,10 @@ func fakeHindsight(t *testing.T) (port int) {
 				overrides[bank] = map[string]json.RawMessage{}
 			}
 			for k, v := range body.Updates {
+				if string(v) == "null" { // the server's default again
+					delete(overrides[bank], k)
+					continue
+				}
 				overrides[bank][k] = v
 			}
 			_, _ = w.Write([]byte(`{}`))
@@ -1226,7 +1230,7 @@ func TestBankApply(t *testing.T) {
 		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
 	}
 	st, _ := state.Load(filepath.Join(home, "backsight", "state", "state.json"))
-	if st.BankConfigHash != server.TemplateHash() {
+	if st.BankConfigHash != server.TemplateHash("") {
 		t.Errorf("hash not recorded: %q", st.BankConfigHash)
 	}
 	_, out, _ = run(t, "bank", "apply", "--json")
@@ -1268,7 +1272,7 @@ func TestBankApplyRecreatesAWipedBank(t *testing.T) {
 	home := devInstall(t, true)
 	pointAt(t, home, fakeHindsight(t))
 	d := pathsOf(home)
-	_ = state.Update(d, "test", func(s *state.State) error { s.BankConfigHash = server.TemplateHash(); return nil })
+	_ = state.Update(d, "test", func(s *state.State) error { s.BankConfigHash = server.TemplateHash(""); return nil })
 	_, out, _ := run(t, "bank", "apply", "--json")
 	if !strings.Contains(out, `"created": true`) || !strings.Contains(out, `"sent": true`) {
 		t.Errorf("%s", out)

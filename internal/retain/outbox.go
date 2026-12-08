@@ -88,9 +88,11 @@ func NewNote(bank, kind, project, content string, at time.Time) Note {
 		Kind: kind, Project: project, Content: content, CreatedAt: at.UTC()}
 }
 
-// Item is the retain item of a note.
+// Item is the retain item of a note, its time with the machine's UTC
+// offset (inLocal); CreatedAt, and the document id made from it, stay in
+// UTC.
 func (n Note) Item(machineID string) hindsight.RetainItem {
-	ts := n.CreatedAt
+	ts := inLocal(n.CreatedAt)
 	if n.Source == "subagent" {
 		item := hindsight.RetainItem{
 			Content: n.Content, Context: "final report of a subagent", DocumentID: n.DocumentID, Strategy: "subagent",

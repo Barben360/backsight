@@ -21,9 +21,11 @@ type ImportFile struct {
 
 // ImportItem is the retain item of an imported file and its operation id:
 // a repeated send of the same content to the same document collapses,
-// and a send moving it to another project is a new operation.
+// and a send moving it to another project is a new operation. Its time
+// carries the machine's UTC offset (inLocal): a front-matter date is a
+// local midnight, the day the file names.
 func ImportItem(bank string, f ImportFile) (hindsight.RetainItem, string) {
-	ts := f.Date
+	ts := inLocal(f.Date)
 	item := hindsight.RetainItem{
 		Content: f.Content, Context: "file imported from " + f.Rel, DocumentID: f.DocumentID, Strategy: "import",
 		Tags:              []string{"project:" + f.Project, "source:import"},

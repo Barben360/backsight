@@ -658,7 +658,7 @@ func runRestore(ctx context.Context, e *env, res *restoreResult, fl restoreFlags
 
 	// The bank's settings, still on the temporary key: after the epoch, so
 	// a rollback never leaves a hash recorded for settings it put back.
-	if w := restoreBank(ctx, tcl, d, cfg.Server.Bank, add); w != "" {
+	if w := restoreBank(ctx, tcl, d, cfg.Server.Bank, cfg.Server.Timezone, add); w != "" {
 		res.Warnings = append(res.Warnings, w)
 	}
 
@@ -1465,7 +1465,7 @@ func resumePurge(ctx context.Context, e *env, cfg config.Config, sec config.Secr
 	// (issue 285 review MED-B).
 	bankNote := ""
 	if !m.RolledBack {
-		if w := restoreBank(ctx, tcl, d, cfg.Server.Bank, func(_, _, detail string) { bankNote = "; bank: " + detail }); w != "" {
+		if w := restoreBank(ctx, tcl, d, cfg.Server.Bank, cfg.Server.Timezone, func(_, _, detail string) { bankNote = "; bank: " + detail }); w != "" {
 			bankNote = "; " + w
 		}
 	}

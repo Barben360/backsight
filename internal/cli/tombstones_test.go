@@ -435,7 +435,7 @@ func TestRestoreInterruptedWhileWaitingResumesWithServerStart(t *testing.T) {
 	if !slices.Equal(deletes, []string{"false"}) || state.RestoreIncomplete(d) || dk.keys[len(dk.keys)-1] != sec.APIKey {
 		t.Errorf("deletes (on the API key?) %v, marker %v, key %v", deletes, state.RestoreIncomplete(d), dk.keys[len(dk.keys)-1] == sec.APIKey)
 	}
-	if st, _ := state.Load(d.StateFile()); st.BankConfigHash != server.TemplateHash() {
+	if st, _ := state.Load(d.StateFile()); st.BankConfigHash != server.TemplateHash("") {
 		t.Errorf("the resumed restore did not bring the bank to the template: hash %q", st.BankConfigHash)
 	}
 }

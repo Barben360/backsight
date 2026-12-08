@@ -71,11 +71,27 @@ type line struct {
 	Timestamp string `json:"timestamp,omitempty"`
 }
 
+// localZone is the zone retain items' times are written in: the
+// machine's (decision 0096 §10). Tests swap it rather than write
+// time.Local, which other goroutines read (issue #204).
+var localZone = func() *time.Location { return time.Local }
+
+// inLocal is t in the machine's zone (localZone), with that zone's offset
+// at t's own instant: daylight saving follows the record, not the send.
+// The zero time stays as it is (UTC): no zone's offset for year 1.
+func inLocal(t time.Time) time.Time {
+	if t.IsZero() {
+		return t
+	}
+	return t.In(localZone())
+}
+
 // turnLine is turn t as a segment carries it: its text redacted, its time
-// in UTC, RFC 3339.
+// in RFC 3339 with the machine's UTC offset (inLocal), so the server
+// reads it in the developer's day (decision 0096 §10).
 func turnLine(t transcript.Turn) line {
 	text, _ := redact.Text(t.Content)
-	return line{Role: t.Role, Content: text, Timestamp: t.Timestamp.UTC().Format(time.RFC3339)}
+	return line{Role: t.Role, Content: text, Timestamp: inLocal(t.Timestamp).Format(time.RFC3339)}
 }
 
 // encodeLine is l as one line of a segment's content (JSON, HTML left
@@ -217,7 +233,7 @@ func BuildSegmentOf(h Identity, bank, sid, doc string, recs []transcript.Record,
 	}
 	content := strings.Join(lines, "\n")
 	first, last := recs[0], recs[len(recs)-1]
-	ts := first.Timestamp
+	ts := inLocal(first.Timestamp)
 	item := hindsight.RetainItem{
 		Content: content, Context: "coding agent session", DocumentID: doc, Strategy: "conversation",
 		Tags:              []string{"project:" + project, "source:chat", h.Tag()},
