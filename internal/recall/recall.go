@@ -612,7 +612,8 @@ func ProjectOf(tags []string) string {
 }
 
 // EventDate is the date a memory is shown and ranked with (decision
-// 0096 §7): its event date (own, the server's occurred_start); for an
+// 0096 §7, docs/spec/decisions/0096-memory-over-time.md; §3's tie-break
+// reads the same date, Hit.Date): its event date (own, the server's occurred_start); for an
 // observation, the newest event date of its listed source facts when it is
 // newer, since a repetition does not move it; else the mention date
 // (mentioned_at), mention true. Zero when none is known.
