@@ -594,8 +594,19 @@ func ghFailure(err error) (string, error) {
 // verdicts are kept in state.StatesCheck, whose Contradicted lists the
 // items GitHub said done, with when.
 func checkStates(ctx context.Context, facts []hindsight.Memory, projects, owners []string, restored func(context.Context, hindsight.Memory) (bool, error)) (statesResult, error) {
+	return newStatesChecker(ctx, projects, owners).check(facts, restored)
+}
+
+// newStatesChecker asks GitHub for one run: each item once, whatever
+// asks it (the state memories, then the briefing pages' open items).
+func newStatesChecker(ctx context.Context, projects, owners []string) *statesChecker {
+	return &statesChecker{ctx: ctx, projects: projects, owners: owners, issues: map[string]ghAnswer{}, gets: map[string]getAnswer{}}
+}
+
+// check is checkStates on c's run.
+func (c *statesChecker) check(facts []hindsight.Memory, restored func(context.Context, hindsight.Memory) (bool, error)) (statesResult, error) {
+	ctx := c.ctx
 	res := statesResult{Read: len(facts), Outdated: []stateFact{}, Review: []stateFact{}, Skipped: map[string]int{}}
-	c := &statesChecker{ctx: ctx, projects: projects, owners: owners, issues: map[string]ghAnswer{}, gets: map[string]getAnswer{}}
 	for _, m := range facts {
 		refs, tags := staleref.Refs(m.Text), staleref.Tags(m.Text)
 		open := len(refs) > 0 && staleref.ClaimsOpen(m.Text)
@@ -648,6 +659,48 @@ func checkStates(ctx context.Context, facts []hindsight.Memory, projects, owners
 		}
 	}
 	return res, nil
+}
+
+// openItem is GitHub's verdict on a line of a briefing page's Open items
+// (decision 0096 §6), wrapped as a memory of the page's project written
+// when the page was: being listed there is its claim that every pull
+// request, issue or release it names is not done yet, whatever its words.
+// checkable is false for a line naming none: kept as written. A line
+// saying something is unreleased is checked as §4 checks such a claim; a
+// line saying it was done since, or that something is not pushed, is
+// left undecided.
+func (c *statesChecker) openItem(m hindsight.Memory) (v factVerdict, checkable bool, err error) {
+	refs, tags := staleref.Refs(m.Text), staleref.Tags(m.Text)
+	if len(refs) == 0 && len(tags) == 0 {
+		return v, false, nil
+	}
+	project := recall.ProjectOf(m.Tags)
+	unreleased := staleref.ClaimsUnreleased(m.Text)
+	switch {
+	case staleref.ClaimsNotPushed(m.Text):
+		v.skip = skipNotPushed
+	case unreleased && staleref.SaysReleased(m.Text), !unreleased && staleref.SaysDone(m.Text):
+		v.skip = skipSaysDone
+	case unreleased:
+		v, err = c.releaseClaim(m, refs, tags, project)
+	default:
+		for _, r := range refs {
+			a, why, err := c.item(r, m, project)
+			if err != nil || why != "" {
+				return factVerdict{skip: why}, true, err
+			}
+			v.add(a.stateRef())
+		}
+		for _, tg := range tags { // a release it names: done once published
+			s, why, err := c.published(tg, m, project)
+			if err != nil || why != "" {
+				return factVerdict{skip: why}, true, err
+			}
+			v.add(s)
+		}
+		v = v.judged()
+	}
+	return v, true, err
 }
 
 // newerThan is whether GitHub's item was created after the fact was

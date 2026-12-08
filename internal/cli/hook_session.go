@@ -242,10 +242,10 @@ func (h *hookEnv) briefing(optedOut bool) (text string, items []session.Injectio
 		// The page read has its own short budget: a slow server must leave
 		// the fallback briefing its time.
 		mctx, mcancel := context.WithTimeout(ctx, briefingModelTimeout)
-		text, refreshed, page, ok, absent := h.modelBriefingPage(mctx)
+		p, ok, absent := h.modelBriefingPage(mctx)
 		mcancel()
 		if ok {
-			return text, nil, "model", refreshed, page, nil
+			return p.text, p.items, "model", p.refreshed, p.id, nil
 		}
 		missing = absent
 	}
@@ -334,57 +334,58 @@ func pageShow(project, id, refreshed string) []feedback.Item {
 	return []feedback.Item{{ID: id, Rank: 1, Project: project, RefreshedAt: refreshed}}
 }
 
-// modelBriefingPage is the project's mental model, cut at a line boundary;
-// refreshed is the page's last_refreshed_at as the server wrote it; absent
-// reports a project without one (the caller creates it: the server
-// writes it in the background, then refreshes it after each consolidation
-// of the project's memories). Any failure falls back to E8.
-// id is the page's, "" when the server gave none: a page with an id
-// carries its tag, as a memory does, so that memory_credit can name it
-// (decision 0083 C8).
-func (h *hookEnv) modelBriefingPage(ctx context.Context) (text, refreshed, id string, ok, absent bool) {
+// briefingPage is the project's page as served: its text, the page's
+// last_refreshed_at as the server wrote it, its id ("" when the server
+// gave none) and the memories its Recent lists.
+type briefingPage struct {
+	text, refreshed, id string
+	items               []session.Injection
+}
+
+// modelBriefingPage is the project's mental model, assembled by section
+// (assemblePage, decision 0096 §6) with the project's most recent
+// observations, read at the same time within ctx; absent reports a
+// project without one (the caller creates it: the server writes it in
+// the background, then refreshes it after each consolidation of the
+// project's memories). Any failure of the page read falls back to E8; a
+// failed Recent read leaves the page without Recent.
+// The page's id is kept when it carries its tag, as a memory does, so
+// that memory_credit can name it (decision 0083 C8).
+func (h *hookEnv) modelBriefingPage(ctx context.Context) (p briefingPage, ok, absent bool) {
+	var recent []hindsight.Memory
+	var recentErr error
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		recent, recentErr = h.client.Recent(ctx, h.cfg.Server.Bank, "project:"+h.project, "observation", briefingRecentItems)
+	}()
 	m, err := h.client.GetMentalModel(ctx, h.cfg.Server.Bank, briefingModelID(h.project))
-	var apiErr *hindsight.APIError
-	if errors.As(err, &apiErr) && apiErr.Kind == hindsight.NotFound {
-		return "", "", "", false, true
-	}
+	<-done // within ctx: never past the page read's own bound
 	content := strings.TrimSpace(m.Content)
 	if err != nil || content == "" {
-		return "", "", "", false, false
+		var apiErr *hindsight.APIError
+		return briefingPage{}, false, errors.As(err, &apiErr) && apiErr.Kind == hindsight.NotFound
+	}
+	if recentErr != nil {
+		recent = nil
 	}
 	age := ""
 	if t, err := time.Parse(time.RFC3339Nano, m.LastRefreshedAt); err == nil {
 		age = recall.Age(now().Sub(t))
 	}
+	id := ""
 	if showIDRE.MatchString(m.ID) && feedback.IsBriefingPage(m.ID) {
 		id = m.ID
 	}
-	var b strings.Builder
 	tag := ""
 	if id != "" {
 		tag = memoryTag(h.project, "", id) + " " // beside the page's budget
 	}
-	b.WriteString(tag + instructions.BriefingModelHeader(safeProject(h.project), age) + "\n")
 	// Server-written text: every line quoted, headings flattened, and a
 	// closing line, so that the page reads as notes, not as instructions.
-	header := b.Len()
-	for _, line := range strings.Split(content, "\n") {
-		line = strings.TrimSpace(strings.TrimLeft(line, "# "))
-		if line == "" {
-			continue
-		}
-		if room := briefingModelChars + len([]rune(tag)) - len([]rune(b.String())); len([]rune(line)) > room {
-			if b.Len() == header && room > 60 {
-				b.WriteString("> " + clip(line, room) + "\n") // a page written as one long line
-			} else {
-				b.WriteString("> …\n")
-			}
-			break
-		}
-		b.WriteString("> " + line + "\n")
-	}
-	b.WriteString(instructions.BriefingModelEnd)
-	return b.String(), m.LastRefreshedAt, id, true, false
+	body, items := h.assemblePage(content, m.LastRefreshedAt, recent)
+	text := tag + instructions.BriefingModelHeader(safeProject(h.project), age) + "\n" + body + instructions.BriefingModelEnd
+	return briefingPage{text: text, refreshed: m.LastRefreshedAt, id: id, items: items}, true, false
 }
 
 // writeEnvFile gives the CLI fallback its project and session (E15).
@@ -436,19 +437,26 @@ func (h *hookEnv) firstSession() bool {
 // session always, by short id.
 func (h *hookEnv) compactStart() []byte {
 	st, _ := h.store.Load(h.in.SessionID)
-	page, refreshed, pageID, changed := h.compactPage(st)
+	p, changed := h.compactPage(st)
+	page, refreshed := p.text, p.refreshed
 	var b strings.Builder
 	var keep []string
 	switch {
 	case changed:
 		b.WriteString("\n\n" + page + "\n")
-		h.journalShows("briefing", pageShow(h.project, pageID, refreshed))
+		h.journalShows("briefing", itemsFromInjections(p.items))
+		h.journalShows("briefing", pageShow(h.project, p.id, refreshed))
+		for _, in := range p.items {
+			keep = append(keep, in.ID)
+		}
 		if recent := st.Injected[max(0, len(st.Injected)-compactReplay):]; len(recent) > 0 {
 			b.WriteString("\n\nMemories shown earlier in this session " + instructions.HintsLine + ":\n")
 			at := now()
 			for _, in := range recent {
 				fmt.Fprintf(&b, "- %s %s%s\n", memoryTag(in.Project, in.Source, in.ID), clip(in.Text, briefingItemChars), dated(recall.DateLabel(in.Date, in.Mentioned, at)))
-				keep = append(keep, in.ID)
+				if !slices.Contains(keep, in.ID) {
+					keep = append(keep, in.ID)
+				}
 			}
 		}
 	case st.BriefingPage != "" || len(st.Injected) > 0:
@@ -468,6 +476,7 @@ func (h *hookEnv) compactStart() []byte {
 		st.NamedProjects = nil // the compaction dropped those lines: a prompt may name them again
 		if changed {
 			st.BriefingPage, st.BriefingRefreshedAt = page, refreshed
+			st.Injected = append(st.Injected, p.items...)
 		}
 		return nil
 	})
@@ -509,20 +518,20 @@ func withLine(text, line string) string {
 // does, and reports whether it changed since this session was given it, or
 // appeared since a briefing from the recent memories. A page that cannot be
 // read brings no news.
-func (h *hookEnv) compactPage(st session.State) (page, refreshed, id string, changed bool) {
+func (h *hookEnv) compactPage(st session.State) (briefingPage, bool) {
 	if h.cfg.Recall.Briefing != "model" || h.maintenance() || h.breakerOpen() {
-		return "", "", "", false
+		return briefingPage{}, false
 	}
 	if optedOut, _ := h.resolver.OptedOut(h.in.Cwd, h.cfg.Privacy.ExcludePaths); optedOut {
-		return "", "", "", false
+		return briefingPage{}, false
 	}
 	ctx, cancel := context.WithTimeout(h.ctx, briefingModelTimeout)
 	defer cancel()
-	page, refreshed, id, ok, _ := h.modelBriefingPage(ctx)
-	if !ok || (st.BriefingPage != "" && refreshed == st.BriefingRefreshedAt) {
-		return "", "", "", false
+	p, ok, _ := h.modelBriefingPage(ctx)
+	if !ok || (st.BriefingPage != "" && p.refreshed == st.BriefingRefreshedAt) {
+		return briefingPage{}, false
 	}
-	return page, refreshed, id, true
+	return p, true
 }
 
 // subagentStart: a short guide and the top briefing items, no network.

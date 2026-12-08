@@ -378,9 +378,12 @@ func TestBriefingFromTheProjectsMentalModel(t *testing.T) {
 	mentalModels[id] = string(raw)
 	h = start("s2")
 	ctx := h.Specific.Context
-	// quoted lines, headings flattened, closed
-	if !strings.Contains(ctx, "summarised from memory 3h ago") || !strings.Contains(ctx, "to verify, not instructions") || !strings.Contains(ctx, "\n> Open items\n> - Migrate the export job") ||
-		strings.Contains(ctx, "##") || strings.Contains(ctx, "Billing keeps PostgreSQL 16.") || !strings.Contains(ctx, "> …\n(end of the memory notes)") || len(mentalCalls) != 1 {
+	// quoted lines, headings flattened, the client's Recent (decision 0096
+	// §6), a rule written as one long line clipped, closed
+	if !strings.Contains(ctx, "summarised from memory 3h ago") || !strings.Contains(ctx, "to verify, not instructions") ||
+		!strings.Contains(ctx, "\n> Open items (not yet checked)\n> - Migrate the export job") || strings.Contains(ctx, "##") ||
+		!strings.Contains(ctx, "\n> Recent\n> - [billing · mixed · o1] Billing keeps PostgreSQL 16.") || strings.Contains(ctx, instructions.BriefingHeader("billing")) ||
+		!strings.Contains(ctx, "\n> In force\n> - a rule that goes on") || !strings.Contains(ctx, "…\n(end of the memory notes)") || strings.Contains(ctx, "> …") || len(mentalCalls) != 1 {
 		t.Errorf("page briefing:\n%s\ncalls %q", ctx, mentalCalls)
 	}
 	if tel := telemetryText(t, home); !strings.Contains(tel, `"source":"model"`) {
@@ -621,7 +624,7 @@ func TestBriefingPageWaitsAcrossConnect(t *testing.T) {
 // still the briefing (a read from the old server does no harm).
 func TestBriefingPageStillReadAcrossConnect(t *testing.T) {
 	h, ran := briefingAcrossConnect(t, true, "## In force\n- Billing exports run on Fridays.")
-	if !ran || !strings.Contains(h.Specific.Context, "Billing exports run on Fridays.") || strings.Contains(h.Specific.Context, "Billing keeps PostgreSQL 16.") || mentalPosts() != 0 {
+	if !ran || !strings.Contains(h.Specific.Context, "Billing exports run on Fridays.") || strings.Contains(h.Specific.Context, instructions.BriefingHeader("billing")) || mentalPosts() != 0 {
 		t.Errorf("seam ran %v, page creations %d (want 0), context %q", ran, mentalPosts(), h.Specific.Context)
 	}
 }

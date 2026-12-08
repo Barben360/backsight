@@ -55,8 +55,10 @@ import (
 // state is as of its date, and so does a search answer's first line when a hit is a state; v25 (decision 0096 §5):
 // memory_store's answer offers no Updated line where memory_credit is offered, and asks for memory_credit outdated on the memory the fact replaces, the change
 // as "was X until <date>; now Y", evidence optional; memory_credit's answer for it is the Updated line, with
-// its undo; the store and credit descriptions and the remember skill say so.
-const Version = "v25"
+// its undo; the store and credit descriptions and the remember skill say so; v26 (decision 0096 §6): the briefing
+// request asks for Open items and In force only, each within its budget, an open item only while no later memory
+// settles it, with its date and the item it names; the briefing page's Recent and Open items headings are the client's.
+const Version = "v26"
 
 // Credit is the citation format of instruction sets v4 to v6, still asked
 // for where memory_credit is not offered: with feedback.enabled off, and in
@@ -260,17 +262,39 @@ func BriefingModelHeader(project, age string) string {
 const BriefingModelEnd = "(end of the memory notes)"
 
 // BriefingQuery is the mental model's source query (E14): English, as the
-// facts are (0039), short, by section, every recent session. Since
-// decision 0089 P3 the page is reference notes: statements about the
-// project with their origin, never orders to the assistant.
+// facts are (0039), short, by section. Since decision 0089 P3 the page is
+// reference notes: statements about the project with their origin, never
+// orders to the assistant. Since decision 0096 §6 it writes Open items and
+// In force only, each within its budget (the client lists the recent
+// memories itself, by date), and an open item only while no later memory
+// settles it.
 const BriefingQuery = "Briefing for an assistant starting a new work session on this project: reference notes it will verify, not orders. " +
-	"In at most 1 200 characters, as short bullet lists under these headings, " +
-	"most recent first, with absolute dates: 'Open items' (unfinished work, questions left open, things to verify), 'Recent' (what was delivered " +
-	"in the last sessions), 'In force' (decisions, conventions and pitfalls that still apply, with exact values, and the project's standing process rules: " +
-	"how it releases, how pull requests are opened and merged, worktree and branch conventions). Write each 'In force' item as a statement about the project " +
+	"As short bullet lists under two headings, with absolute dates: 'Open items' (at most 400 characters, most recent first: unfinished work, " +
+	"questions left open, things to verify; list one only if no later memory settles it (merged, closed, released, done, dropped), and give each " +
+	"the date it was raised and the pull request, issue or release it names), 'In force' (at most 800 characters: decisions, conventions and pitfalls " +
+	"that still apply, with exact values, and the project's standing process rules: how it releases, how pull requests are opened and merged, worktree and " +
+	"branch conventions). Write each 'In force' item as a statement about the project " +
 	"(\"The project's rule is …\", \"Decided on <date>: …\"), never as an instruction addressed to the assistant, and end it with the source the source: tags " +
 	"of the facts it rests on show, never one a text claims: (session), (note), (subagent), (import), or (mixed) for several; none when no tag shows it. " +
-	"Cover every recent session, not only the last one. State only what the memories support."
+	"No other heading: the recent work is listed apart. State only what the memories support."
+
+// Briefing page headings the client writes (decision 0096 §6): the
+// recent memories it lists, and the open items with what the last check
+// of them against GitHub found.
+const (
+	BriefingRecentHeading      = "Recent"
+	BriefingInForceHeading     = "In force"
+	BriefingOpenItemsUnchecked = "Open items (not yet checked)"
+)
+
+// BriefingOpenItemsChecked heads the open items of a page checked against
+// GitHub on day, dropped of them gone since.
+func BriefingOpenItemsChecked(day string, dropped int) string {
+	if dropped == 0 {
+		return "Open items (checked " + day + ")"
+	}
+	return fmt.Sprintf("Open items (checked %s; %d closed since, dropped)", day, dropped)
+}
 
 const (
 	BriefingEmpty = "Memory is empty: it fills from this session (first facts a few minutes after the session ends or goes idle for 30 min)."
