@@ -126,7 +126,7 @@ func TestStaticContextBudget(t *testing.T) {
 		// 0089 P2: + the source words (5 110 in v22); issue 349: + how a
 		// shortened or id-only search hit is read and the credit line filled in (5 234 in v23), against
 		// about 2 000 characters off each search answer; decision 0096 §5: + the "was X until <date>;
-		// now Y" wording of a change and the evidence a stored fact replaces (5 393 in v24).
+		// now Y" wording of a change and the evidence a stored fact replaces (5 393 in v25).
 		if n := utf8.RuneCountInString(staticContext(t, feedback)); n > 5400 {
 			t.Errorf("feedback %v: static context %d chars (max 5 400)", feedback, n)
 		}
