@@ -5,7 +5,7 @@
 {{with projectpage .}}<p class="small">Project <b class="trunc" title="{{.Name.Full}}">{{.Name.Text}}</b> <a href="/projects">All projects</a></p>
 {{template "tilegroups" .Tiles}}
 {{if .NoMemories}}<div class="empty"><span>This project has no memories yet. Import its past sessions:</span>{{template "cmd" .Command}}</div>
-{{end}}{{if or (not .NoMemories) .TopUsed.Rows .NeverUsed.Rows}}<div class="grid-2">
+{{end}}{{if or (not .NoMemories) .TopUsed.Rows .NeverUsed.Rows}}<div class="cards">
 {{with .TopUsed}}{{template "card-open" .Head}}
 {{template "nodata" .Note}}{{if .Rows}}<div class="tbl-wrap"><table class="tbl">
 <thead><tr><th scope="col">Memory</th><th scope="col" class="r">Shown</th><th scope="col">Last shown</th></tr></thead>

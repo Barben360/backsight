@@ -167,7 +167,7 @@ func TestProjectWithoutMemories(t *testing.T) {
 		if !hasCode(empty, "backsight retain backfill --project zz --plan") || empty.first("button.copy[hidden]") == nil {
 			t.Errorf("the command is not in <code> with a hidden copy button: %q", empty.Text)
 		}
-		if len(mainOf(t, n).find("div.grid-2")) != 0 {
+		if len(mainOf(t, n).find("div.cards")) != 0 {
 			t.Error("a project without memories lists memories")
 		}
 	}

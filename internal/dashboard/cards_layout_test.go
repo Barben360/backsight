@@ -1,6 +1,8 @@
 package dashboard
 
 import (
+	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -15,10 +17,11 @@ import (
 // (orphans and widows 1). The margin under the last card of a column is
 // taken back, and on a phone the cards are one column in page order.
 func TestCardsPackIntoColumns(t *testing.T) {
-	rules := cssRules(dashboardCSS(t))
-	has := func(at, sel, prop, prefix string) bool {
+	css := dashboardCSS(t)
+	rules := cssRules(css)
+	has := func(at, sel, prop, val string) bool {
 		for _, r := range rules {
-			if r.At == at && slices.Contains(r.Sel, sel) && r.declStarts(prop, prefix) {
+			if r.At == at && slices.Contains(r.Sel, sel) && slices.Contains(declValues(r, prop), val) {
 				return true
 			}
 		}
@@ -41,12 +44,58 @@ func TestCardsPackIntoColumns(t *testing.T) {
 			t.Errorf("%s %s { %s: %s } is missing", c.at, c.sel, c.prop, c.val)
 		}
 	}
-	// Grid rows are what left the holes: no card container lays out as one.
+	// Grid rows are what left the holes: no card container sets its display (a grid, a flex).
 	for _, r := range rules {
-		if slices.Contains(r.Sel, ".cards") && r.declStarts("display", "grid") {
-			t.Errorf("%s .cards is a grid: %s", r.At, r.Body)
+		if slices.Contains(r.Sel, ".cards") && len(declValues(r, "display")) > 0 {
+			t.Errorf("%s .cards sets its display: %s", r.At, r.Body)
 		}
 	}
+	// Nothing else sets the display of a card: a block card would split, and let its popover run on.
+	for _, r := range rules {
+		for _, sel := range r.Sel {
+			if lastCompoundIsCard(sel) && len(declValues(r, "display")) > 0 && sel != ".card" && (r.At != "" || sel != ".cards > .card") {
+				t.Errorf("%s %s sets the display of a card: %s", r.At, sel, r.Body)
+			}
+		}
+	}
+	// The design's sheet carries the same .cards rules, word for word.
+	ref, err := os.ReadFile("design/reference/dashboard.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := cardsRules(rules), cardsRules(cssRules(string(ref))); !slices.Equal(got, want) || len(got) != 3 {
+		t.Errorf("the .cards rules differ from design/reference/dashboard.css (or are not three):\nshipped   %q\nreference %q", got, want)
+	}
+}
+
+// declValues are the values the rule gives prop, spaces collapsed: an exact
+// match on them, unlike declStarts, tells columns: 2 from columns: 20.
+func declValues(r cssRule, prop string) []string {
+	re := regexp.MustCompile(`(?i)(?:^|[;\s])` + regexp.QuoteMeta(prop) + `\s*:\s*([^;]*)`)
+	var out []string
+	for _, m := range re.FindAllStringSubmatch(r.Body, -1) {
+		out = append(out, strings.Join(strings.Fields(m[1]), " "))
+	}
+	return out
+}
+
+var cardClass = regexp.MustCompile(`\.card(?:$|[^\w-])`)
+
+// lastCompoundIsCard reports whether the selector's subject carries the class card.
+func lastCompoundIsCard(sel string) bool {
+	f := strings.FieldsFunc(sel, func(r rune) bool { return r == ' ' || r == '>' || r == '+' || r == '~' })
+	return len(f) > 0 && cardClass.MatchString(f[len(f)-1])
+}
+
+// cardsRules are the rules naming .cards: at-rule, selectors and declarations.
+func cardsRules(rules []cssRule) []string {
+	var out []string
+	for _, r := range rules {
+		if strings.Contains(strings.Join(r.Sel, ","), ".cards") {
+			out = append(out, r.At+" | "+strings.Join(r.Sel, ", ")+" | "+strings.Join(strings.Fields(r.Body), " "))
+		}
+	}
+	return out
 }
 
 // Each page puts the cards that sat in row grids into one .cards container,
@@ -72,6 +121,9 @@ func TestPagesPackTheirCards(t *testing.T) {
 			{"w-bank-growth", "w-bank-by_project", "w-bank-consolidation", "w-notes-stored", "w-bank-churn", "w-imports-sent"},
 			{"w-bank-active_share", "w-shows-concentration"},
 		}, []string{"w-review"}},
+		{"memory", false, [][]string{{"w-memory-rank", "w-memory-do"}}, []string{"w-memory-origin", "w-memory-strip"}},
+		{"project", false, [][]string{{"w-project-top-used", "w-project-never-used"}}, []string{"w-project-sessions"}},
+		{"releases", true, [][]string{{"w-releases-settings", "w-releases-replay"}}, []string{"w-releases-compare", "w-releases", "w-releases-used"}},
 		{"pipeline", false, [][]string{
 			{"w-pipeline-flow", "w-local-backlog", "w-server-queue", "w-server-extraction_delay"},
 			{"w-hooks-failures", "w-jobs-last_run"},
