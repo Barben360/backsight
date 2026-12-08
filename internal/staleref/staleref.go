@@ -251,6 +251,41 @@ func Tags(text string) []Tag {
 	return out
 }
 
+// releaseWord names a release; versionContext ends the text before a tag
+// cited as a point in time or a range ("since v1.8.0", "before release
+// v2.0").
+var (
+	releaseWord    = regexp.MustCompile(`(?i)\b(?:releases?|released|releasing|publish(?:es|ed|ing)?|unreleased|unpublished)\b`)
+	versionContext = regexp.MustCompile(`(?i)\b(?:since|after|before|until|from|in|on|to|than|vs|of|between)[ \t]+(?:(?:release|version|tag)[ \t]+)?$`)
+)
+
+// ReleaseTags lists the version tags text speaks of as releases, in
+// order, each once: a tag in a sentence that names a release, or right
+// after one that does ("Verify the latest release. Records show v1.4.0"),
+// unless the words before it make it a point in time or a range ("a
+// regression since v1.8.0"). A tag cited otherwise is context, no item.
+func ReleaseTags(text string) []Tag {
+	var names []string
+	prevRelease := false
+	for _, s := range sentences(text) {
+		sent := text[s[0]:s[1]]
+		release := releaseWord.MatchString(sent)
+		for _, m := range tagRef.FindAllStringSubmatchIndex(sent, -1) {
+			if (release || prevRelease) && !versionContext.MatchString(sent[:m[4]]) {
+				names = append(names, sent[m[4]:m[5]])
+			}
+		}
+		prevRelease = release
+	}
+	var out []Tag
+	for _, tg := range Tags(text) {
+		if slices.Contains(names, tg.Name) {
+			out = append(out, tg)
+		}
+	}
+	return out
+}
+
 var doneClaims = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\b(?:was|were|been|is|are|got|later|then|since|now|finally|already)[ \t]+(?:squash-)?merged\b`),
 	regexp.MustCompile(`(?i)\bsquash-merged\b`),

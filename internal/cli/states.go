@@ -539,7 +539,14 @@ func (c *statesChecker) inLatestRelease(a ghAnswer) (*ghRelease, string, error) 
 // published is the release tg names, as GitHub has it: published (not a
 // draft) under the one repository it is in, or why it cannot be told.
 func (c *statesChecker) published(tg staleref.Tag, m hindsight.Memory, project string) (stateRef, string, error) {
-	repos, why := refRepos(staleref.Ref{Qualifier: tg.Qualifier}, m.Text, project, c.projects, c.owners)
+	// The word before a tag is a repository only when it names a known
+	// project ("tool v1.10.0"); any other ("Records show v1.10.0") is
+	// prose, and the tag is looked up as one with no word before it.
+	q := tg.Qualifier
+	if !slices.ContainsFunc(c.projects, func(p string) bool { return strings.EqualFold(p, q) }) {
+		q = ""
+	}
+	repos, why := refRepos(staleref.Ref{Qualifier: q}, m.Text, project, c.projects, c.owners)
 	if why != "" {
 		return stateRef{}, why, nil
 	}
@@ -665,12 +672,16 @@ func (c *statesChecker) check(facts []hindsight.Memory, restored func(context.Co
 // (decision 0096 §6), wrapped as a memory of the page's project written
 // when the page was: being listed there is its claim that every pull
 // request, issue or release it names is not done yet, whatever its words.
-// checkable is false for a line naming none: kept as written. A line
+// A version tag counts only when the line speaks of it as a release
+// (staleref.ReleaseTags). checkable is false for a line naming none: kept
+// as written. A line
 // saying something is unreleased is checked as §4 checks such a claim; a
 // line saying it was done since, or that something is not pushed, is
 // left undecided.
 func (c *statesChecker) openItem(m hindsight.Memory) (v factVerdict, checkable bool, err error) {
-	refs, tags := staleref.Refs(m.Text), staleref.Tags(m.Text)
+	// a tag is an item only when the line speaks of it as a release; one
+	// cited as context ("a regression since v1.8.0") is not
+	refs, tags := staleref.Refs(m.Text), staleref.ReleaseTags(m.Text)
 	if len(refs) == 0 && len(tags) == 0 {
 		return v, false, nil
 	}

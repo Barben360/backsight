@@ -121,3 +121,44 @@ func TestTickChecksNoPageWithoutTheCheck(t *testing.T) {
 		})
 	}
 }
+
+// In open items a version tag is an item only when the line speaks of it
+// as a release: the issue's own line (the release named the sentence
+// before, the tag after a word that names no project) is dropped once
+// GitHub has the release published, as is "release vX is pending"; a tag
+// cited as context ("a regression since v1.8.0") is no item, and the line
+// stays without GitHub being asked about it. A release GitHub does not
+// have keeps its line.
+func TestTickOpenItemTagsNeedAReleaseClaim(t *testing.T) {
+	home := hookHome(t)
+	at := tickClock(t)
+	learntOwners(t, home, "github.com/acme")
+	id := briefingModelID("billing")
+	verify := "- Verify the latest release. Records show v0.1.30-m7 (raised 2026-10-20)"
+	since := "- The export regression since v1.8.0 is still unfixed (raised 2026-11-05)"
+	pending := "- Release v1.9.0 is pending (raised 2026-11-06)"
+	unknown := "- Release v2.0.0 is pending (raised 2026-11-07)"
+	mentalModels[id] = pageAt(id, "## Open items\n"+strings.Join([]string{verify, since, pending, unknown}, "\n")+"\n## In force\n"+inForceRule,
+		at.Add(-time.Hour).Format("2006-01-02T15:04:05.000000+00:00"))
+	calls := fakeGitHubAPI(t, map[string]any{
+		"repos/acme/billing/releases/tags/v0.1.30-m7": `{"tag_name":"v0.1.30-m7","published_at":"2026-10-21T09:00:00Z","draft":false}`,
+		"repos/acme/billing/releases/tags/v1.8.0":     `{"tag_name":"v1.8.0","published_at":"2026-11-01T09:00:00Z","draft":false}`,
+		"repos/acme/billing/releases/tags/v1.9.0":     `{"tag_name":"v1.9.0","published_at":"2026-11-23T09:00:00Z","draft":false}`,
+	})
+	run(t, "jobs", "tick")
+	rec, ok := state.LoadBriefingCheck(pathsOf(home), id)
+	var dropped []string
+	for _, l := range rec.Contradicted {
+		dropped = append(dropped, l.Line)
+	}
+	if !ok || rec.Checked != 3 || rec.Skipped[skipNotFound] != 1 || !slices.Equal(dropped, []string{state.BriefingLineKey(verify), state.BriefingLineKey(pending)}) {
+		t.Errorf("record %+v, ok %v", rec, ok)
+	}
+	if slices.Contains(*calls, "repos/acme/billing/releases/tags/v1.8.0") {
+		t.Errorf("a tag cited as context was asked: %q", *calls)
+	}
+	ctx := startBilling(t, home, "s1").Specific.Context
+	if strings.Contains(ctx, "v0.1.30-m7") || strings.Contains(ctx, "v1.9.0") || !strings.Contains(ctx, since) || !strings.Contains(ctx, unknown) {
+		t.Errorf("page:\n%s", ctx)
+	}
+}
