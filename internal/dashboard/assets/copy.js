@@ -3,11 +3,55 @@
 // shows them and makes them copy the command (or data-copy text) next to
 // them. Keyboard shortcuts, the shortcuts dialog (only under
 // body[data-keys="1"]) and the calendar's arrow keys use the same listener.
+// The waiting bar, also rendered hidden, shows while the next page loads.
 document.addEventListener('DOMContentLoaded', function () {
   var doc = document;
   var timer = 0;
   var active = null; // {button, kids}: the button showing a result
   var status = doc.getElementById('copy-status');
+
+  // The waiting bar: shown when a link or a form leaves for another page of
+  // the dashboard, so a slow page does not look like a dead click. A link
+  // opened elsewhere (a modifier, a target, a download, another site) or
+  // within the page leaves it hidden; a page back from the back-forward
+  // cache hides it again.
+  var bar = doc.querySelector('.navwait');
+
+  function waiting() {
+    if (bar) {
+      bar.removeAttribute('hidden');
+    }
+  }
+
+  // Elsewhere: a target other than this tab (attributes, so that a chart's
+  // SVG link reads as an HTML one).
+  function away(el) {
+    var t = el.getAttribute('target');
+    return t && t !== '_self';
+  }
+
+  doc.addEventListener('click', function (e) {
+    var a = e.target.closest ? e.target.closest('a[href]') : null;
+    if (!a || e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.shiftKey || e.altKey || e.metaKey ||
+        away(a) || a.hasAttribute('download')) {
+      return;
+    }
+    var u = new URL(a.getAttribute('href'), location.href);
+    if (u.origin !== location.origin || u.hash && u.pathname === location.pathname && u.search === location.search) {
+      return;
+    }
+    waiting();
+  });
+  doc.addEventListener('submit', function (e) {
+    if (!e.defaultPrevented && !away(e.target)) {
+      waiting();
+    }
+  });
+  window.addEventListener('pageshow', function (e) {
+    if (e.persisted && bar) {
+      bar.setAttribute('hidden', '');
+    }
+  });
 
   function restore() {
     if (!active) {
@@ -181,6 +225,7 @@ document.addEventListener('DOMContentLoaded', function () {
     if (k === 'g') {
       gAt = Date.now();
     } else if (after && pages[k]) {
+      waiting();
       location.assign(pages[k] + scope());
     } else if (k === '/') {
       var proj = doc.querySelector('details.proj');
@@ -193,6 +238,7 @@ document.addEventListener('DOMContentLoaded', function () {
     } else if (k === 'r') {
       var again = doc.querySelector('a.refresh-t');
       if (again) {
+        waiting();
         location.assign(again.href);
       }
     } else if (k === '?' && dlg) {

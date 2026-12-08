@@ -200,8 +200,34 @@
       setTimeout(function () {
         out('text=' + got + ';open=' + q('details.summary-text').open + ';label=' + btn.textContent.trim());
       }, 300);
-    }
+    },
+    // The waiting bar (issue 374). A listener on window, which runs after
+    // copy.js's on document, cancels each navigation so the page stays to
+    // be read; each scenario says the bar's computed display before and
+    // after.
+    waitlink: wait(function () { q('nav.nav a[href^="/quality"]').click(); }),
+    waitmod: wait(function () {
+      q('nav.nav a[href^="/quality"]').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }));
+    }),
+    waitskip: wait(function () { q('a.skip').click(); }),
+    waitsubmit: wait(function () { q('details.proj form').requestSubmit(); }),
+    waitback: wait(function () {
+      q('nav.nav a[href^="/quality"]').click();
+      var shown = getComputedStyle(q('.navwait')).display;
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+      return ';shown=' + shown;
+    })
   };
+  function wait(act) {
+    return function () {
+      window.addEventListener('click', function (e) { e.preventDefault(); });
+      window.addEventListener('submit', function (e) { e.preventDefault(); });
+      var bar = q('.navwait');
+      var before = getComputedStyle(bar).display;
+      var more = act() || '';
+      out('before=' + before + ';after=' + getComputedStyle(bar).display + more);
+    };
+  }
   document.addEventListener('DOMContentLoaded', function () {
     setTimeout(S[name], 0);
   });
