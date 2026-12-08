@@ -58,8 +58,8 @@ func TestFrameLinks(t *testing.T) {
 	if a := doc.first("header a.refresh-t"); a == nil || a.attr("href") != "/quality?days=30&project=p1" || a.text() != "Refresh" {
 		t.Errorf("refresh link %+v", a)
 	}
-	if got := linksIn(doc, "header details.proj"); !slices.Contains(got, "/quality?days=30") || !slices.Contains(got, "/projects") {
-		t.Errorf("project menu links %q lack the unfiltered page and the list", got)
+	if got := linksIn(doc, "header details.proj"); !slices.Contains(got, "/quality?days=30") || !slices.Contains(got, "/projects?days=30") {
+		t.Errorf("project menu links %q lack the unfiltered page and the list in the same window", got)
 	}
 	if !slices.Contains(linksIn(doc, "header"), "/prefs?theme=dark&back=%2Fquality%3Fdays%3D30%26project%3Dp1") {
 		t.Errorf("no dark-theme link back to the page: %q", linksIn(doc, "header"))
@@ -305,8 +305,8 @@ func TestMenuRefreshProjectAndPreferencesHint(t *testing.T) {
 	if got := menuLink(doc, "Refresh"); !slices.Equal(got, []string{"/quality?days=30&project=p1"}) {
 		t.Errorf("Menu Refresh links %q; want the page itself", got)
 	}
-	if got := menuLink(doc, "p1"); !slices.Equal(got, []string{"/projects"}) {
-		t.Errorf("Menu Project row %q; want the project list", got)
+	if got := menuLink(doc, "p1"); !slices.Equal(got, []string{"/projects?days=30"}) {
+		t.Errorf("Menu Project row %q; want the project list in the same window, unfiltered", got)
 	}
 	if got := menuLink(rawPage(t, h, ck, "/quality"), "All projects"); !slices.Equal(got, []string{"/projects"}) {
 		t.Errorf("unfiltered Menu Project row %q", got)

@@ -350,7 +350,9 @@ func drillHref(drill string, p views.Params) string {
 		set("until", p.Until)
 	}
 	set("tz", p.TZ)
-	set("project", p.Project)
+	if view != "projects" { // the list is a chooser and a project's page names its own (keepScope too)
+		set("project", p.Project)
+	}
 	switch {
 	case p.DevSet && !p.Dev:
 		set("dev", "0")
