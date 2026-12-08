@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"sort"
 	"strings"
@@ -76,7 +77,15 @@ var kindValues = [][2]string{
 	{"lesson", "A generalised insight to reuse elsewhere."},
 }
 
-func bankTemplate() map[string]any {
+// zoneKey is the bank's zone: the one the server shows memory times in
+// when it consolidates, reflects and lists observations (Hindsight 1.3.0
+// on), whatever offset a retain item carried; its stored times keep none.
+const zoneKey = "default_timezone"
+
+// bankTemplate is the config backsight sets on the bank; zone, the
+// user's server.timezone, adds the bank's zone when set (decision 0096
+// §10: never guessed from the host, since PCs in other zones share it).
+func bankTemplate(zone string) map[string]any {
 	values := make([]map[string]string, len(kindValues))
 	for i, v := range kindValues {
 		values[i] = map[string]string{"value": v[0], "description": v[1]}
@@ -84,7 +93,7 @@ func bankTemplate() map[string]any {
 	strategy := func(instructions string) map[string]any {
 		return map[string]any{"retain_extraction_mode": "custom", "retain_custom_instructions": instructions, "retain_chunk_size": 30000}
 	}
-	return map[string]any{
+	tmpl := map[string]any{
 		"retain_mission":          bankMission,
 		"retain_default_strategy": "conversation",
 		"retain_strategies": map[string]any{"conversation": strategy(conversationRules), "document": strategy(documentRules),
@@ -100,11 +109,16 @@ func bankTemplate() map[string]any {
 			"A rule the developer stated outranks one inferred from an agent's report.",
 		"default_observation_scopes": [][]string{{"project:*"}},
 	}
+	if zone != "" {
+		tmpl[zoneKey] = zone
+	}
+	return tmpl
 }
 
-// TemplateHash identifies the template this binary applies, bank profile
-// included.
-func TemplateHash() string { return Current().Hash() }
+// TemplateHash identifies the template this binary applies with
+// server.timezone zone, bank profile included. Without a zone it is the
+// hash builds before the key recorded.
+func TemplateHash(zone string) string { return Current(zone).Hash() }
 
 // Template is a bank template as backsight sends it: the bank's profile
 // and the config keys it owns. Applied records the one last sent, so a
@@ -116,9 +130,15 @@ type Template struct {
 	Config  map[string]any `json:"config"`
 }
 
-// Current is the template this binary applies.
-func Current() Template {
-	return Template{Name: bankName, Mission: bankMission, Config: bankTemplate()}
+// Current is the template this binary applies with server.timezone zone.
+func Current(zone string) Template {
+	return Template{Name: bankName, Mission: bankMission, Config: bankTemplate(zone)}
+}
+
+// Zone is the bank's zone t sets, "" none.
+func (t Template) Zone() string {
+	z, _ := t.Config[zoneKey].(string)
+	return z
 }
 
 // Hash identifies t; a template read back from its record hashes the same
@@ -129,10 +149,10 @@ func (t Template) Hash() string {
 	return hex.EncodeToString(sum[:])
 }
 
-// SaveApplied records this binary's template at path (0600), as the one
-// the bank was given.
-func SaveApplied(path string) error {
-	raw, err := json.MarshalIndent(Current(), "", "  ")
+// SaveApplied records this binary's template with zone at path (0600), as
+// the one the bank was given.
+func SaveApplied(path, zone string) error {
+	raw, err := json.MarshalIndent(Current(zone), "", "  ")
 	if err != nil {
 		return err
 	}
@@ -165,10 +185,18 @@ type BankResult struct {
 	RenameWarning string `json:"rename_warning,omitempty"`
 }
 
+// Zone is the bank's zone as backsight sets it: Name, server.timezone (""
+// not set); Was, the zone of the template last applied (its record), which
+// a template without one clears. A zone backsight never set (one set on
+// the server by hand) is left as it is.
+type Zone struct {
+	Name, Was string
+}
+
 // ApplyBank creates bank if missing and sets backsight's keys on it, unless
 // appliedHash says this template is already there (force re-sends).
-func ApplyBank(ctx context.Context, c *hindsight.Client, bank, appliedHash string, force bool) (BankResult, error) {
-	res := BankResult{Bank: bank, Hash: TemplateHash()}
+func ApplyBank(ctx context.Context, c *hindsight.Client, bank, appliedHash string, force bool, zone Zone) (BankResult, error) {
+	res := BankResult{Bank: bank, Hash: TemplateHash(zone.Name)}
 	banks, err := c.Banks(ctx)
 	if err != nil {
 		return res, err
@@ -185,8 +213,12 @@ func ApplyBank(ctx context.Context, c *hindsight.Client, bank, appliedHash strin
 		return res, err
 	}
 	res.Created = !exists
-	tmpl := bankTemplate()
-	if err := c.PatchBankConfig(ctx, bank, tmpl); err != nil {
+	tmpl := bankTemplate(zone.Name)
+	patch := maps.Clone(tmpl)
+	if zone.Name == "" && zone.Was != "" {
+		patch[zoneKey] = nil // JSON null: the server's default again
+	}
+	if err := c.PatchBankConfig(ctx, bank, patch); err != nil {
 		return res, err
 	}
 	res.Sent = true
@@ -207,11 +239,11 @@ func ApplyBank(ctx context.Context, c *hindsight.Client, bank, appliedHash strin
 	return res, nil
 }
 
-// BankDrift lists the template keys bank no longer holds as backsight set
-// them (a hand edit in the UI, a server reset). A key matches when every
+// BankDrift lists the template keys (with server.timezone zone) bank no
+// longer holds as backsight set them (a hand edit in the UI, a server reset). A key matches when every
 // value the template sets is there: the server may add its own defaults.
-func BankDrift(ctx context.Context, c *hindsight.Client, bank string) ([]string, error) {
-	return DriftFrom(ctx, c, bank, bankTemplate())
+func BankDrift(ctx context.Context, c *hindsight.Client, bank, zone string) ([]string, error) {
+	return DriftFrom(ctx, c, bank, bankTemplate(zone))
 }
 
 // DriftFrom is BankDrift against another template's config keys (an

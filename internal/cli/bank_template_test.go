@@ -19,7 +19,7 @@ import (
 // it as applied, as that binary's bank apply left it.
 func olderTemplate(t *testing.T, home string) {
 	t.Helper()
-	old := server.Current()
+	old := server.Current("")
 	strategies := old.Config["retain_strategies"].(map[string]any)
 	delete(strategies, "subagent")
 	set := map[string]json.RawMessage{}
@@ -38,7 +38,7 @@ func olderTemplate(t *testing.T, home string) {
 	if err := state.Update(d, "test", func(s *state.State) error { s.BankConfigHash = old.Hash(); return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if old.Hash() == server.TemplateHash() {
+	if old.Hash() == server.TemplateHash("") {
 		t.Fatal("the older template hashes as this one")
 	}
 }
@@ -97,10 +97,10 @@ func TestClientInstallBringsTheBankToItsTemplate(t *testing.T) {
 	if s := installStepNamed(installSteps(t, out), "bank"); code != output.OK || s == nil || s.Status != "done" {
 		t.Fatalf("exit %d %+v\n%s", code, s, out)
 	}
-	if !hasSubagentStrategy(t) || recordedHash(t, home) != server.TemplateHash() {
+	if !hasSubagentStrategy(t) || recordedHash(t, home) != server.TemplateHash("") {
 		t.Errorf("subagent strategy %v, hash %s", hasSubagentStrategy(t), recordedHash(t, home))
 	}
-	if got, err := server.LoadApplied(pathsOf(home).BankTemplateFile()); err != nil || got.Hash() != server.TemplateHash() {
+	if got, err := server.LoadApplied(pathsOf(home).BankTemplateFile()); err != nil || got.Hash() != server.TemplateHash("") {
 		t.Errorf("record %v %v", got.Hash(), err)
 	}
 	// Then nothing is sent.
@@ -159,7 +159,7 @@ func TestUpdateApplySendsTheSubagentStrategy(t *testing.T) {
 	if code != output.OK || bins.ran("0.2.0 bank apply") != 1 || !hasApplyStep(env.Data.Steps, "bank", "done", "configured") {
 		t.Fatalf("exit %d calls %q\n%s%s", code, bins.calls, out, errOut)
 	}
-	if !hasSubagentStrategy(t) || recordedHash(t, home) != server.TemplateHash() {
+	if !hasSubagentStrategy(t) || recordedHash(t, home) != server.TemplateHash("") {
 		t.Errorf("after the update: subagent strategy %v, hash %s", hasSubagentStrategy(t), recordedHash(t, home))
 	}
 	if i, j := applyStepIndex(env.Data.Steps, "server"), applyStepIndex(env.Data.Steps, "bank"); i < 0 || j < i {
@@ -206,7 +206,7 @@ func TestRestoreAppliesTheTemplateOverTheArchivesSettings(t *testing.T) {
 		Data restoreResult `json:"data"`
 	}
 	_ = json.Unmarshal([]byte(out), &env)
-	if !hasApplyStep(env.Data.Steps, "bank", "done", "retain_strategies") || !hasSubagentStrategy(t) || recordedHash(t, home) != server.TemplateHash() {
+	if !hasApplyStep(env.Data.Steps, "bank", "done", "retain_strategies") || !hasSubagentStrategy(t) || recordedHash(t, home) != server.TemplateHash("") {
 		t.Errorf("steps %+v, subagent %v, hash %s", env.Data.Steps, hasSubagentStrategy(t), recordedHash(t, home))
 	}
 	if i, j := applyStepIndex(env.Data.Steps, "epoch"), applyStepIndex(env.Data.Steps, "bank"); i < 0 || j < i {
@@ -282,5 +282,57 @@ func TestClientInstallSkipsTheBankOnAClient(t *testing.T) {
 	}
 	if len(bankCalls) != 0 || hasSubagentStrategy(t) || recordedHash(t, home) != before {
 		t.Errorf("a client touched the bank: %v, hash %s", bankCalls, recordedHash(t, home))
+	}
+}
+
+// withZone points home's config at the fake server with server.timezone
+// zone ("" no key).
+func withZone(t *testing.T, home string, port int, zone string) {
+	t.Helper()
+	cfg := "[server]\nurl = \"http://127.0.0.1:" + strconv.Itoa(port) + "\"\nui_port = 19999\n"
+	if zone != "" {
+		cfg += "timezone = " + strconv.Quote(zone) + "\n"
+	}
+	if err := os.WriteFile(pathsOf(home).ConfigFile(), []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// server.timezone gives the bank its zone through bank apply, recorded
+// with the template; removing the key clears the zone backsight set, and
+// never one set on the server by hand.
+func TestServerTimezoneIsTheBanksZone(t *testing.T) {
+	home := devInstall(t, true)
+	port := fakeHindsight(t)
+	zoneOnServer := func() string { return string(bankOverrides("claude-memory", nil)["default_timezone"]) }
+
+	withZone(t, home, port, "Europe/Paris")
+	if code, out, errOut := run(t, "bank", "apply", "--json"); code != output.OK {
+		t.Fatalf("exit %d %s%s", code, out, errOut)
+	}
+	applied, err := server.LoadApplied(pathsOf(home).BankTemplateFile())
+	if zoneOnServer() != `"Europe/Paris"` || recordedHash(t, home) != server.TemplateHash("Europe/Paris") || err != nil || applied.Zone() != "Europe/Paris" {
+		t.Fatalf("zone %s, hash %s, record %q %v", zoneOnServer(), recordedHash(t, home), applied.Zone(), err)
+	}
+	if _, out, _ := run(t, "bank", "apply", "--plan", "--json"); !strings.Contains(out, `"would_send": false`) {
+		t.Errorf("the same zone would be sent again: %s", out)
+	}
+
+	withZone(t, home, port, "")
+	if _, out, _ := run(t, "bank", "apply", "--plan", "--json"); !strings.Contains(out, `"would_send": true`) {
+		t.Errorf("the key removed sends nothing: %s", out)
+	}
+	if code, out, errOut := run(t, "bank", "apply", "--json"); code != output.OK {
+		t.Fatalf("exit %d %s%s", code, out, errOut)
+	}
+	if zoneOnServer() != "" || recordedHash(t, home) != server.TemplateHash("") {
+		t.Errorf("the zone backsight set stays: %s, hash %s", zoneOnServer(), recordedHash(t, home))
+	}
+
+	set := bankOverrides("claude-memory", nil)
+	set["default_timezone"] = json.RawMessage(`"Asia/Tokyo"`) // by hand, on the server
+	bankOverrides("claude-memory", set)
+	if code, _, _ := run(t, "bank", "apply", "--force", "--json"); code != output.OK || zoneOnServer() != `"Asia/Tokyo"` {
+		t.Errorf("a zone set by hand was touched: exit %d, %s", code, zoneOnServer())
 	}
 }

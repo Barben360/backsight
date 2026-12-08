@@ -115,7 +115,7 @@ func TestBankApplyPlanSendsNothing(t *testing.T) {
 		t.Fatalf("apply: exit %d, calls %q\n%s", code, bankCalls, out)
 	}
 	treeChanged(t, "bank apply", before, treeOf(t, home))
-	if st, _ := state.Load(d.StateFile()); st.BankConfigHash != server.TemplateHash() {
+	if st, _ := state.Load(d.StateFile()); st.BankConfigHash != server.TemplateHash("") {
 		t.Errorf("apply recorded %q", st.BankConfigHash)
 	}
 }

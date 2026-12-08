@@ -1082,13 +1082,13 @@ func overridesOf(t *testing.T, config map[string]any) string {
 // server (bank apply --force, which overwrites those edits), and says
 // when it cannot tell (M5 review rules).
 func TestCheckBankConfigTellsAnOlderTemplateFromAServerChange(t *testing.T) {
-	current := server.Current()
-	older := server.Current()
+	current := server.Current("")
+	older := server.Current("")
 	strategies := older.Config["retain_strategies"].(map[string]any)
 	delete(strategies, "subagent") // the template before 0071 C5
-	edited := server.Current()
+	edited := server.Current("")
 	edited.Config["enable_observations"] = false
-	olderEdited := server.Current()
+	olderEdited := server.Current("")
 	delete(olderEdited.Config["retain_strategies"].(map[string]any), "subagent")
 	olderEdited.Config["retain_mission"] = "the user's own"
 	for _, tc := range []struct {
@@ -1129,11 +1129,50 @@ func TestCheckBankConfigTellsAnOlderTemplateFromAServerChange(t *testing.T) {
 	}
 }
 
+// server.timezone is part of the template the bank should hold: the
+// zone applied matches, a zone changed on the server warns, and a key set
+// since the last bank apply asks for one (the recorded template holds).
+func TestCheckBankConfigWithAZone(t *testing.T) {
+	paris, none := server.Current("Europe/Paris"), server.Current("")
+	tokyo := server.Current("Europe/Paris")
+	tokyo.Config["default_timezone"] = "Asia/Tokyo"
+	for _, tc := range []struct {
+		name     string
+		bank     map[string]any
+		recorded server.Template
+		status   Status
+		summary  string
+	}{
+		{"applied", paris.Config, paris, OK, "match"},
+		{"changed on the server", tokyo.Config, paris, Warn, "changed on the server"},
+		{"key set since the last apply", none.Config, none, Warn, "an older backsight template"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			srv := fakeServerWith(t, map[string]reply{"/v1/default/banks/coding-agent%3A%3Amemoire/config": {200, overridesOf(t, tc.bank)}})
+			put(t, f.env.Dirs.ConfigFile(), "[server]\nurl = "+testtool.TOMLStr(srv.URL)+"\nbank = \"coding-agent::memoire\"\ntimezone = \"Europe/Paris\"\n", 0o600)
+			put(t, f.env.Dirs.SecretsFile(), "api_key = \"fakevalue\"\n", 0o600)
+			if err := state.Save(f.env.Dirs.StateFile(), state.State{SchemaVersion: state.SchemaVersion, BankConfigHash: tc.recorded.Hash()}); err != nil {
+				t.Fatal(err)
+			}
+			raw, _ := json.Marshal(tc.recorded)
+			put(t, f.env.Dirs.BankTemplateFile(), string(raw), 0o600)
+			c := check(t, f.run(), "bank-config")
+			if c.Status != tc.status || !strings.Contains(c.Summary, tc.summary) {
+				t.Errorf("%+v", c)
+			}
+			if tc.status == Warn && !strings.Contains(c.Detail, "default_timezone") {
+				t.Errorf("the zone is not named: %+v", c)
+			}
+		})
+	}
+}
+
 // On a client of a shared server the bank's settings are its host's: the
 // check is info, says how they compare with this backsight's template,
 // and its fix runs on the host. Nothing local (the recorded hash) counts.
 func TestBankConfigOnAClientIsInfo(t *testing.T) {
-	current, edited := server.Current(), server.Current()
+	current, edited := server.Current(""), server.Current("")
 	edited.Config["enable_observations"] = false
 	for _, tc := range []struct {
 		name   string
