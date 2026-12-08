@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -618,6 +619,45 @@ func TestExtractionOf(t *testing.T) {
 	}
 	if w := []string{"Oct 5", "101 tokens", "10 tokens", "20 tokens", "408 tokens"}; !slices.Equal(firstDay, w) {
 		t.Errorf("first day %v, want %v", firstDay, w)
+	}
+}
+
+// #375: the Cost page's token chart writes its value-axis labels in full,
+// numbers and unit, inside the svg, however many tokens a day spent.
+func TestExtractionTickLabelsAreNotClipped(t *testing.T) {
+	rows := []metrics.ExtractionRow{
+		{Day: "2026-10-05", Operation: "retain", Input: 12345678}, {Day: "2026-10-06", Operation: "consolidation", Input: 900000, Output: 40000},
+		{Day: "2026-10-07", Operation: "retain", Input: 3000000, Output: 120000},
+	}
+	out := string(extractionOf(en, "", rows))
+	ticks := regexp.MustCompile(`<text class="ta-e" x="([\d.]+)" y="[\d.]+">([^<]*)</text>`).FindAllStringSubmatch(out, -1)
+	grid := regexp.MustCompile(`<line class="gl" x1="([\d.]+)"`).FindStringSubmatch(out)
+	if len(ticks) != 5 || grid == nil {
+		t.Fatalf("%d tick labels, gridline %v: %.400s", len(ticks), grid, out)
+	}
+	plot, _ := strconv.ParseFloat(grid[1], 64)
+	for _, m := range ticks {
+		x, _ := strconv.ParseFloat(m[1], 64)
+		if !strings.HasSuffix(m[2], " tokens") || m[2] == " tokens" {
+			t.Errorf("tick %q lacks its number or unit", m[2])
+		}
+		// The width in Noto Sans at 12 px, the dashboard's system-ui here, as headless
+		// Chrome measures it, rounded up: 3.3 a space or a comma, 4.4 a "t", 7.5 a digit
+		// or another letter of "k tokens" ("20,000 k tokens" draws 88.1 wide).
+		w := 0.0
+		for _, r := range m[2] {
+			switch r {
+			case ' ', ',', '.':
+				w += 3.3
+			case 't':
+				w += 4.4
+			default:
+				w += 7.5
+			}
+		}
+		if x-w < 0 || x >= plot {
+			t.Errorf("tick %q spans %.1f to %.1f: clipped by the svg's left edge or over the plot at %.1f", m[2], x-w, x, plot)
+		}
 	}
 }
 
@@ -1274,7 +1314,7 @@ func TestCostThisPCIsUnchanged(t *testing.T) {
 			t.Errorf("the main of this PC's page changed: sha256 %s, want %s", sum, want)
 		}
 	}
-	pin(plain, "41f2587a3908d2d7a60981667504b944e8cd119e1c3f4b8cb6b9ac8e4e214b4e")
+	pin(plain, "caafef0e54b41e22569d7f64fcb7bd012d85a1ecc7f8bd06866b6e95c337c31c")
 	pin(render(false, nil), "7ab9cc687f2ecad7226e6646a6847c1fece20d173e693e59f56e77097852f4ba")
 	// The latency card of this PC's page is still two lines and the limit.
 	n := parseHTML(t, plain)

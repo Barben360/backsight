@@ -93,12 +93,13 @@ func (c Stack) title(d stackData, j int) string {
 // draw writes, then the hit rects, and wraps them in the figure.
 func (c Stack) frame(d stackData, top float64, centre func(j int) float64, hit func(j int) (x0, x1 float64), draw func(b *strings.Builder)) template.HTML {
 	W := float64(c.Size.W)
-	left, right := plotL, W-8
+	ticks, left := c.axis(top)
+	right := W - 8
 	var b strings.Builder
 	for g := 0; g <= 4; g++ {
 		gy := plotBase - float64(g)*plotH/4
 		b.WriteString(`<line class="gl" x1="` + f(left) + `" x2="` + f(right) + `" y1="` + f(gy) + `" y2="` + f(gy) + `"></line>`)
-		b.WriteString(`<text class="ta-e" x="38" y="` + f(gy+4) + `">` + esc(c.Fmt.format(top/4*float64(g))) + `</text>`)
+		tick(&b, left, gy, ticks[g])
 	}
 	ov := newOverlay(c.Markers, c.Bands, c.SourceAt, len(c.X))
 	ov.draw(&b, left, right, centre, hit)
@@ -144,6 +145,13 @@ func (c Stack) frame(d stackData, top float64, centre func(j int) float64, hit f
 		tableData{head: head, rows: rows, more: c.More}))
 }
 
+// axis is the value-axis labels of a stack whose axis spans 0..top, and the
+// plot's left edge that leaves them room.
+func (c Stack) axis(top float64) ([]string, float64) {
+	ticks := quarterTicks(c.Fmt, top)
+	return ticks, axisLeft(ticks)
+}
+
 // r1 rounds to the one decimal geometry is written with.
 func r1(x float64) float64 {
 	if !finite(x) {
@@ -160,8 +168,9 @@ func (c Stack) Bars() template.HTML {
 	}
 	m := len(d.xs)
 	W := float64(c.Size.W)
-	left, right := plotL, W-8
 	top := niceMax(d.max)
+	_, left := c.axis(top)
+	right := W - 8
 	y := func(v float64) float64 { return plotBase - clamp(v/top, 0, 1)*plotH }
 	slot := (right - left) / float64(m)
 	// a bar is at least 1 unit wide so a bucket never vanishes.
@@ -251,8 +260,9 @@ func (c Stack) Area() template.HTML {
 	}
 	m := len(d.xs)
 	W := float64(c.Size.W)
-	left, right := plotL, W-8
 	top := niceMax(d.max)
+	_, left := c.axis(top)
+	right := W - 8
 	y := func(v float64) float64 { return plotBase - clamp(v/top, 0, 1)*plotH }
 	step := right - left - 16
 	if m > 1 {

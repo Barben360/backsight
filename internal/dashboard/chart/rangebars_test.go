@@ -59,9 +59,10 @@ func TestRangeBarsChart(t *testing.T) {
 		near(t, fmt.Sprintf("ring %d x", i), num(t, rings[i][1]), num(t, bars[i][1])+num(t, bars[i][3])/2)
 	}
 	// The watch line is at 2.0 s and the limit at 2.5 s, with block 3's dashes, and the limit says so.
+	// The plot starts at 53, right of its widest tick label, "100 ms" (#375).
 	must(t, out,
-		fmt.Sprintf(`<line class="thr-w" x1="44.0" x2="552.0" y1="%.1f" y2="%.1f"></line>`, rbWant(2000), rbWant(2000)),
-		fmt.Sprintf(`<line class="thr" x1="44.0" x2="552.0" y1="%.1f" y2="%.1f"></line>`, rbWant(2500), rbWant(2500)),
+		fmt.Sprintf(`<line class="thr-w" x1="53.0" x2="552.0" y1="%.1f" y2="%.1f"></line>`, rbWant(2000), rbWant(2000)),
+		fmt.Sprintf(`<line class="thr" x1="53.0" x2="552.0" y1="%.1f" y2="%.1f"></line>`, rbWant(2500), rbWant(2500)),
 		`>2.5 s</text>`)
 	// Text is the stylesheet's 12 px at 1:1: the half-width viewBox, never a wider one scaled down.
 	must(t, out, `viewBox="0 0 560 230"`, `class="vb560"`)

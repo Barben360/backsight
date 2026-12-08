@@ -90,11 +90,12 @@ func (c Hist) HTML() template.HTML {
 		return template.HTML(emptyHTML(c.Empty))
 	}
 	W := float64(c.Size.W)
-	left, right := plotL, W-8
+	ymax := math.Ceil(float64(max)/4) * 4
+	ticks := quarterTicks(c.Fmt, ymax)
+	left, right := axisLeft(ticks), W-8
 	m := len(bins)
 	slot := (right - left) / float64(m)
 	bw := math.Max(slot-4, 1)
-	ymax := math.Ceil(float64(max)/4) * 4
 	usable := plotBase - histTop - histHead
 	y := func(v float64) float64 { return plotBase - clamp(v/ymax, 0, 1)*usable }
 	cls := known(c.Class)
@@ -106,7 +107,7 @@ func (c Hist) HTML() template.HTML {
 	for g := 0; g <= 4; g++ {
 		gy := y(ymax * float64(g) / 4)
 		b.WriteString(`<line class="gl" x1="` + f(left) + `" x2="` + f(right) + `" y1="` + f(gy) + `" y2="` + f(gy) + `"></line>`)
-		b.WriteString(`<text class="ta-e" x="38" y="` + f(gy+4) + `">` + esc(c.Fmt.format(ymax*float64(g)/4)) + `</text>`)
+		tick(&b, left, gy, ticks[g])
 	}
 	focus := m <= FocusMax
 	for j, bin := range bins {
