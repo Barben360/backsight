@@ -30,8 +30,9 @@ type bulkBank struct {
 	live, archive []bulkMem
 	writes        []string // METHOD path body, in order
 	banks         map[string]bool
-	failPatch     string // a PATCH of this memory answers 500
-	lockHeld      int    // writes made while forget --purge held the maintenance lock
+	failPatch     string         // a PATCH of this memory answers 500
+	deadlocks     map[string]int // a PATCH of this memory answers a deadlock 500, this many times (< 0: always)
+	lockHeld      int            // writes made while forget --purge held the maintenance lock
 	lockPath      string
 }
 
@@ -136,6 +137,9 @@ func (b *bulkBank) answer(w http.ResponseWriter, r *http.Request) bool {
 		switch {
 		case id == b.failPatch:
 			w.WriteHeader(http.StatusInternalServerError)
+		case b.deadlocks[id] != 0:
+			b.deadlocks[id]--
+			http.Error(w, `{"detail":"deadlock detected\nDETAIL:  Process 104 waits for ShareLock on transaction 2205; blocked by process 106."}`, http.StatusInternalServerError)
 		case i < 0:
 			w.WriteHeader(http.StatusNotFound)
 		case b.live[i].Type == "observation":
@@ -340,6 +344,47 @@ func TestForgetProjectCutShortIsResumable(t *testing.T) {
 	b.failPatch = ""
 	if code, env, out := forgetProject(t, "--project", "billing", "--answer", "confirm_project=billing"); code != output.OK || env.Data.Retired != 1 || len(b.live) != 0 {
 		t.Errorf("resume: exit %d\n%s", code, out)
+	}
+}
+
+// A retirement the server's database rolled back (a deadlock with the
+// bank's consolidation) is sent again: the run finishes (issue 436).
+func TestForgetProjectRetriesARolledBackRetirement(t *testing.T) {
+	home := devInstall(t, true)
+	b := newBulkBank(t, home)
+	b.add(false, "f1", "world", "conversation:s1", billing)
+	b.add(false, "f2", "world", "conversation:s1", billing)
+	b.deadlocks = map[string]int{"f2": 1}
+	code, env, out := forgetProject(t, "--project", "billing", "--answer", "confirm_project=billing")
+	if code != output.OK || env.Data.Retired != 2 || len(b.live) != 0 {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	if n := len(b.writesMatching("PATCH /memories/f2 ")); n != 2 {
+		t.Errorf("%d PATCHes of f2, want 2 (one deadlock, one retry)", n)
+	}
+}
+
+// A deadlock every time: a few attempts, then the same partial exit and
+// resume as any server error, with or without --purge.
+func TestForgetProjectStopsOnARepeatedDeadlock(t *testing.T) {
+	for _, purge := range []bool{false, true} {
+		home := devInstall(t, true)
+		b := newBulkBank(t, home)
+		b.add(false, "f1", "world", "conversation:s1", billing)
+		b.add(false, "f2", "world", "conversation:s2", billing)
+		b.deadlocks = map[string]int{"f2": -1}
+		args, resume := []string{"--project", "billing", "--answer", "confirm_project=billing"}, "backsight forget --project billing --answer confirm_project=billing"
+		if purge {
+			args, resume = append(args, "--purge"), "backsight forget --project billing --purge --answer confirm_project=billing"
+		}
+		code, env, out := forgetProject(t, args...)
+		if code != output.Partial || env.Error == nil || env.Error.Resume != resume ||
+			!strings.Contains(env.Error.Message, "deadlock detected") {
+			t.Fatalf("purge %v: exit %d\n%s", purge, code, out)
+		}
+		if n := len(b.writesMatching("PATCH /memories/f2 ")); n != 3 {
+			t.Errorf("purge %v: %d PATCHes of f2, want 3", purge, n)
+		}
 	}
 }
 
