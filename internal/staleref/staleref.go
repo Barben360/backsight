@@ -257,13 +257,18 @@ func Tags(text string) []Tag {
 var (
 	releaseWord    = regexp.MustCompile(`(?i)\b(?:releases?|released|releasing|publish(?:es|ed|ing)?|unreleased|unpublished)\b`)
 	versionContext = regexp.MustCompile(`(?i)\b(?:since|after|before|until|from|in|on|to|than|vs|of|between)[ \t]+(?:(?:release|version|tag)[ \t]+)?$`)
+	// releaseOf: "of" or "in" that names the release itself ("release of
+	// v1.9.0", "in release v1.9.0"), no point in time
+	releaseOf = regexp.MustCompile(`(?i)(?:\b(?:releases?|publication)[ \t]+(?:of|in)[ \t]+|\b(?:of|in)[ \t]+(?:the[ \t]+)?(?:release|tag)[ \t]+)$`)
 )
 
 // ReleaseTags lists the version tags text speaks of as releases, in
 // order, each once: a tag in a sentence that names a release, or right
 // after one that does ("Verify the latest release. Records show v1.4.0"),
 // unless the words before it make it a point in time or a range ("a
-// regression since v1.8.0"). A tag cited otherwise is context, no item.
+// regression since v1.8.0"; "release of v1.9.0" and "in release v1.9.0"
+// name the release). A tag cited as context in a sentence that also names
+// a release still counts: words only. A tag cited otherwise is context, no item.
 func ReleaseTags(text string) []Tag {
 	var names []string
 	prevRelease := false
@@ -271,7 +276,8 @@ func ReleaseTags(text string) []Tag {
 		sent := text[s[0]:s[1]]
 		release := releaseWord.MatchString(sent)
 		for _, m := range tagRef.FindAllStringSubmatchIndex(sent, -1) {
-			if (release || prevRelease) && !versionContext.MatchString(sent[:m[4]]) {
+			before := sent[:m[4]]
+			if (release || prevRelease) && (!versionContext.MatchString(before) || releaseOf.MatchString(before)) {
 				names = append(names, sent[m[4]:m[5]])
 			}
 		}
