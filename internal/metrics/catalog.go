@@ -120,7 +120,7 @@ var Catalog = withDrills([]Def{
 		CI: "none", Scope: "machine", Source: "journal", Dev: true, Family: "quality", Series: "daily", Command: "backsight stats quality --dev",
 		Extra:      []string{"unknown", "shown", "forgotten", "pending", "path"},
 		Question:   "When memory is sure of itself, is it right?",
-		Definition: "Settled shows credited as used or confirmed, out of shows credited or confidently missed, for the prompt path by default. A show counts as credited when its session marked its memory used or confirmed then or later, even when that credit went to a later show of it. Shows with an unknown outcome, shows of memories forgotten since, and shows still pending are reported beside it.",
+		Definition: "Settled shows credited as used or confirmed, out of shows credited or confidently missed, for the prompt path by default. A show settled as missed or only shown counts as credited when its session marked its memory used or confirmed then or later, even after the show settled (recall's boost counts only a use reported before that). Shows with an unknown outcome, shows of memories forgotten since, and shows still pending are reported beside it.",
 		Action:     "Confident rankings that go unused mean the ranking over-trusts some memories.",
 	},
 	{
@@ -136,7 +136,7 @@ var Catalog = withDrills([]Def{
 		CI: "none", Scope: "machine", Source: "journal", Dev: true, Family: "quality", Series: "none", Command: "backsight stats quality --dev",
 		Extra:      []string{"by_path"},
 		Question:   "Which way of showing memory pays off?",
-		Definition: "The share of confidently ranked memories that were used, for each way memory is shown (prompt, search and others), a show counting as used when its session marked its memory used or confirmed then or later. Each path needs its own 20 shows.",
+		Definition: "The share of confidently ranked memories that were used, for each way memory is shown (prompt, search and others). A show settled as missed or only shown counts as used when its session marked its memory used or confirmed then or later, even after the show settled (recall's boost counts only a use reported before that); a briefing show counts only the uses reported for it. Each path needs its own 20 shows.",
 		Action:     "Shows which channel earns its place and which one does not.",
 	},
 	{

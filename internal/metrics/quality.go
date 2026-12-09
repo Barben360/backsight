@@ -58,19 +58,26 @@ func notPage(col string) string {
 
 // creditedInSession is the SQL test that the show aliased a (columns
 // session, memory_id, ts) has a used or confirmed credit of its session
-// naming its memory at or after it, in any turn, by any agent: credit per
-// session, as used.by_source counts it (issue 399).
+// naming its memory at or after it, in any turn, by any agent (issue 399).
+// used.by_source asks the same of a memory's first show of its session;
+// this asks it of every show.
 func creditedInSession(a string) string {
 	return `EXISTS (SELECT 1 FROM credits c WHERE c.session = ` + a + `.session AND c.memory_id = ` + a + `.memory_id
                AND c.verdict IN ('used', 'confirmed') AND c.ts >= ` + a + `.ts)`
 }
 
 // perSession is a show's settle outcome as the per-path figures count it
-// (issue 399): a settled show, unless forgotten, whose memory its session
-// credited at or after it (creditedInSession) counts as a credit, though
-// the settle gave that credit to a later show of the memory.
-func perSession(outcome sql.NullString, credited bool) sql.NullString {
-	if credited && outcome.Valid && outcome.String != feedback.OutcomeForgotten {
+// (issue 399), following the settle's rule: a show on path settled
+// confident_miss or shown whose memory its session credited at or after
+// it (credited: creditedInSession) counts as a credit, the settle having
+// given that credit to a later show of the memory. Unknown and forgotten
+// shows keep their outcome, and so does a briefing show: used.by_path's
+// briefing value counts only credits the settle gave the briefing show
+// itself (the before/after measure of decision 0096 §6). The figures count
+// a later credit even after the show settled; the ledger does not (late).
+func perSession(outcome sql.NullString, path string, credited bool) sql.NullString {
+	if credited && path != "briefing" && outcome.Valid &&
+		(outcome.String == feedback.OutcomeMiss || outcome.String == feedback.OutcomeShown) {
 		return sql.NullString{String: feedback.OutcomeCredit, Valid: true}
 	}
 	return outcome
@@ -372,7 +379,7 @@ WHERE s.ts >= ? AND s.ts < ? AND s.key IS NOT NULL AND COALESCE(s.path, '') <> ?
 			continue
 		}
 		seen[key] = true
-		perPath := perSession(outcome, later)
+		perPath := perSession(outcome, p, later)
 		add := func(a *shareAcc) {
 			switch {
 			case !perPath.Valid:

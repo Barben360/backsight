@@ -1137,3 +1137,50 @@ func TestPerPathCountsCreditPerSession(t *testing.T) {
 		t.Errorf("outcome mix used %d ignored %d shown only %d, want 4, 3, 0", mix.Used, mix.Ignored, mix.ShownOnly)
 	}
 }
+
+// TestPerSessionFollowsTheSettleRule (issue 399): only a show settled
+// confident_miss or shown becomes a credit when its session credits its
+// memory at or after it. On the prompt path: a miss credited at the
+// show's very instant counts (1/1); a forgotten show and an unknown one,
+// each credited a minute later, keep their outcome. A briefing show
+// settled shown, its memory then credited through a search, stays shown:
+// the briefing path has no decided show.
+func TestPerSessionFollowsTheSettleRule(t *testing.T) {
+	x := newFx(t, fxNow)
+	out := map[string]string{}
+	for i, c := range []struct{ session, outcome string }{
+		{"instant", feedback.OutcomeMiss}, {"forgotten", feedback.OutcomeForgotten}, {"unknown", feedback.OutcomeUnknown},
+	} {
+		at := hoursAgo(i + 1)
+		x.turnEvent(at.Add(-time.Second), c.session, "alpha")
+		out[x.shows(at, c.session, fxTurn, "", "alpha", "prompt", "", "m"+c.session)[0]] = c.outcome
+		late := at.Add(time.Minute)
+		if c.session == "instant" {
+			late = at
+		}
+		x.credit(late, c.session, "", "alpha", "used", "m"+c.session)
+	}
+	at := hoursAgo(5)
+	x.turnEvent(at.Add(-time.Second), "brief", "alpha")
+	out[x.shows(at, "brief", fxTurn, "", "alpha", "briefing", "", "mb")[0]] = feedback.OutcomeShown
+	out[x.shows(at.Add(time.Minute), "brief", fxTurn, "", "alpha", "search", "", "mb")[0]] = feedback.OutcomeCredit
+	x.credit(at.Add(2*time.Minute), "brief", "", "alpha", "used", "mb")
+	x.settle(fxNow.Add(-time.Minute), out)
+
+	r := x.run("quality", x.query(7))
+	s := r.Metrics["used.share_confident"]
+	if num(s) != 1 || den(s) != 1 || s.Extra["forgotten"] != int64(1) || s.Extra["unknown"] != int64(1) {
+		t.Errorf("share confident = %d/%d forgotten %v unknown %v, want 1/1, 1 forgotten, 1 unknown", num(s), den(s), s.Extra["forgotten"], s.Extra["unknown"])
+	}
+	bp, _ := r.Metrics["used.by_path"].Extra["by_path"].(map[string]pathStat)
+	if b, ok := bp["briefing"]; ok {
+		t.Errorf("by_path.briefing = %d/%d, want no decided briefing show", b.Num, b.Den)
+	}
+	var mix OutcomeDay
+	for _, d := range r.Tables.OutcomeMix {
+		mix.Used, mix.NotDeclared, mix.ShownOnly = mix.Used+d.Used, mix.NotDeclared+d.NotDeclared, mix.ShownOnly+d.ShownOnly
+	}
+	if mix.Used != 2 || mix.NotDeclared != 1 || mix.ShownOnly != 1 {
+		t.Errorf("outcome mix used %d not declared %d shown only %d, want 2, 1, 1", mix.Used, mix.NotDeclared, mix.ShownOnly)
+	}
+}

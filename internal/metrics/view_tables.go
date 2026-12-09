@@ -144,8 +144,9 @@ func lately(e env, w Window) ([]SessionRow, error) {
 }
 
 // outcomeMix is the outcome of the shows of w per day (or hour) of their
-// show time: used (settled credit, or a settled show whose memory its
-// session credited at or after it: perSession), ignored (confident_miss), not declared
+// show time: used (settled credit, or a show settled confident_miss or
+// shown whose memory its session credited at or after it: perSession),
+// ignored (confident_miss), not declared
 // (unknown), shown only (shown), pending (not settled yet); forgotten
 // shows are left out (used.share_confident counts them). The shows are
 // those of the query's path, every path but the sources answers when it
@@ -202,7 +203,7 @@ GROUP BY s.key`,
 		if err := rows.Scan(&key, &path, &ts, &outcome, &later); err != nil {
 			return nil, err
 		}
-		outcome = perSession(outcome, later)
+		outcome = perSession(outcome, path, later)
 		i := bucketIndex(buckets, time.UnixMilli(ts).In(w.Loc))
 		if i < 0 {
 			continue
