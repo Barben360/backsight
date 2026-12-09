@@ -48,7 +48,7 @@ import (
 //	argline                  print the arguments joined by spaces, then a newline
 //	cwd                      print the working directory and a newline
 //	exit <code>              exit now with the code, skipping Stdout and Stderr
-//	waitfile <path>          wait until the file exists (a process that runs until told to stop)
+//	waitfile <path>          wait until the file exists; exit if its directory is gone
 //	nofile <path> <code>     exit now with the code when the file does not exist
 //	pid <path>               append this process's PID and a newline to the file
 //	ignoresignals            ignore interrupts from now on (SIGINT, SIGTERM; CTRL_BREAK on Windows)
@@ -308,9 +308,15 @@ func (s spec) step(step string, args []string, stdin io.Reader, stdout, stderr i
 		n, _ := strconv.Atoi(f[1])
 		return n, true
 	case "waitfile":
+		dir := filepath.Dir(f[1])
 		for {
 			if _, err := os.Stat(f[1]); err == nil {
 				break
+			}
+			// TempDir cleanup may remove the stop file before a detached
+			// child sees it. Once the directory is gone, stop the fake.
+			if _, err := os.Stat(dir); os.IsNotExist(err) {
+				return 0, true
 			}
 			time.Sleep(10 * time.Millisecond)
 		}

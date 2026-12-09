@@ -184,6 +184,31 @@ func TestFakeWaitsForAFileAndRecordsItsPID(t *testing.T) {
 	}
 }
 
+// Removing a test's TempDir can remove the stop file before a detached
+// child sees it. The child must exit even if it misses that file.
+func TestFakeStopsWhenWaitfileDirectoryIsRemoved(t *testing.T) {
+	dir := t.TempDir()
+	waitDir := t.TempDir()
+	ready := filepath.Join(dir, "ready")
+	path := Write(t, dir, "child", Fake{Script: "write " + ready + " x\nwaitfile " + filepath.Join(waitDir, "stop") + "\nexit 1"})
+	cmd := exec.CommandContext(t.Context(), path)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		if _, err := os.Stat(ready); err == nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := os.Remove(waitDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("after removing waitfile directory: %v", err)
+	}
+}
+
 // start runs another program and goes on: the fake exits while its child
 // still runs (a postmaster's backend).
 func TestFakeStartsAChildItDoesNotWaitFor(t *testing.T) {
@@ -191,9 +216,8 @@ func TestFakeStartsAChildItDoesNotWaitFor(t *testing.T) {
 	pids, stop := filepath.Join(dir, "child.pids"), filepath.Join(dir, "stop")
 	child := Write(t, dir, "child", Fake{Script: "pid " + pids + "\nwaitfile " + stop})
 	parent := Write(t, dir, "parent", Fake{Script: "start " + child + "\nstdout started"})
-	// The child stopped and gone before TempDir's removal: Windows cannot
-	// remove a running program. Removed once it exits, whatever the time
-	// it takes.
+	// Windows cannot remove a running program. On Unix the unlink can
+	// succeed sooner; the child also exits if TempDir removes stop first.
 	t.Cleanup(func() {
 		_ = os.WriteFile(stop, nil, 0o644)
 		for {
