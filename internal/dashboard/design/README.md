@@ -41,7 +41,7 @@ Method: every category set was run through the dataviz skill's validator (`valid
 |---|---|---|---|---|
 | Where memory went: used, shown then ignored, not declared, shown only | light | #2A78D6 #D9581E #48505A #8A949E | 10.7 (tritan) | 16.8 |
 | same | dark | #3987E5 #D95926 #A3ACB6 #6B7480 | 12.1 (protan) | 15.5 |
-| Kinds: summary, fact about you and your work, fact from a session | light | #7A4FD0 #138A72 #C76A1A | 10.0 (protan) | 22.2 |
+| Kinds: summary, fact, agent action | light | #7A4FD0 #138A72 #C76A1A | 10.0 (protan) | 22.2 |
 | same | dark | #9085E9 #1FA58A #C97B2E | 8.9 (tritan) | 20.7 |
 | Sessions sent: sent, queued, set aside, failed | light | #2A78D6 #8A949E #B07C00 #C4314F | 9.8 (deutan) | 15.3 |
 | same | dark | #3987E5 #6B7480 #C99A1E #FF8A8A | 7.1 (tritan, set aside vs failed) | 15.5 |
@@ -78,8 +78,8 @@ Graphic contrast of category fills against the card surface (requirement 3:1):
 | not declared | 8.17 | 7.52 |
 | shown only / queued | 3.08 | 3.65 |
 | summary | 5.45 | 5.53 |
-| fact about you and your work | 4.28 | 5.61 |
-| fact from a session | 3.81 | 5.24 |
+| fact | 4.28 | 5.61 |
+| agent action | 3.81 | 5.24 |
 | set aside after an error | 3.67 | 6.69 |
 | failed | 5.39 | 7.62 |
 

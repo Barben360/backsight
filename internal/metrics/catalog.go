@@ -257,7 +257,7 @@ var Catalog = withDrills([]Def{
 		CI: "none", Scope: "server", Source: "server", Family: "bank", Series: "none", Command: "backsight stats bank",
 		Extra:      []string{"world", "experience", "observation", "documents", "links"},
 		Question:   "How many memories are stored?",
-		Definition: "Memories by kind (facts about you and your work, facts from sessions, summaries) and the documents they come from.",
+		Definition: "Memories by kind (facts, agent actions, summaries) and the documents they come from. Agent actions are the facts the server's model read as something the agent did itself; the split follows that model, not where a fact came from.",
 		Action:     "No judgement; small memory explains a low share of prompts that got memory.",
 	},
 	{

@@ -136,8 +136,8 @@ body{margin:0}
         </svg>
         <div class="legend">
           <span><i class="sw f-summary"></i>summary <b class="num">{{g.k1}}</b></span>
-          <span><i class="sw f-about"></i>fact about you and your work <b class="num">{{g.k2}}</b></span>
-          <span><i class="sw f-session"></i>fact from a session <b class="num">{{g.k3}}</b></span>
+          <span><i class="sw f-about"></i>fact <b class="num">{{g.k2}}</b></span>
+          <span><i class="sw f-session"></i>agent action <b class="num">{{g.k3}}</b></span>
         </div>
       </div>
       <div class="glance-look">
@@ -225,7 +225,7 @@ class Component extends DCLogic {
       ? { total: '38', growth: '+38 in the last 7 days', k1: '0', k2: '12', k3: '26', w1: 0, x2: 0, w2: 31.6, x3: 32.1, w3: 67.9, hasBadges: false, noBadges: true }
       : { total: '1,284', growth: '+46 in the last 7 days · 286 documents', k1: '212', k2: '431', k3: '641', w1: 16.5, x2: 17, w2: 33.1, x3: 50.6, w3: 49.4, hasBadges: true, noBadges: false };
     g.down = sc === 'serverdown';
-    g.aria = 'Memories by kind: ' + g.k1 + ' summaries, ' + g.k2 + ' facts about you and your work, ' + g.k3 + ' facts from a session';
+    g.aria = 'Memories by kind: ' + g.k1 + ' summaries, ' + g.k2 + ' facts, ' + g.k3 + ' agent actions';
     return {
       theme, scenario: sc, dev: dev, filter, filtered: !!filter,
       scope: sc === 'serverdown' ? 'serverdown' : 'ok',

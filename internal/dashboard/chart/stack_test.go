@@ -191,8 +191,8 @@ func thirty() Stack {
 	return Stack{
 		Label: "New memories", Size: Half, XName: "Day", X: x, Fmt: plain, Empty: "x",
 		Parts: []Series{{Name: "summary", Class: "f-summary", Y: counts(a...)},
-			{Name: "fact about you and your work", Class: "f-about", Y: counts(b...)},
-			{Name: "fact from a session", Class: "f-session", Y: counts(c...)}},
+			{Name: "fact", Class: "f-about", Y: counts(b...)},
+			{Name: "agent action", Class: "f-session", Y: counts(c...)}},
 	}
 }
 
@@ -205,7 +205,7 @@ func TestAreaHasOneHitPerPosition(t *testing.T) {
 	if len(hits) != 30 {
 		t.Fatalf("hit rects = %d, want 30", len(hits))
 	}
-	must(t, hits[0], `<title>Oct 1 · summary: 1, fact about you and your work: 2, fact from a session: 3</title>`)
+	must(t, hits[0], `<title>Oct 1 · summary: 1, fact: 2, agent action: 3</title>`)
 	for _, m := range regexp.MustCompile(`<path class="seg [^"]*" d="([^"]*)"`).FindAllStringSubmatch(out, -1) {
 		if !strings.HasPrefix(m[1], "M ") || strings.HasSuffix(m[1], "Z") == false || strings.Contains(m[1], "NaN") {
 			t.Errorf("path data: %q", m[1])

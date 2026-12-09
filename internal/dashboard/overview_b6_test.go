@@ -160,8 +160,8 @@ func TestHelpedStates(t *testing.T) {
 			t.Fatalf("%d rows, want 3", len(lis))
 		}
 		want := []string{
-			"1 7f3a9c21 backsight · fact about you and your work used 6 of 9 shown Show text",
-			"2 b20e5d47 project-d-shared-fronte… · fact from a session used 4 of 11 shown Show text",
+			"1 7f3a9c21 backsight · fact used 6 of 9 shown Show text",
+			"2 b20e5d47 project-d-shared-fronte… · agent action used 4 of 11 shown Show text",
 			"3 4c81f0a3 project-a · summary used 3 of 3 shown Show text",
 		}
 		if got := texts(lis); !slices.Equal(got, want) {

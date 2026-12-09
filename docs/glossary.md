@@ -18,6 +18,8 @@ One thing the server remembers: a short fact in English, tagged with its project
 
 Short for **raw fact**: what extraction writes from one document, one durable statement with a kind (decision, correction, convention, pitfall, state, lesson, plan) and a date. `memory_store` and `backsight store` take every kind but `plan`: plans come from the sessions. Facts you or Claude store with `backsight store` or `memory_store` are raw facts too.
 
+The server also gives each raw fact one of two types, and `backsight stats bank` and the dashboard count them apart. An **agent action** (the server's `experience`) is a fact the extraction model read as something the agent did itself ("I changed the retry delay"); a **fact** (the server's `world`) is everything else, rules and decisions stated in a session included. Both come from the same documents, sessions mostly. The split is the model's judgement, so it moves when the extraction model changes. backsight treats both types alike: recall reads observations, and falls back to both types together.
+
 ## Observation
 
 A memory the server consolidates from several raw facts on one subject, and updates as new facts arrive: one observation per subject, holding its current value, since when, and the value it replaced. Most memories that recall returns are observations.
