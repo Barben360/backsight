@@ -292,13 +292,20 @@ func ReleaseTags(text string) []Tag {
 	return out
 }
 
+// doneClaims say an item was merged, closed or delivered since. A verb
+// may join the merge ("was applied and merged", "reviewed and
+// squash-merged"): the match then starts at that verb or the word before
+// it, so a negation before either ("has not been reviewed and merged")
+// still reads as not done. "is superseded" needs no "by": a correction
+// saying the note it replaces is superseded holds its own update.
 var doneClaims = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)\b(?:was|were|been|is|are|got|later|then|since|now|finally|already)[ \t]+(?:squash-)?merged\b`),
-	regexp.MustCompile(`(?i)\bsquash-merged\b`),
+	regexp.MustCompile(`(?i)\b(?:was|were|been|is|are|got|later|then|since|now|finally|already)[ \t]+(?:\w+ed[ \t]+and[ \t]+)?(?:squash-)?merged\b`),
+	regexp.MustCompile(`(?i)\b(?:\w+ed[ \t]+and[ \t]+)?squash-merged\b`),
 	regexp.MustCompile(`(?i)\bmerged[ \t]+(?:into|to)[ \t]+\w`),
 	regexp.MustCompile(`(?i)\bmerged[ \t]+as[ \t]+(?:commit[ \t]+)?[0-9a-f]{7,}\b`),
 	regexp.MustCompile(`(?i)\bno longer[ \t]+(?:an?[ \t]+)?open\b`),
 	regexp.MustCompile(`(?i)\b(?:resolved|fixed|superseded|replaced)[ \t]+by\b`),
+	regexp.MustCompile(`(?i)\b(?:was|were|been|is|are|now)[ \t]+superseded\b`),
 	regexp.MustCompile(`(?i)\b(?:was|were|been|is|are|now|later)[ \t]+closed\b`),
 	regexp.MustCompile(`(?i)\bclosed[ \t]+(?:by|as|on|via)\b`),
 	regexp.MustCompile(`(?i)\bdelivered[ \t]+(?:by|in)\b`),
