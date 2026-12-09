@@ -136,6 +136,44 @@ func TestGateTurnEndsAtAPausedStop(t *testing.T) {
 	}
 }
 
+// A Stop the end-of-turn check blocks does not end the turn: Claude goes
+// on in it, so its search still lets a question through after a queued
+// message.
+func TestGateTurnGoesOnAfterABlockedStop(t *testing.T) {
+	home := hookHome(t)
+	_ = sessions(home).Update("s1", func(st *session.State) error {
+		st.Prompts, st.GatedPrompt, st.SearchedPromptID, st.TurnSearched = 3, 2, 2, true
+		return nil
+	})
+	j := showTurn(t, home, "s1", "t-3", 3, false)
+	journalShow(t, j, "t-3", "", "search", stopIDA) // shown, never declared
+	if decision, _, _ := stopHook(t, "stop", map[string]any{"session_id": "s1", "cwd": home, "last_assistant_message": "Searching."}); decision != "block" {
+		t.Fatalf("the stop check did not block: %q", decision)
+	}
+	if g := gate(t, home); g.Specific.Decision != "" {
+		t.Errorf("a question after a blocked Stop was refused: %+v", g)
+	}
+}
+
+// A session starting cannot be mid-turn: a search flag left by a process
+// that ended without a Stop is dropped.
+func TestSessionStartupEndsTheLastTurn(t *testing.T) {
+	home := hookHome(t)
+	_ = sessions(home).Update("s1", func(st *session.State) error {
+		st.Prompts, st.SearchedPromptID, st.TurnSearched = 2, 2, true
+		return nil
+	})
+	fire(t, "session-start", map[string]any{"session_id": "s1", "source": "startup", "cwd": filepath.Join(home, "billing")})
+	if st, _ := sessions(home).Load("s1"); st.TurnSearched {
+		t.Error("startup kept the last process's search flag")
+	}
+	_ = sessions(home).Update("s1", func(st *session.State) error { st.TurnSearched = true; return nil })
+	fire(t, "session-start", map[string]any{"session_id": "s1", "source": "compact", "cwd": filepath.Join(home, "billing")})
+	if st, _ := sessions(home).Load("s1"); !st.TurnSearched {
+		t.Error("a compaction, mid-turn, dropped the search flag")
+	}
+}
+
 // A subagent's search is not the main agent's: a queued message after it
 // leaves the question refused.
 func TestGateIgnoresASubagentsSearchAcrossAQueuedMessage(t *testing.T) {

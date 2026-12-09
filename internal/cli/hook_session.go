@@ -205,6 +205,7 @@ func (h *hookEnv) sessionStart() []byte {
 	h.updateSession(func(st *session.State) error {
 		st.Project, st.Remote, st.ProjectExplicit = h.project, h.remote(), h.resolver.Explicit(h.cwd)
 		st.Unavailable = st.Unavailable || unavailable
+		st.TurnSearched = false // a new process is not mid-turn: one that ended without a Stop left it
 		if source == "model" {
 			st.BriefingPage, st.BriefingRefreshedAt = text, refreshed
 		}

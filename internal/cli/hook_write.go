@@ -137,13 +137,18 @@ func (h *hookEnv) stop() []byte {
 	h.updateSession(func(s *session.State) error {
 		s.LastAssistant, s.LastCredit = last, credit
 		ev.N, ev.Searched = s.Prompts, s.Prompts > 0 && s.SearchedPromptID == s.Prompts
-		s.TurnSearched = false // the turn ends: the next one searches again before a question
 		return nil
 	})
 	if ev.N > 0 {
 		h.tw.Emit(ev)
 	}
-	return h.creditCheck("", session.JournalMark{})
+	out := h.creditCheck("", session.JournalMark{})
+	if out == nil {
+		// The turn ends: the next one searches again before a question. A
+		// blocked Stop does not end it: Claude goes on in the same turn.
+		h.updateSession(func(s *session.State) error { s.TurnSearched = false; return nil })
+	}
+	return out
 }
 
 // subagentStop queues the subagent's final report (waiting for the outbox

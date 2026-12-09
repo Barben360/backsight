@@ -612,16 +612,17 @@ func TestEnvFileOnClearAndForkNotOnCompact(t *testing.T) {
 	}
 }
 
-func TestGateIgnoresOtherToolsAndQuestionsWithoutHits(t *testing.T) {
+// The gate answers the question tool only, and refuses with the reason
+// alone.
+func TestGateIgnoresOtherToolsAndRefusesWithTheReasonAlone(t *testing.T) {
 	home := hookHome(t)
 	_ = sessions(home).Update("s1", func(st *session.State) error { st.Prompts = 1; return nil })
 	raw, _ := json.Marshal(map[string]any{"session_id": "s1", "cwd": home, "tool_name": "Bash", "tool_input": map[string]any{"command": "ls"}})
 	if out, _ := handleHook(context.Background(), "pre-tool-use", raw); len(out) != 0 {
 		t.Errorf("gated Bash: %s", out)
 	}
-	recallAnswer = "[]"
 	if g := gate(t, home); g.Specific.Decision != "deny" || g.Specific.Reason != instructions.GateReason {
-		t.Errorf("no hits: %+v", g)
+		t.Errorf("question: %+v", g)
 	}
 }
 
