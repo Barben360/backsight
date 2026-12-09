@@ -56,6 +56,33 @@ func notPage(col string) string {
 	return "COALESCE(" + col + ", '') NOT LIKE '" + feedback.BriefingPagePrefix + "%'"
 }
 
+// creditedInSession is the SQL test that the show aliased a (columns
+// session, memory_id, ts) has a used or confirmed credit of its session
+// naming its memory at or after it, in any turn, by any agent (issue 399).
+// used.by_source asks the same of a memory's first show of its session;
+// this asks it of every show.
+func creditedInSession(a string) string {
+	return `EXISTS (SELECT 1 FROM credits c WHERE c.session = ` + a + `.session AND c.memory_id = ` + a + `.memory_id
+               AND c.verdict IN ('used', 'confirmed') AND c.ts >= ` + a + `.ts)`
+}
+
+// perSession is a show's settle outcome as the per-path figures count it
+// (issue 399), following the settle's rule: a show on path settled
+// confident_miss or shown whose memory its session credited at or after
+// it (credited: creditedInSession) counts as a credit, the settle having
+// given that credit to a later show of the memory. Unknown and forgotten
+// shows keep their outcome, and so does a briefing show: used.by_path's
+// briefing value counts only credits the settle gave the briefing show
+// itself (the before/after measure of decision 0096 §6). The figures count
+// a later credit even after the show settled; the ledger does not (late).
+func perSession(outcome sql.NullString, path string, credited bool) sql.NullString {
+	if credited && path != "briefing" && outcome.Valid &&
+		(outcome.String == feedback.OutcomeMiss || outcome.String == feedback.OutcomeShown) {
+		return sql.NullString{String: feedback.OutcomeCredit, Valid: true}
+	}
+	return outcome
+}
+
 // sessionVersion is the binary-version filter of a journal row aliased a:
 // the version of its turn, of either spelling (two bind values: the
 // version's name twice; empty: no filter).
@@ -300,7 +327,10 @@ func rankKey(rank sql.NullInt64) string {
 // qualityShows reads the shows of w (any agent, any path but the never
 // settled sources) with their settle outcome, joined by key, and fills
 // used.share_confident, used.by_path, used.rank and search.rescue_rate. A
-// show with no settle row yet is pending.
+// show with no settle row yet is pending. The two per-path figures,
+// used.share_confident and used.by_path, count credit per session
+// (perSession); used.rank and search.rescue_rate count the shows the
+// settle credited.
 func qualityShows(e env, w Window, obs map[string]Observation, met map[string]Metric) error {
 	since, until := w.Since.UnixMilli(), w.Until.UnixMilli()
 	rows, err := e.tx.QueryContext(e.ctx, `
@@ -308,7 +338,8 @@ WITH st AS (
   SELECT key, outcome, MIN(settle_ts) AS at FROM settles
   WHERE key IS NOT NULL AND show_at >= ? AND show_at < ? GROUP BY key)
 SELECT s.key, COALESCE(s.session, ''), COALESCE(s.turn, ''), COALESCE(s.path, ''), s.rank, s.ts, st.outcome,
-       EXISTS (SELECT 1 FROM shows p WHERE p.session = s.session AND p.turn = s.turn AND p.path = 'prompt')
+       EXISTS (SELECT 1 FROM shows p WHERE p.session = s.session AND p.turn = s.turn AND p.path = 'prompt'),
+       `+creditedInSession("s")+`
 FROM shows s LEFT JOIN st ON st.key = s.key
 WHERE s.ts >= ? AND s.ts < ? AND s.key IS NOT NULL AND COALESCE(s.path, '') <> ? AND `+notPage("s.memory_id")+` AND `+sessionProject("s"),
 		since, until, since, until, feedback.PathSources, e.q.Project, e.q.Project)
@@ -339,28 +370,29 @@ WHERE s.ts >= ? AND s.ts < ? AND s.key IS NOT NULL AND COALESCE(s.path, '') <> ?
 			rank                  sql.NullInt64
 			ts                    int64
 			outcome               sql.NullString
-			hasPrompt             bool
+			hasPrompt, later      bool
 		)
-		if err := rows.Scan(&key, &session, &turn, &p, &rank, &ts, &outcome, &hasPrompt); err != nil {
+		if err := rows.Scan(&key, &session, &turn, &p, &rank, &ts, &outcome, &hasPrompt, &later); err != nil {
 			return err
 		}
 		if seen[key] { // one show per key, as the settle decides it
 			continue
 		}
 		seen[key] = true
+		perPath := perSession(outcome, p, later)
 		add := func(a *shareAcc) {
 			switch {
-			case !outcome.Valid:
+			case !perPath.Valid:
 				a.pending++
-			case outcome.String == feedback.OutcomeCredit:
+			case perPath.String == feedback.OutcomeCredit:
 				a.credit++
-			case outcome.String == feedback.OutcomeMiss:
+			case perPath.String == feedback.OutcomeMiss:
 				a.miss++
-			case outcome.String == feedback.OutcomeUnknown:
+			case perPath.String == feedback.OutcomeUnknown:
 				a.unknown++
-			case outcome.String == feedback.OutcomeShown:
+			case perPath.String == feedback.OutcomeShown:
 				a.shown++
-			case outcome.String == feedback.OutcomeForgotten:
+			case perPath.String == feedback.OutcomeForgotten:
 				a.forgotten++
 			}
 		}

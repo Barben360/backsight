@@ -56,8 +56,9 @@ func outcomes(settled []Settled) map[string]string {
 	return out
 }
 
-// A credit goes to the latest show of its id not yet credited: the
-// earlier show is decided by its own turn.
+// A credit goes to the latest show of its id not yet credited. The
+// earlier show, top-ranked in a turn that declared none, is shown, not a
+// confident miss: its session used the memory later (issue 399).
 func TestCreditAttachesToTheLatestUncreditedShow(t *testing.T) {
 	events := []Event{
 		evTurn("s1", "p1", 0),
@@ -70,7 +71,7 @@ func TestCreditAttachesToTheLatestUncreditedShow(t *testing.T) {
 		evTurn("s1", "p4", 30),
 	}
 	got, late := Decide(events, testParams, at(120))
-	want := map[string]string{key("s1", "p1", 1, "m1"): "confident_miss", key("s1", "p3", 21, "m1"): "credit"}
+	want := map[string]string{key("s1", "p1", 1, "m1"): "shown", key("s1", "p3", 21, "m1"): "credit"}
 	if o := outcomes(got); len(got) != 2 || o[key("s1", "p1", 1, "m1")] != want[key("s1", "p1", 1, "m1")] || o[key("s1", "p3", 21, "m1")] != "credit" || late != 0 {
 		t.Errorf("got %+v late %d, want %v", got, late, want)
 	}
@@ -786,5 +787,108 @@ func TestAStoreShowCountsInTheLedgerOnlyCredited(t *testing.T) {
 	}
 	if r := Replay(events, testParams, now); !maps.Equal(r.Memories, l.Memories) {
 		t.Errorf("replay %+v, want the live fold %+v", r.Memories, l.Memories)
+	}
+}
+
+// A memory shown by the prompt recall or the question gate, then again by
+// a search, and credited once: the credit attaches to the search's show,
+// and the earlier show, though top-ranked in a declared turn, is shown,
+// never a confident miss (issue 399). The ledger holds one credit, no miss.
+func TestAnEarlierShowOfAMemoryUsedLaterIsNoMiss(t *testing.T) {
+	for _, first := range []string{"prompt", "gate"} {
+		for _, verdict := range []string{"used", "confirmed"} {
+			t.Run(first+"/"+verdict, func(t *testing.T) {
+				events := []Event{
+					evTurn("s1", "p1", 0),
+					evShows("s1", "p1", "", first, 1, Item{ID: "m1", Rank: 1}),
+					evShows("s1", "p1", "", "search", 2, Item{ID: "m1", Rank: 1}),
+					evCredit("s1", "p1", "", verdict, 3, "m1"),
+					evStop("s1", "p1", "", "declared", 4),
+					evTurn("s1", "p2", 10),
+				}
+				got, late := Decide(events, testParams, at(120))
+				o := outcomes(got)
+				if len(got) != 2 || o[key("s1", "p1", 1, "m1")] != OutcomeShown || o[key("s1", "p1", 2, "m1")] != OutcomeCredit || late != 0 {
+					t.Errorf("got %+v late %d, want the %s show shown and the search show credited", got, late, first)
+				}
+				m := Replay(events, testParams, at(120)).Memories["m1"]
+				if m.Shown != 2 || m.Credits != 1 || m.Misses != 0 {
+					t.Errorf("ledger entry %+v, want 2 shows, 1 credit, no miss", m)
+				}
+			})
+		}
+	}
+}
+
+// Only a used or confirmed credit of the show's own session, at or after
+// the show, spares it: a top-ranked show credited before it, by another
+// session or by another verdict still settles as a confident miss, and a
+// credit naming a memory its session never showed is late.
+func TestAShowWithNoLaterCreditStillMisses(t *testing.T) {
+	events := []Event{
+		// Credited in p1, shown again in p2 and not used there.
+		evTurn("s1", "p1", 0),
+		evShows("s1", "p1", "", "prompt", 1, Item{ID: "before", Rank: 1}),
+		evCredit("s1", "p1", "", "used", 2, "before"),
+		evTurn("s1", "p2", 10),
+		evShows("s1", "p2", "", "search", 11, Item{ID: "before", Rank: 1}, Item{ID: "wrong", Rank: 2}),
+		evCredit("s1", "p2", "", "none", 12),
+		evCredit("s1", "p2", "", "wrong", 13, "wrong"),
+		evTurn("s1", "p3", 20),
+		// Used by another session, which never showed it.
+		evTurn("s2", "q1", 0),
+		evShows("s2", "q1", "", "gate", 1, Item{ID: "elsewhere", Rank: 1}),
+		evCredit("s2", "q1", "", "none", 2),
+		evTurn("s2", "q2", 10),
+		evTurn("s3", "r1", 5),
+		evCredit("s3", "r1", "", "used", 6, "elsewhere"),
+	}
+	got, late := Decide(events, testParams, at(120))
+	want := map[string]string{
+		key("s1", "p1", 1, "before"):    OutcomeCredit,
+		key("s1", "p2", 11, "before"):   OutcomeMiss,
+		key("s1", "p2", 11, "wrong"):    OutcomeMiss,
+		key("s2", "q1", 1, "elsewhere"): OutcomeMiss,
+	}
+	if o := outcomes(got); !maps.Equal(o, want) || late != 1 {
+		t.Errorf("got %v late %d, want %v and 1 late", o, late, want)
+	}
+}
+
+// The used-later rule spares only a show that would otherwise miss: a
+// show of a turn its agent never declared stays unknown, though its
+// memory is credited in a later turn. And a credit at the show's very
+// instant counts as later: it spares the show (issue 399).
+func TestUsedLaterKeepsUnknownAndCountsTheShowsInstant(t *testing.T) {
+	undeclared := []Event{
+		evTurn("s1", "p1", 0),
+		evShows("s1", "p1", "", "prompt", 1, Item{ID: "m1", Rank: 1}),
+		evStop("s1", "p1", "", "undeclared", 2),
+		evTurn("s1", "p2", 10),
+		evShows("s1", "p2", "", "search", 11, Item{ID: "m1", Rank: 1}),
+		evCredit("s1", "p2", "", "used", 12, "m1"),
+		evTurn("s1", "p3", 20),
+	}
+	got, _ := Decide(undeclared, testParams, at(120))
+	want := map[string]string{key("s1", "p1", 1, "m1"): OutcomeUnknown, key("s1", "p2", 11, "m1"): OutcomeCredit}
+	if o := outcomes(got); !maps.Equal(o, want) {
+		t.Errorf("undeclared turn: got %v, want %v", o, want)
+	}
+
+	// The gate's show and a search's show at the same instant (another
+	// turn key), the credit at that instant too: it attaches to the
+	// search's show, journaled last.
+	sameInstant := []Event{
+		evTurn("s1", "p1", 0),
+		evShows("s1", "p1", "", "gate", 1, Item{ID: "m1", Rank: 1}),
+		evShows("s1", "p1b", "", "search", 1, Item{ID: "m1", Rank: 1}),
+		evCredit("s1", "p1", "", "used", 1, "m1"),
+		evStop("s1", "p1", "", "declared", 2),
+		evTurn("s1", "p2", 10),
+	}
+	got, _ = Decide(sameInstant, testParams, at(120))
+	want = map[string]string{key("s1", "p1", 1, "m1"): OutcomeShown, key("s1", "p1b", 1, "m1"): OutcomeCredit}
+	if o := outcomes(got); !maps.Equal(o, want) {
+		t.Errorf("credit at the show's instant: got %v, want %v", o, want)
 	}
 }

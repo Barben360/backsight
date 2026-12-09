@@ -411,7 +411,7 @@ prereleases = false                 # also offer pre-releases (always on when th
 logo = "braille"                    # the splash logo: braille | blocks (other text draws braille; 0084, v0.1.36-m7)
 [feedback]                          # 0074 blocks 1-4; defaults live in the binary, which never writes this section
 enabled = true                      # journal, ledger, memory_credit and the Stop check; false: the tool is not offered, texts cite (§8)
-confident_rank = 2                  # an uncredited show at this rank or better, in a declared turn, is a confident miss (≥ 1)
+confident_rank = 2                  # an uncredited show at this rank or better, in a declared turn, whose memory its session does not use later before the show settles (≥ 30 min old, turn over), is a confident miss (≥ 1)
 miss_half_life_days = 90            # 0: misses never fade
 credit_half_life_days = 365         # 0: credits never fade
 stop_check = "always"               # always | cited | off (§9.3)
