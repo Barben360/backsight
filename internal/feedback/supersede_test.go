@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -50,5 +51,36 @@ func TestSupersessionsReadsTheRetireLinesOfAMemoryAndOfItsNote(t *testing.T) {
 	}
 	if s, err := Supersessions(filepath.Join(dir, "missing"), "m1", "note:n1"); err != nil || len(s.By)+len(s.Replaced) != 0 {
 		t.Errorf("no journal: %+v %v", s, err)
+	}
+}
+
+// The month files are read line by line whatever a line's length: a
+// retire line of about 100 KB (a long correction) and a last retire line
+// without its newline (a write in progress, or a file cut short) are both
+// read.
+func TestSupersessionsReadsLongAndUnterminatedLines(t *testing.T) {
+	line := func(id, note, extra string) string {
+		return `{"schema":1,"kind":"retire","session":"s0","ids":["` + id + `"],"verdict":"outdated","note":"` + note + `","correction":"` + extra + `"}`
+	}
+	for _, tc := range []struct {
+		name, content, id, want string
+	}{
+		{"a 100 KB line", line("m1", "note:long", strings.Repeat("x", 100_000)) + "\n" + line("m1", "note:after", "") + "\n", "m1", "note:long,note:after"},
+		{"a last line without newline", line("m2", "note:first", "") + "\n" + line("m2", "note:last", ""), "m2", "note:first,note:last"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "journal-2026-12.jsonl"), []byte(tc.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			s, err := Supersessions(dir, tc.id, "")
+			var notes []string
+			for _, e := range s.By {
+				notes = append(notes, e.Note)
+			}
+			if err != nil || strings.Join(notes, ",") != tc.want {
+				t.Errorf("notes %v (err %v), want %s", notes, err, tc.want)
+			}
+		})
 	}
 }

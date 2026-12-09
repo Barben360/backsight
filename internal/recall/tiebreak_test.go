@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 // obs is one observation of a recall answer: its id, project, reranker
@@ -75,17 +76,23 @@ func TestTiebreakOrdersNearTiesByDate(t *testing.T) {
 }
 
 // A date ahead (a plan's planned date) counts as the search's time: it
-// is no newer than another date ahead, so the reranker's order holds
-// between them, and no newer than now. The tests' clock reads 2026-10-24
-// 09:00.
+// is no newer than another date ahead, nor than a memory dated now, so
+// the reranker's order holds between them. The tests' clock reads
+// 2026-10-24 09:00; obs dates are at 10:00Z.
 func TestTiebreakCountsADateAheadAsNow(t *testing.T) {
 	plans := ranked(t, 0.01, Query{}, obs{"soon", "x", 0.995, "2026-11-01", nil}, obs{"later", "x", 0.989, "2027-03-01", nil})
 	if got := hitIDs(plans.Hits); got != "soon,later" || plans.Moved != 0 {
 		t.Errorf("two plans ahead: %s moved %d, want soon,later moved 0", got, plans.Moved)
 	}
-	past := ranked(t, 0.01, Query{}, obs{"plan", "x", 0.995, "2027-03-01", nil}, obs{"said", "x", 0.989, "2026-10-20", nil})
-	if got := hitIDs(past.Hits); got != "plan,said" {
-		t.Errorf("a plan ahead and an older memory: %s, want plan,said (the plan counts as now)", got)
+	// a memory dated exactly now, ahead on the reranker, and a plan dated
+	// ahead within the margin: equal dates once the plan counts as now
+	var bodies []string
+	eng := kindsEngine(t, recallAnswer(obs{"said", "x", 0.995, "2026-10-24", nil}, obs{"plan", "x", 0.989, "2027-03-01", nil}), `{"results":[]}`, &bodies)
+	eng.DateTiebreak = 0.01
+	eng.Now = func() time.Time { return time.Date(2026, 10, 24, 10, 0, 0, 0, time.UTC) }
+	today := eng.Search(context.Background(), Query{Queries: []string{"q"}, Current: "p", Provenance: true})
+	if got := hitIDs(today.Hits); got != "said,plan" || today.Moved != 0 {
+		t.Errorf("a memory of now and a plan ahead: %s moved %d, want said,plan moved 0", got, today.Moved)
 	}
 }
 
