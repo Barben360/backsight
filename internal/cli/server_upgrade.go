@@ -56,7 +56,7 @@ func newServerUpgradeCmd(e *env) *cobra.Command {
 			"throwaway database, marks an upgrade in progress (every client holds its sends), deploys and starts the new version, waits for " +
 			"health and runs a recall. Any failure from the deploy on restores the safety dump into the previous version through restore's " +
 			"rollback (a new restore epoch, exit 30); a rollback that fails exits 20 and doctor names the way back. It never downgrades, and " +
-			"refuses versions it cannot order (the same tag with another digest, a digest alone) unless --allow-unordered is given.",
+			"refuses versions it cannot order (the same tag with another digest, a digest alone; on native, a lock of the same Hindsight release this binary does not list, a newer binary's) unless --allow-unordered is given.",
 		Args: usageArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			start := time.Now()
@@ -67,7 +67,7 @@ func newServerUpgradeCmd(e *env) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&plan, "plan", false, "show the versions and the steps without acting")
-	cmd.Flags().BoolVar(&allowUnordered, "allow-unordered", false, "deploy this binary's pin even when it cannot be ordered against the deployed version (the same tag with another digest)")
+	cmd.Flags().BoolVar(&allowUnordered, "allow-unordered", false, "deploy this binary's pin even when it cannot be ordered against the deployed version (the same tag with another digest; on native, a lock this binary does not list)")
 	return cmd
 }
 
@@ -101,7 +101,7 @@ func runServerUpgrade(ctx context.Context, res *serverUpgradeResult, plan, allow
 		return nothingChanged("the server runs %s, newer than this binary's %s: update backsight instead", res.Current, res.Target)
 	}
 	if !comparable && !allowUnordered { // "never downgrades" cannot be told
-		return nothingChanged("the server runs %s and this binary pins %s, which cannot be ordered (the same version with another digest, or no version): "+
+		return nothingChanged("the server runs %s and this binary pins %s, which cannot be ordered (the same version with another digest or a lock this binary does not list, or no version): "+
 			"rerun with --allow-unordered to deploy this binary's pin", res.Current, res.Target)
 	}
 	if state.RestoreIncomplete(d) {

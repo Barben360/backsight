@@ -67,7 +67,7 @@ Then restart Claude Code (or run `/reload-plugins`) to load the new plugin, and 
 
 After the upgrade that brings it, the maintenance run every 15 minutes (`jobs tick`) also adds earlier history to the per-memory counts: the memories shown and the clear credits that this machine's telemetry and the Claude Code transcripts still on disk recorded. It spends at most a minute per run and goes on at the next one until it is done; `backsight feedback import` does it at once.
 
-`--version <v>` installs a given version instead of the newest; it must be newer than the installed one (an update never downgrades: exit 2). `--allow-unordered` lets the server upgrade deploy a Hindsight version it cannot order against the deployed one. `--source <dir>` reads releases from a local directory instead of GitHub.
+`--version <v>` installs a given version instead of the newest; it must be newer than the installed one (an update never downgrades: exit 2). `--allow-unordered` lets the server upgrade deploy a Hindsight version it cannot order against the deployed one: the same image tag with another digest, or on native a lock the new release does not know (an update between releases never needs it, see [native upgrades](native-runtime.md#upgrades)). `--source <dir>` reads releases from a local directory instead of GitHub.
 
 ## Server upgrades
 

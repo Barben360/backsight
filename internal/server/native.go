@@ -171,8 +171,9 @@ func (n Native) PruneVersions(keep ...string) error {
 // HindsightVersion is the Hindsight release of Version ("1.1.0").
 func (n Native) HindsightVersion() string { return HindsightVersionOf(n.Version()) }
 
-// ComparePins orders two native versions by their Hindsight x.y.z; the
-// same release with another lock is not comparable (0, false).
+// ComparePins orders two native versions by their Hindsight x.y.z, then
+// two locks of one release by the lock history (nativelock.CompareLocks);
+// a lock the history lacks (a newer binary's) is not comparable (0, false).
 func (Native) ComparePins(a, b string) (int, bool) {
 	if a != "" && a == b {
 		return 0, true
@@ -190,7 +191,7 @@ func (Native) ComparePins(a, b string) (int, bool) {
 			return 1, true
 		}
 	}
-	return 0, false
+	return nativelock.CompareLocks(a, b)
 }
 
 // nativeRelease is the x.y.z of a native version <x.y.z>-<hash12>.

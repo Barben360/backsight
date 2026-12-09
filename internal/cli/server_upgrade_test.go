@@ -366,8 +366,7 @@ func TestServerUpgradeNeverDowngrades(t *testing.T) {
 }
 
 // The native versions these tests deploy: the server runs nativeOld, this
-// binary pins its lock's version (the same Hindsight release, another
-// lock: --allow-unordered), and an older venv lies beside them.
+// binary pins its lock's version, and an older venv lies beside them.
 const (
 	nativeOld   = "1.1.0-aaaaaaaaaaaa"
 	nativeOlder = "1.0.9-cccccccccccc"
@@ -429,6 +428,13 @@ type nativeUpgradeHost struct {
 // pinned venv only.
 func nativeUpgradeSetup(t *testing.T) nativeUpgradeHost {
 	t.Helper()
+	return nativeUpgradeSetupAt(t, nativeOld)
+}
+
+// nativeUpgradeSetupAt is nativeUpgradeSetup with the server running
+// deployed.
+func nativeUpgradeSetupAt(t *testing.T, deployed string) nativeUpgradeHost {
+	t.Helper()
 	home, _, db, sys, _ := nativeHost(t)
 	d := pathsOf(home)
 	cfg, err := config.Load(d.ConfigFile(), d, home)
@@ -450,7 +456,7 @@ func nativeUpgradeSetup(t *testing.T) nativeUpgradeHost {
 			t.Fatal(err)
 		}
 	}
-	for _, v := range []string{nativeOld, nativeOlder} {
+	for _, v := range []string{deployed, nativeOlder} {
 		completeVenv(t, n, v)
 	}
 	// The PostgreSQL the older backsight ran (pg0 0.15.2's), beside the
@@ -466,7 +472,7 @@ func nativeUpgradeSetup(t *testing.T) nativeUpgradeHost {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rt := n.WithVersion(nativeOld)
+	rt := n.WithVersion(deployed)
 	files, err := renderOn(rt, sec, "test")
 	if err != nil {
 		t.Fatal(err)
@@ -477,10 +483,10 @@ func nativeUpgradeSetup(t *testing.T) nativeUpgradeHost {
 	if err := rt.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := n.Deployed(); err != nil || got != nativeOld {
+	if got, err := n.Deployed(); err != nil || got != deployed {
 		t.Fatalf("deployed %q %v", got, err)
 	}
-	if n.Version() == nativeOld || n.Version() == nativeOlder {
+	if n.Version() == deployed || n.Version() == nativeOlder {
 		t.Fatalf("the pin %s is one of the test's versions", n.Version())
 	}
 	h.sys.calls, h.sys.restarts, h.tools.calls = nil, nil, nil
@@ -531,6 +537,47 @@ func (h nativeUpgradeHost) venvs(t *testing.T) []string {
 		out = append(out, e.Name())
 	}
 	return out
+}
+
+// The server runs an earlier lock this binary's history lists (v1.11's
+// beside v1.12's, the same Hindsight release): server upgrade, as update
+// apply and its daily auto-apply run it, moves to the pin without
+// --allow-unordered.
+func TestNativeUpgradeMovesFromAnEarlierLockWithoutTheFlag(t *testing.T) {
+	testtool.SkipWindows(t, "linux-only: fakes the Linux native runtime (systemd units, its layout and tools)")
+	h := nativelock.History("linux")
+	earlier := h[len(h)-2] // the lock before the pin's
+	u := nativeUpgradeSetupAt(t, earlier)
+	pin := u.n.Version()
+	code, out, errOut := run(t, "server", "upgrade", "--json")
+	env := decodeUpgrade(t, out)
+	if code != output.OK || !env.OK || env.Data.Current != earlier || env.Data.Target != pin {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+	if got := u.deployed(t); got != pin {
+		t.Errorf("the unit runs %s, want %s", got, pin)
+	}
+}
+
+// A lock of the pin's Hindsight release the history lacks (a newer
+// binary's) cannot be ordered: refused without --allow-unordered, nothing
+// built or restarted; the flag deploys the pin.
+func TestNativeUpgradeRefusesAnUnknownLockWithoutTheFlag(t *testing.T) {
+	testtool.SkipWindows(t, "linux-only: fakes the Linux native runtime (systemd units, its layout and tools)")
+	unknown := nativelock.Hindsight() + "-aaaaaaaaaaaa"
+	u := nativeUpgradeSetupAt(t, unknown)
+	pin := u.n.Version()
+	code, out, _ := run(t, "server", "upgrade", "--json")
+	if code != output.Blocked || !strings.Contains(out, "--allow-unordered") || !strings.Contains(out, unknown) {
+		t.Fatalf("exit %d, want %d naming --allow-unordered and %s\n%s", code, output.Blocked, unknown, out)
+	}
+	if got := u.deployed(t); got != unknown || len(u.tools.builtWhen) != 0 || len(u.sys.restarts) != 0 {
+		t.Errorf("refused, yet the unit runs %s, venvs built %q, restarts %q", got, u.tools.builtWhen, u.sys.restarts)
+	}
+	code, out, errOut := run(t, "server", "upgrade", "--allow-unordered", "--json")
+	if code != output.OK || u.deployed(t) != pin {
+		t.Fatalf("--allow-unordered: exit %d, the unit runs %s\n%s%s", code, u.deployed(t), out, errOut)
+	}
 }
 
 // The new venv is installed beside the running one while the unit still

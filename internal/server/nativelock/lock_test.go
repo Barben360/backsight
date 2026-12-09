@@ -392,3 +392,98 @@ func TestTheTestLockReplacesTheRunningOSsLock(t *testing.T) {
 		t.Error("a Linux test lock did not replace the Linux lock alone")
 	}
 }
+
+// The native versions releases shipped (each tag's two locks), oldest
+// first: the history must keep them, in this order, for an update from any
+// of them to order the lock it brings.
+var shippedLocks = map[string][]string{
+	"linux": {"1.1.0-82e13826d426", "1.1.0-a94b26cd83b6", "1.2.0-5d3c1051784d", "1.2.0-9cd0906a0860",
+		"1.2.0-cbfc74ccba7d", "1.3.1-5dcdc1e50285"},
+	"windows": {"1.1.0-14d79a0a7914", "1.1.0-4f3bb99040d8", "1.2.0-46ad0211914a", "1.2.0-ab7923f24a9f",
+		"1.2.0-2a9632d304c1", "1.3.1-9a07e9c86da8"},
+}
+
+// Each platform's history ends with its current lock: a lock bump that
+// does not append its version (scripts/native-lock.sh does) fails here, so
+// server upgrade cannot meet its own pin as an unknown lock.
+func TestNativeLockHistoryEndsWithEachLock(t *testing.T) {
+	for _, goos := range []string{"linux", "windows"} {
+		p := For(goos)
+		h := History(goos)
+		if want := p.Hindsight() + "-" + p.Hash12(); len(h) == 0 || h[len(h)-1] != want {
+			t.Errorf("history.txt's last %s version is %q, want the lock's %s: run scripts/native-lock.sh, or add the line \"%s %s\"",
+				goos, h[len(h)-1:], want, goos, want)
+		}
+	}
+}
+
+// history.txt is "<platform> <x.y.z>-<hash12>" lines: each version once,
+// a platform's Hindsight release never going back, every shipped lock kept
+// in its order.
+func TestNativeLockHistoryIsWellFormed(t *testing.T) {
+	line := regexp.MustCompile(`^(linux|windows) ([0-9]+)\.([0-9]+)\.([0-9]+)-[0-9a-f]{12}$`)
+	seen := map[string]bool{}
+	last := map[string][3]int{}
+	for i, l := range strings.Split(strings.TrimSuffix(string(history), "\n"), "\n") {
+		if strings.HasPrefix(l, "#") {
+			continue
+		}
+		m := line.FindStringSubmatch(l)
+		if m == nil {
+			t.Errorf("history.txt line %d %q: want \"<linux|windows> <x.y.z>-<hash12>\"", i+1, l)
+			continue
+		}
+		if seen[l] {
+			t.Errorf("history.txt line %d %q: listed twice", i+1, l)
+		}
+		seen[l] = true
+		var rel [3]int
+		for k := range rel {
+			_, _ = fmt.Sscan(m[2+k], &rel[k])
+		}
+		if prev := last[m[1]]; slices.Compare(rel[:], prev[:]) < 0 {
+			t.Errorf("history.txt line %d %q: Hindsight %v after %v", i+1, l, rel, prev)
+		}
+		last[m[1]] = rel
+	}
+	for goos, shipped := range shippedLocks {
+		h := History(goos)
+		at := -1
+		for _, v := range shipped {
+			i := slices.Index(h, v)
+			if i <= at {
+				t.Errorf("%s %s: at %d in the history, want after %d (every shipped lock, in order)", goos, v, i, at)
+			}
+			at = i
+		}
+	}
+}
+
+func TestCompareLocks(t *testing.T) {
+	const sample = "# a comment\nlinux 1.0.0-aaaaaaaaaaaa\nwindows 1.0.0-bbbbbbbbbbbb\nlinux 1.0.0-cccccccccccc\n\nwindows 1.0.0-dddddddddddd\n"
+	for _, tc := range []struct {
+		a, b string
+		cmp  int
+		ok   bool
+	}{
+		{"1.0.0-aaaaaaaaaaaa", "1.0.0-cccccccccccc", -1, true},
+		{"1.0.0-cccccccccccc", "1.0.0-aaaaaaaaaaaa", 1, true},
+		{"1.0.0-dddddddddddd", "1.0.0-bbbbbbbbbbbb", 1, true},
+		{"1.0.0-aaaaaaaaaaaa", "1.0.0-aaaaaaaaaaaa", 0, true},
+		{"1.0.0-aaaaaaaaaaaa", "1.0.0-eeeeeeeeeeee", 0, false}, // not listed
+		{"1.0.0-eeeeeeeeeeee", "1.0.0-cccccccccccc", 0, false},
+		{"1.0.0-aaaaaaaaaaaa", "1.0.0-dddddddddddd", 0, false}, // two platforms
+		{"a comment", "1.0.0-aaaaaaaaaaaa", 0, false},
+	} {
+		if c, ok := compareIn([]byte(sample), tc.a, tc.b); c != tc.cmp || ok != tc.ok {
+			t.Errorf("compareIn(%q, %q) = %d, %v; want %d, %v", tc.a, tc.b, c, ok, tc.cmp, tc.ok)
+		}
+	}
+	// The embedded history: v1.11's lock is older than the current one.
+	if c, ok := CompareLocks("1.3.1-5dcdc1e50285", For("linux").Hindsight()+"-"+For("linux").Hash12()); c != -1 || !ok {
+		t.Errorf("CompareLocks(v1.11's Linux lock, the current one) = %d, %v; want -1, true", c, ok)
+	}
+	if c, ok := CompareLocks(For("windows").Hindsight()+"-"+For("windows").Hash12(), "1.3.1-9a07e9c86da8"); c != 1 || !ok {
+		t.Errorf("CompareLocks(the current Windows lock, v1.11's) = %d, %v; want 1, true", c, ok)
+	}
+}

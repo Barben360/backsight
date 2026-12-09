@@ -1,0 +1,22 @@
+# Every native version backsight has carried, oldest first, one per line:
+# "<platform> <Hindsight x.y.z>-<the lock's hash12>". Two locks of one
+# Hindsight release are ordered by their place here, so server upgrade
+# moves to a newer one and refuses an older one; a lock not listed cannot
+# be ordered. scripts/native-lock.sh appends each lock it writes, and a
+# test checks that each platform's last line is its current lock.
+linux 1.1.0-82e13826d426
+windows 1.1.0-14d79a0a7914
+linux 1.1.0-a94b26cd83b6
+windows 1.1.0-4f3bb99040d8
+linux 1.2.0-5d3c1051784d
+windows 1.2.0-46ad0211914a
+linux 1.2.0-02630d26b3e4
+windows 1.2.0-04fbbf8b07f8
+linux 1.2.0-9cd0906a0860
+windows 1.2.0-ab7923f24a9f
+linux 1.2.0-cbfc74ccba7d
+windows 1.2.0-2a9632d304c1
+linux 1.3.1-5dcdc1e50285
+windows 1.3.1-9a07e9c86da8
+linux 1.3.1-f41653d2324e
+windows 1.3.1-9accb58ba6c4

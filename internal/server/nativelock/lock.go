@@ -7,6 +7,7 @@ package nativelock
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
@@ -14,6 +15,7 @@ import (
 	"os"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 )
 
@@ -33,6 +35,46 @@ var Requirements []byte
 //
 //go:embed requirements-windows-amd64.txt
 var WindowsRequirements []byte
+
+// history is every native version backsight has carried, oldest first,
+// "<platform> <x.y.z>-<hash12>" per line (scripts/native-lock.sh appends
+// each lock it writes): what orders two locks of one Hindsight release.
+//
+//go:embed history.txt
+var history []byte
+
+// History is goos's native versions, oldest first; its last is the
+// current lock's.
+func History(goos string) []string { return historyOf(history)[goos] }
+
+// CompareLocks orders two native versions by their place in the history:
+// (-1|0|1, true) when both are one platform's, (0, false) when either is
+// not listed (a newer binary's lock, a test build's).
+func CompareLocks(a, b string) (int, bool) { return compareIn(history, a, b) }
+
+func compareIn(history []byte, a, b string) (int, bool) {
+	for _, vs := range historyOf(history) {
+		i, j := slices.Index(vs, a), slices.Index(vs, b)
+		if i >= 0 && j >= 0 {
+			return cmp.Compare(i, j), true
+		}
+	}
+	return 0, false
+}
+
+// historyOf is each platform's versions in a history, oldest first;
+// comments, blank and malformed lines skipped (a test refuses the latter).
+func historyOf(history []byte) map[string][]string {
+	out := map[string][]string{}
+	for _, line := range strings.Split(string(history), "\n") {
+		goos, v, ok := strings.Cut(strings.TrimSpace(line), " ")
+		if !ok || strings.HasPrefix(goos, "#") {
+			continue
+		}
+		out[goos] = append(out[goos], v)
+	}
+	return out
+}
 
 // Platform is one OS's pins: its lock and the uv archive that installs it.
 type Platform struct {

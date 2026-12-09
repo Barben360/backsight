@@ -44,8 +44,14 @@
 # WINDOWS_EXCEPTIONS, a package only in the Windows lock must be in
 # WINDOWS_ONLY.
 #
+# Writing a lock appends "<platform> <hindsight>-<hash12>" to
+# internal/server/nativelock/history.txt unless it is there already: the
+# order server upgrade reads to tell two locks of one Hindsight release
+# apart (a test fails when a platform's last line is not its lock).
+#
 # Needs Docker (the image, pulled if absent) and uv on PATH, and the
-# network (PyPI). NATIVE_LOCK names another lock file (tests);
+# network (PyPI). NATIVE_LOCK names another lock file (tests), and then
+# only NATIVE_LOCK_HISTORY, when set, is appended to;
 # NATIVE_LOCK_LINUX the Linux lock the Windows one is tied to.
 set -euo pipefail
 # Byte order for every sort and comm, whatever the caller's locale: the
@@ -99,10 +105,22 @@ windows)
   ;;
 esac
 [ "$shared" = 0 ] || [ "$target" = windows ] || { echo "native-lock: --check-shared needs --platform windows" >&2; exit 2; }
+# The lock history: the committed one only for the committed locks.
+if [ -n "${NATIVE_LOCK:-}" ]; then
+  history=${NATIVE_LOCK_HISTORY:-}
+else
+  history=${NATIVE_LOCK_HISTORY:-$root/internal/server/nativelock/history.txt}
+fi
 
 die() {
   echo "native-lock: $*" >&2
   exit 1
+}
+
+# record v: appends "$target v" to the lock history, once.
+record() {
+  [ -n "$history" ] || return 0
+  grep -qxF "$target $1" "$history" 2>/dev/null || echo "$target $1" >> "$history"
 }
 
 # Each FORCED line is "name: reason": a line without one would be skipped.
@@ -189,6 +207,7 @@ if [ "$target" = windows ]; then
     exit 0
   fi
   cp "$work/lock.txt" "$lock"
+  record "$tag-$(sha256sum "$lock" | cut -c1-12)"
   echo "native-lock: wrote $lock ($(reqs "$lock" | wc -l) packages, tied to Linux lock $hash12)"
   exit 0
 fi
@@ -273,4 +292,5 @@ if [ "$check" = 1 ]; then
   exit 0
 fi
 cp "$out" "$lock"
+record "$tag-$(sha256sum "$lock" | cut -c1-12)"
 echo "native-lock: wrote $lock ($(reqs "$lock" | wc -l) packages, hindsight-api-slim $tag, Python $py)"
