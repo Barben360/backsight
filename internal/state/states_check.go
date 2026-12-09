@@ -39,9 +39,12 @@ type StatesCheck struct {
 
 // StatesFact is a memory GitHub contradicts and the items it names.
 type StatesFact struct {
-	ID      string       `json:"id"`
-	Project string       `json:"project,omitempty"`
-	Items   []StatesItem `json:"items"`
+	ID      string `json:"id"`
+	Project string `json:"project,omitempty"`
+	// Kind: state, or plan for a plan naming an item (decision 0096 §8);
+	// empty in records written before.
+	Kind  string       `json:"kind,omitempty"`
+	Items []StatesItem `json:"items"`
 }
 
 // StatesItem is an item as GitHub has it: Ref owner/repo#n (or
