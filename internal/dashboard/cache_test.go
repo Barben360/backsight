@@ -325,8 +325,9 @@ func TestDoctorHungProbeDoesNotStack(t *testing.T) {
 
 // A computation is bounded by the render bound and grace in force when it
 // was asked for, not when its goroutine got to run: a bound changed in
-// between (a test restoring SetRenderTimeout, issue 419) neither reaches
-// it nor races with it.
+// between (a test restoring SetRenderTimeout, issue 419) does not reach
+// it. The race itself is guarded by
+// TestComputationOutlivesTheRequestAndFillsTheCache under -race.
 func TestComputationBoundIsTheOneWhenAsked(t *testing.T) {
 	oldTimeout, oldGrace := renderTimeout, computeGrace
 	t.Cleanup(func() { renderTimeout, computeGrace = oldTimeout, oldGrace })
