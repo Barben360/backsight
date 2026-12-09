@@ -79,8 +79,12 @@ type Resend struct {
 	// Gone: records sent again whose directory no longer exists (a
 	// removed worktree), filed under the project their turn was filed
 	// under when it ran.
-	Gone     int      `json:"gone,omitempty"`
-	Estimate Estimate `json:"estimate"`
+	Gone int `json:"gone,omitempty"`
+	// Named: the removed directories whose records go under the project
+	// the user named (retain resend-failed --project), recorded once the
+	// re-send is applied.
+	Named    map[string]string `json:"named,omitempty"`
+	Estimate Estimate          `json:"estimate"`
 }
 
 // Why a session is not judged.
@@ -90,6 +94,7 @@ const (
 	HeldPending     = "pending"         // a first segment the server has not stored yet
 	HeldElsewhere   = "another machine" // a document holds records this transcript lacks, or this PC found it split
 	HeldGone        = "directory gone"  // a directory of its records no longer exists: today's names would be guesses
+	HeldNothing     = "nothing to send: every record is kept out of memory"
 )
 
 // HeldSession is a session a re-attribution leaves alone, and why.

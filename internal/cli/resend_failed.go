@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -39,6 +40,7 @@ type resendFailedFlags struct {
 	sessions          []string
 	project           string
 	dismiss           bool
+	forgetProject     bool
 	allowSubscription bool
 	answers           []string
 }
@@ -66,10 +68,12 @@ func (f resendFailedFlags) resume() string {
 type resendFailedResult struct {
 	Bank  string `json:"bank"`
 	Since string `json:"since"`
-	// Action: planned | nothing | done | dismissed | resends_pending | resends_waiting | partial | refused (nothing read)
+	// Action: planned | nothing | done | dismissed | forgotten | resends_pending | resends_waiting | partial | refused (nothing read)
 	Action string `json:"action"`
-	// Dismissed: the sessions --dismiss records (planned: would record).
+	// Dismissed: the sessions --dismiss records (planned: would record);
+	// Forgotten: those whose project names --forget-project removes.
 	Dismissed []string `json:"dismissed,omitempty"`
+	Forgotten []string `json:"forgotten,omitempty"`
 	// FailedRetains: the failed retains read since Since; Cut: the list
 	// was longer than read (the oldest left out). GivenUp: the parts this
 	// PC gave up unconfirmed since Since.
@@ -96,10 +100,12 @@ goes out once more, which costs extraction for the whole session. A
 verified backup comes first; it waits for --answer resend=yes, and refuses
 while the extraction LLM still fails. Running it again does nothing more.
 
---session limits it to the sessions named. A session left alone because a
-directory of its turns was removed goes with --project <name>: those turns
-go under that project. --dismiss stops naming a session, here and in
-doctor, until it fails again; it sends nothing.`,
+--session limits it to the sessions named (a unique prefix of the id will
+do). A session left alone because a directory of its turns was removed
+goes with --project <name>: those of that directory's turns this PC sent
+before go under that project, the others stay out of memory;
+--forget-project removes such names. --dismiss stops naming a session,
+here and in doctor, until it fails again. Neither sends anything.`,
 		Args: usageArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			res, err := runResendFailed(cmd.Context(), f)
@@ -111,6 +117,7 @@ doctor, until it fails again; it sends nothing.`,
 	cmd.Flags().StringArrayVar(&f.sessions, "session", nil, "only this session (repeatable)")
 	cmd.Flags().StringVar(&f.project, "project", "", "with --session: file the turns of its removed directories under this project")
 	cmd.Flags().BoolVar(&f.dismiss, "dismiss", false, "with --session: stop naming these sessions until they fail again; nothing is sent")
+	cmd.Flags().BoolVar(&f.forgetProject, "forget-project", false, "with --session: remove the project names --project recorded for these sessions; nothing is sent")
 	cmd.Flags().StringArrayVar(&f.answers, "answer", nil, "answer a question: resend=yes|no, backup=done (a remote server, backed up on its host)")
 	cmd.Flags().BoolVar(&f.allowSubscription, "allow-subscription", false, "with the claude-code provider, let the extraction run on your Claude subscription")
 	return cmd
@@ -131,13 +138,19 @@ func runResendFailed(ctx context.Context, f resendFailedFlags) (resendFailedResu
 			return res, &output.Error{Code: output.Usage, Message: "unknown answer " + k + ": retain resend-failed asks resend and backup"}
 		}
 	}
+	only := 0 // --project, --dismiss, --forget-project: one at most
+	for _, set := range []bool{f.project != "", f.dismiss, f.forgetProject} {
+		if set {
+			only++
+		}
+	}
 	switch {
-	case (f.project != "" || f.dismiss) && len(f.sessions) == 0:
-		return res, &output.Error{Code: output.Usage, Message: "--project and --dismiss apply to the sessions named with --session"}
-	case f.project != "" && f.dismiss:
-		return res, &output.Error{Code: output.Usage, Message: "--dismiss sends nothing: it takes no --project"}
-	case f.dismiss && answers["resend"] != "":
-		return res, &output.Error{Code: output.Usage, Message: "--dismiss sends nothing: it takes no --answer resend"}
+	case only > 0 && len(f.sessions) == 0:
+		return res, &output.Error{Code: output.Usage, Message: "--project, --dismiss and --forget-project apply to the sessions named with --session"}
+	case only > 1:
+		return res, &output.Error{Code: output.Usage, Message: "--project, --dismiss and --forget-project go one at a time"}
+	case (f.dismiss || f.forgetProject) && answers["resend"] != "":
+		return res, &output.Error{Code: output.Usage, Message: "--dismiss and --forget-project send nothing: they take no --answer resend"}
 	case f.project != "" && (strings.TrimSpace(f.project) != f.project || !validProject(f.project)):
 		return res, &output.Error{Code: output.Usage, Message: "--project: one line, at most 64 characters, no control characters, no leading or trailing space"}
 	}
@@ -172,13 +185,9 @@ func runResendFailed(ctx context.Context, f resendFailedFlags) (resendFailedResu
 		if out, why := projectKeptOut(d, cfg, fl.Resolver, f.project); out {
 			return res, &output.Error{Code: output.Blocked, Message: "project " + f.project + " is kept out of memory on this PC (" + why + "): nothing was changed"}
 		}
-		fl.GoneProjects = map[string]string{}
-		for _, s := range f.sessions {
-			fl.GoneProjects[s] = f.project
-		}
 	}
-	if f.dismiss {
-		return dismissFailed(ctx, f, fl, d, since, &res)
+	if f.dismiss || f.forgetProject {
+		return recordOnly(ctx, f, fl, d, since, &res)
 	}
 	// As a re-attribution: never on a half-restored or half-updated
 	// server, before the restore epoch is reconciled, or while retains
@@ -205,6 +214,12 @@ func runResendFailed(ctx context.Context, f resendFailedFlags) (resendFailedResu
 		named, err := failedSessions(ctx, fl, d.TelemetryDir(), since, f.sessions, &res)
 		if err != nil {
 			return retain.FailedPlan{}, err
+		}
+		if f.project != "" {
+			fl.NameGone = map[string]string{}
+			for s := range named {
+				fl.NameGone[s] = f.project
+			}
 		}
 		resent, err := retain.FailedResends(d.State)
 		if err != nil {
@@ -277,14 +292,7 @@ func runResendFailed(ctx context.Context, f resendFailedFlags) (resendFailedResu
 		if !answered[r.Session] {
 			continue // planned after the answer: its cost was not shown
 		}
-		var err error
-		if f.project != "" && r.Gone > 0 {
-			// recorded first: the flush that sends it again files them there
-			err = retain.SetGoneProject(d.State, r.Session, f.project)
-		}
-		if err == nil {
-			err = fl.ApplyResend(ctx, r)
-		}
+		err := applyNamed(ctx, fl, d, r)
 		switch {
 		case errors.Is(err, retain.ErrQueued):
 			res.Waiting = append(res.Waiting, r.Session)
@@ -350,30 +358,91 @@ func failedSessions(ctx context.Context, fl *retain.Flusher, telemetryDir string
 	}
 	kept := map[string]time.Time{}
 	for _, s := range only {
-		at, ok := named[s]
-		if !ok {
+		var ids []string
+		for sid := range named {
+			if sid == s || strings.HasPrefix(sid, s) {
+				ids = append(ids, sid)
+			}
+		}
+		switch {
+		case slices.Contains(ids, s):
+			ids = []string{s}
+		case len(ids) > 1:
+			return nil, &output.Error{Code: output.Usage, Message: fmt.Sprintf("--session %s: several sessions start so (%s): give more of the id", s, strings.Join(slices.Sorted(slices.Values(ids)), ", "))}
+		case len(ids) == 0:
 			return nil, &output.Error{Code: output.Usage, Message: fmt.Sprintf("--session %s: no failed send names it since %s (--since looks further back)", s, since.Format("2006-01-02"))}
 		}
-		kept[s] = at
+		kept[ids[0]] = named[ids[0]]
 	}
 	return kept, nil
 }
 
-// dismissFailed records the sessions of f as dismissed (--plan: says it
-// would), each named by a failure since since; it sends nothing, so
-// nothing on the server is in its way.
-func dismissFailed(ctx context.Context, f resendFailedFlags, fl *retain.Flusher, d paths.Dirs, since time.Time, res *resendFailedResult) (resendFailedResult, error) {
-	if _, err := failedSessions(ctx, fl, d.TelemetryDir(), since, f.sessions, res); err != nil {
+// applyNamed applies re-send r, recording first the project names its
+// plan gave removed directories (attribute reads them in the flush that
+// sends it again: without them, records kept out when they ran would go
+// by today's rules), and putting the record back as it was when the
+// re-send fails or waits.
+func applyNamed(ctx context.Context, fl *retain.Flusher, d paths.Dirs, r retain.Resend) error {
+	if len(r.Named) == 0 {
+		return fl.ApplyResend(ctx, r)
+	}
+	all, err := retain.GoneProjects(d.State)
+	if err != nil {
+		return fmt.Errorf("the record of the projects named cannot be read: %w", err)
+	}
+	before := all[r.Session]
+	if err := retain.SetGoneProjects(d.State, r.Session, r.Named); err != nil {
+		return fmt.Errorf("the projects named cannot be recorded: %w", err)
+	}
+	err = fl.ApplyResend(ctx, r)
+	if err == nil {
+		return nil
+	}
+	undo := retain.ForgetGoneProjects(d.State, []string{r.Session})
+	if undo == nil && len(before) > 0 {
+		undo = retain.SetGoneProjects(d.State, r.Session, before)
+	}
+	if undo != nil {
+		return fmt.Errorf("%w (and the projects named for it could not be put back as they were: %v)", err, undo)
+	}
+	return err
+}
+
+// recordOnly records the sessions of f as dismissed, or forgets the
+// project names recorded for them (--plan: says it would), each named by
+// a failure since since. It sends nothing, so nothing on the server is in
+// its way; it writes under the maintenance lock, as a re-send does.
+func recordOnly(ctx context.Context, f resendFailedFlags, fl *retain.Flusher, d paths.Dirs, since time.Time, res *resendFailedResult) (resendFailedResult, error) {
+	named, err := failedSessions(ctx, fl, d.TelemetryDir(), since, f.sessions, res)
+	if err != nil {
 		return *res, err
 	}
-	res.Dismissed = slices.Compact(slices.Sorted(slices.Values(f.sessions)))
+	sids := slices.Sorted(maps.Keys(named))
+	if f.dismiss {
+		res.Dismissed = sids
+	} else {
+		res.Forgotten = sids
+	}
 	if f.plan {
 		return *res, nil
 	}
-	if err := retain.DismissFailed(d.State, res.Dismissed, now()); err != nil {
-		return *res, fmt.Errorf("the record of the sessions dismissed cannot be written: %w", err)
+	l, note, err := acquireMaintenance(d, "retain resend-failed")
+	if err != nil {
+		return *res, err
 	}
-	res.Action = "dismissed"
+	defer func() { _ = l.Release() }()
+	res.Note = note
+	if f.dismiss {
+		if err := retain.DismissFailed(d.State, sids, now()); err != nil {
+			return *res, fmt.Errorf("the record of the sessions dismissed cannot be written: %w", err)
+		}
+		res.Action = "dismissed"
+		return *res, nil
+	}
+	if err := retain.ForgetGoneProjects(d.State, sids); err != nil {
+		return *res, fmt.Errorf("the record of the projects named cannot be written: %w", err)
+	}
+	res.Action = "forgotten"
 	return *res, nil
 }
 
@@ -383,10 +452,17 @@ func resendFailedText(r resendFailedResult) string {
 	}
 	var b strings.Builder
 	p := r.Plan
-	if len(r.Dismissed) > 0 {
+	if len(r.Dismissed) > 0 || len(r.Forgotten) > 0 {
 		verb := map[bool]string{true: "dismissed", false: "dismiss"}[r.Action == "dismissed"]
 		for _, s := range r.Dismissed {
 			fmt.Fprintf(&b, "%s session %s: no longer named, here or by doctor, until it fails again\n", verb, s)
+		}
+		verb = map[bool]string{true: "forgot", false: "forget"}[r.Action == "forgotten"]
+		for _, s := range r.Forgotten {
+			fmt.Fprintf(&b, "%s the projects named for session %s's removed directories\n", verb, s)
+		}
+		if r.Note != "" {
+			b.WriteString(r.Note + "\n")
 		}
 		return b.String()
 	}
@@ -402,7 +478,9 @@ func resendFailedText(r resendFailedResult) string {
 		}
 		verb := map[bool]string{true: "sent again", false: "send again"}[slices.Contains(r.Queued, s.Session)]
 		fmt.Fprintf(&b, "%s session %s: %d record(s) to %s, %s", verb, s.Session, s.Records, strings.Join(names, ", "), estimateText(s.Estimate))
-		if s.Gone > 0 {
+		if s.Gone > 0 && len(s.Named) > 0 {
+			fmt.Fprintf(&b, "; %d of them from removed directories, under the project their turns were filed under or the one you named", s.Gone)
+		} else if s.Gone > 0 {
 			fmt.Fprintf(&b, "; %d of them from removed directories, under the project their turns were filed under", s.Gone)
 		}
 		if s.KeptOut > 0 {
@@ -424,8 +502,11 @@ func resendFailedText(r resendFailedResult) string {
 		}, h.Reason))
 		gone = gone || strings.HasPrefix(h.Reason, retain.HeldGone)
 	}
-	if gone {
-		b.WriteString("a session left alone for a removed directory: --session <id> --project <name> files those turns under the project you name; --session <id> --dismiss stops naming it\n")
+	switch {
+	case gone:
+		fmt.Fprintf(&b, "a session left alone for a removed directory: backsight retain resend-failed --since %s --session <id> --project <name> files under the project you name the turns of it this PC sent before; --session <id> --dismiss stops naming it\n", r.Since)
+	case len(p.Held) > 0:
+		fmt.Fprintf(&b, "a session left alone stays named, here and by doctor, until it goes or: backsight retain resend-failed --since %s --session <id> --dismiss\n", r.Since)
 	}
 	if r.Backup != "" {
 		fmt.Fprintf(&b, "verified backup %s\n", r.Backup)

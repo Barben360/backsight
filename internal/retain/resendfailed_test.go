@@ -383,11 +383,45 @@ func TestAFailedSessionIsHeldForARemovedDirectoryItCannotFile(t *testing.T) {
 	}
 }
 
+// resendNamed plans session s1 with project named for the directories
+// it would hold, applies the re-send, records the names as resend-failed
+// does, and flushes it as a later process: what went out, by project.
+func (e *env) resendNamed(project string) (FailedPlan, map[string]string) {
+	e.t.Helper()
+	e.f.NameGone = map[string]string{"s1": project}
+	p := e.planFailed(map[string]time.Time{"s1": clockAt(12, 30)}, nil)
+	e.f.NameGone = nil
+	if len(p.Resends) != 1 {
+		return p, nil
+	}
+	r := p.Resends[0]
+	if err := e.f.ApplyResend(context.Background(), r); err != nil {
+		e.t.Fatal(err)
+	}
+	if err := SetGoneProjects(e.f.Dirs.State, "s1", r.Named); err != nil {
+		e.t.Fatal(err)
+	}
+	e.clock = clockAt(13, 0)
+	sent := len(e.hs.retains)
+	if res := e.flush("s1", Options{}); res.Status != Sent {
+		e.t.Fatalf("the re-send: %+v", res)
+	}
+	where := map[string]string{}
+	for _, it := range e.hs.retains[sent:] {
+		for _, tag := range it.Tags {
+			if p, ok := strings.CutPrefix(tag, "project:"); ok {
+				where[p] += it.Content
+			}
+		}
+	}
+	return p, where
+}
+
 // A session held for a removed directory its records cannot be filed
-// from goes, once the user names that directory's project, whole to the
-// project named (issue 403): planned with the name given (nothing
-// recorded yet), then, the name recorded, sent again by a later process,
-// the removed directory's records under the project named and the others
+// from goes, once the user names that directory's project, whole (issue
+// 403): planned with the name given (nothing recorded yet), then, the
+// name recorded for that directory, sent again by a later process, the
+// removed directory's records under the project named and the others
 // under their own.
 func TestAHeldSessionGoesUnderTheProjectNamed(t *testing.T) {
 	e := newEnv(t)
@@ -402,44 +436,129 @@ func TestAHeldSessionGoesUnderTheProjectNamed(t *testing.T) {
 		t.Fatalf("first send: %+v", res)
 	}
 	e.removeWorktrees(wt)
-	named := map[string]time.Time{"s1": clockAt(12, 30)}
-	if p := e.planFailed(named, nil); len(p.Held) != 1 || len(p.Resends) != 0 {
+	if p := e.planFailed(map[string]time.Time{"s1": clockAt(12, 30)}, nil); len(p.Held) != 1 || len(p.Resends) != 0 {
 		t.Fatalf("without a name: %+v", p)
 	}
-	e.f.GoneProjects = map[string]string{"s1": "beta"}
-	p := e.planFailed(named, nil)
-	if len(p.Held) != 0 || len(p.Resends) != 1 {
+	e.f.NameGone = map[string]string{"s1": "beta"}
+	p := e.planFailed(map[string]time.Time{"s1": clockAt(12, 30)}, nil)
+	e.f.NameGone = nil
+	if r := p.Resends; len(p.Held) != 0 || len(r) != 1 || r[0].Records != 3 || r[0].Gone != 2 ||
+		!reflect.DeepEqual(r[0].Projects, []string{"alpha", "beta"}) || !reflect.DeepEqual(r[0].Named, map[string]string{wt: "beta"}) {
 		t.Fatalf("with a name: %+v", p)
-	}
-	if r := p.Resends[0]; r.Records != 3 || r.Gone != 2 || !reflect.DeepEqual(r.Projects, []string{"alpha", "beta"}) {
-		t.Fatalf("resend %+v", r)
 	}
 	if got, err := GoneProjects(e.f.Dirs.State); err != nil || len(got) != 0 {
 		t.Fatalf("planning recorded a name: %v %v", got, err)
 	}
-	if err := SetGoneProject(e.f.Dirs.State, "s1", "beta"); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.f.ApplyResend(context.Background(), p.Resends[0]); err != nil {
-		t.Fatal(err)
-	}
-	e.f.GoneProjects = nil // a later process: the record alone names it
-	e.clock = clockAt(13, 0)
-	sent := len(e.hs.retains)
-	if res := e.flush("s1", Options{}); res.Status != Sent || res.Records != 3 {
-		t.Fatalf("the re-send: %+v", res)
-	}
-	where := map[string]string{}
-	for _, it := range e.hs.retains[sent:] {
-		for _, tag := range it.Tags {
-			if p, ok := strings.CutPrefix(tag, "project:"); ok {
-				where[p] += it.Content
-			}
-		}
-	}
+	_, where := e.resendNamed("beta")
 	if !strings.Contains(where["beta"], "beta in its worktree") || !strings.Contains(where["beta"], "done in beta's worktree") || strings.Contains(where["beta"], "alpha one") ||
 		!strings.Contains(where["alpha"], "alpha one") || strings.Contains(where["alpha"], "worktree") {
 		t.Errorf("sent again as %q", where)
+	}
+}
+
+// A project named never sends what may have been kept out of memory when
+// it ran: of a removed directory, only the records this PC sent before go
+// under it; a worktree of an excluded repository, or the part of one
+// after a retain = false, sends nothing.
+func TestAProjectNamedSendsNothingKeptOut(t *testing.T) {
+	cases := map[string]func(e *env) (secret []string){
+		"kept out when it ran": func(e *env) []string {
+			alpha, beta := e.ownRepo("alpha", ""), e.ownRepo("beta", "")
+			e.f.Exclude = []string{beta}
+			wt := filepath.Join(filepath.Dir(beta), "beta-secret")
+			addWorktree(e.t, beta, wt)
+			e.recordIn(alpha, "s1", "u1", "user", 0, "alpha one")
+			e.recordIn(wt, "s1", "u2", "user", 1, "the secret beta work")
+			e.recordIn(alpha, "s1", "u3", "user", 2, "alpha again")
+			if res := e.flush("s1", Options{}); res.Status != Sent {
+				e.t.Fatalf("first send: %+v", res)
+			}
+			e.removeWorktrees(wt)
+			return []string{"secret beta"}
+		},
+		"kept out part-way": func(e *env) []string {
+			alpha := e.ownRepo("alpha", "")
+			wt := filepath.Join(alpha, ".claude", "worktrees", "fix")
+			addWorktree(e.t, alpha, wt)
+			e.recordIn(alpha, "s1", "u1", "user", 0, "alpha one")
+			e.recordIn(wt, "s1", "u2", "user", 1, "alpha in its worktree")
+			if res := e.flush("s1", Options{}); res.Status != Sent {
+				e.t.Fatalf("first send: %+v", res)
+			}
+			if err := os.WriteFile(filepath.Join(wt, ".backsight.toml"), []byte("retain = false\n"), 0o600); err != nil {
+				e.t.Fatal(err)
+			}
+			e.recordIn(wt, "s1", "u3", "user", 2, "the private part")
+			e.recordIn(wt, "s1", "u4", "assistant", 3, "private answer")
+			_ = e.flush("s1", Options{})
+			if err := os.RemoveAll(e.f.Attribution.Dir); err != nil { // no record of where its turns went
+				e.t.Fatal(err)
+			}
+			e.removeWorktrees(wt)
+			return []string{"private"}
+		},
+	}
+	for name, setup := range cases {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			e.attributed()
+			secret := setup(e)
+			p, where := e.resendNamed("alpha")
+			if len(p.Resends) != 1 || p.Resends[0].KeptOut == 0 {
+				t.Errorf("plan %+v", p)
+			}
+			for proj, text := range where {
+				for _, s := range secret {
+					if strings.Contains(text, s) {
+						t.Errorf("%q went out under %s: %q", s, proj, text)
+					}
+				}
+			}
+			if !strings.Contains(where["alpha"], "alpha one") {
+				t.Errorf("the rest did not go: %q", where)
+			}
+		})
+	}
+}
+
+// A project named goes to the directories the session would be held for
+// only: a removed directory this PC's record files as before keeps its
+// project.
+func TestAProjectNamedLeavesWhatTheRecordFiles(t *testing.T) {
+	e := newEnv(t)
+	e.attributed()
+	alpha, beta := e.ownRepo("alpha", ""), e.ownRepo("beta", "")
+	wtA := filepath.Join(alpha, ".claude", "worktrees", "a")
+	wtB := filepath.Join(beta, ".claude", "worktrees", "b")
+	addWorktree(t, alpha, wtA)
+	addWorktree(t, beta, wtB)
+	e.recordIn(alpha, "s1", "u1", "user", 0, "alpha one")
+	e.recordIn(wtA, "s1", "u2", "user", 1, "alpha in its worktree")
+	e.recordIn(wtB, "s1", "u3", "user", 2, "beta in its worktree")
+	if res := e.flush("s1", Options{}); res.Status != Sent {
+		t.Fatalf("first send: %+v", res)
+	}
+	e.removeWorktrees(wtA, wtB)
+	p, where := e.resendNamed("beta")
+	if len(p.Resends) != 1 || !reflect.DeepEqual(p.Resends[0].Named, map[string]string{wtB: "beta"}) {
+		t.Fatalf("plan %+v", p)
+	}
+	if !strings.Contains(where["alpha"], "alpha in its worktree") || strings.Contains(where["beta"], "alpha in its worktree") || !strings.Contains(where["beta"], "beta in its worktree") {
+		t.Errorf("sent again as %q", where)
+	}
+}
+
+// A session with nothing left to send (every record kept out of memory
+// now) is listed as held, saying so, so the session doctor names can be
+// found and dismissed.
+func TestAFailedSessionWithNothingToSendIsListed(t *testing.T) {
+	e := newEnv(t)
+	e.record("s1", "u1", "user", 0, "Billing keeps PostgreSQL 16.")
+	expect(t, e.flush("s1", Options{}), Sent, 1, 1)
+	e.f.Exclude = []string{e.cwd}
+	p := e.planFailed(map[string]time.Time{"s1": clockAt(12, 30)}, nil)
+	if len(p.Resends) != 0 || len(p.Held) != 1 || p.Held[0].Session != "s1" || p.Held[0].Reason != HeldNothing {
+		t.Errorf("plan %+v", p)
 	}
 }
 
@@ -449,10 +568,34 @@ func TestAProjectNamedLeavesExistingDirectoriesAlone(t *testing.T) {
 	e := newEnv(t)
 	e.record("s1", "u1", "user", 0, "Billing keeps PostgreSQL 16.")
 	expect(t, e.flush("s1", Options{}), Sent, 1, 1)
-	e.f.GoneProjects = map[string]string{"s1": "elsewhere"}
+	e.f.NameGone = map[string]string{"s1": "elsewhere"}
 	p := e.planFailed(map[string]time.Time{"s1": clockAt(12, 30)}, nil)
-	if len(p.Resends) != 1 || p.Resends[0].Gone != 0 || !reflect.DeepEqual(p.Resends[0].Projects, []string{"billing"}) {
+	if len(p.Resends) != 1 || p.Resends[0].Gone != 0 || len(p.Resends[0].Named) != 0 || !reflect.DeepEqual(p.Resends[0].Projects, []string{"billing"}) {
 		t.Fatalf("plan %+v", p)
+	}
+}
+
+// The record of names is per directory, merges, and is forgotten by
+// session.
+func TestGoneProjectsRecord(t *testing.T) {
+	dir := t.TempDir()
+	if err := SetGoneProjects(dir, "s1", map[string]string{"/w/a": "alpha"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetGoneProjects(dir, "s1", map[string]string{"/w/b": "beta"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetGoneProjects(dir, "s2", map[string]string{"/w/c": "gamma"}); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := GoneProjects(dir); err != nil || !reflect.DeepEqual(m["s1"], map[string]string{"/w/a": "alpha", "/w/b": "beta"}) {
+		t.Fatalf("%v %v", m, err)
+	}
+	if err := ForgetGoneProjects(dir, []string{"s1"}); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := GoneProjects(dir); err != nil || len(m) != 1 || m["s2"]["/w/c"] != "gamma" {
+		t.Errorf("%v %v", m, err)
 	}
 }
 

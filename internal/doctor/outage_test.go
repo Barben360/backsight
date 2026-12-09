@@ -25,6 +25,14 @@ type failedOp struct {
 // failedConsolidation in the stats.
 func outageServer(t *testing.T, failed []failedOp, completed []time.Time, failedConsolidation int) *httptest.Server {
 	t.Helper()
+	return stallingServer(t, failed, completed, failedConsolidation, -1)
+}
+
+// stallingServer is outageServer whose listing of the failed operations
+// (all types) never answers a page from offset stallFrom on (-1: none),
+// until the request is given up.
+func stallingServer(t *testing.T, failed []failedOp, completed []time.Time, failedConsolidation, stallFrom int) *httptest.Server {
+	t.Helper()
 	failed = slices.Clone(failed)
 	slices.SortFunc(failed, func(a, b failedOp) int { return b.at.Compare(a.at) })
 	completed = slices.Clone(completed)
@@ -55,6 +63,10 @@ func outageServer(t *testing.T, failed []failedOp, completed []time.Time, failed
 			}
 		}
 		off, _ := strconv.Atoi(q.Get("offset"))
+		if q.Get("status") == "failed" && q.Get("type") == "" && stallFrom >= 0 && off >= stallFrom {
+			<-r.Context().Done()
+			return
+		}
 		lim, _ := strconv.Atoi(q.Get("limit"))
 		page := []string{}
 		for i := off; i < len(all) && len(page) < lim; i++ {
@@ -218,6 +230,41 @@ func TestFailedConsolidationsAloneKeepTheRetainsRead(t *testing.T) {
 	f.sentHere("dddddddd-4444")
 	put(t, filepath.Join(f.env.Dirs.TelemetryDir(), "events-2026-12.jsonl"), unconfirmedEvent(day(12, 1, 10), "dddddddd-4444", "conversation:dddddddd-4444"), 0o600)
 	if c := check(t, f.run(), "replace-unconfirmed"); c.Status != Warn || strings.Contains(c.Detail, "not read") {
+		t.Errorf("%+v", c)
+	}
+}
+
+// The failed operations' read has a budget of its own: a server slow to
+// list thousands of them costs doctor that budget, not the run's cut, and
+// what was read by then is used, the checks saying it was read in part.
+func TestDoctorReadsFailedOperationsWithinABudget(t *testing.T) {
+	old := failedReadBudget
+	failedReadBudget = 50 * time.Millisecond // the second page never answers: the budget ends the read
+	t.Cleanup(func() { failedReadBudget = old })
+	var failed []failedOp
+	for i := range 150 { // the newest 100 on the first page
+		failed = append(failed, failedOp{"retain", "conversation:old-" + strconv.Itoa(i), day(10, 1, 0).Add(time.Duration(i) * time.Minute)})
+	}
+	failed = append(failed, failedOp{"retain", "conversation:aaaaaaaa-1111", day(10, 29, 9)})
+	f := newFixture(t)
+	f.env.Now = func() time.Time { return day(12, 8, 12) }
+	f.reference(stallingServer(t, failed, afterOutage, 0, 100).URL)
+	f.sentHere("aaaaaaaa-1111")
+	r := f.run()
+	if b := check(t, r, "bank"); !strings.Contains(b.Detail, "151 failed operations (read in part, the newest 100: 100 retain)") {
+		t.Errorf("bank: %+v", b)
+	}
+	if c := check(t, r, "replace-unconfirmed"); c.Status != Warn || !strings.Contains(c.Detail, "since 2026-10-29: aaaaaaaa") || !strings.Contains(c.Detail, "read in part, the newest 100") {
+		t.Errorf("replace-unconfirmed: %+v", c)
+	}
+}
+
+// Nothing left, the check is ok, and says when the server's failed
+// retains were not read: only this PC's given-up parts were counted.
+func TestReplaceUnconfirmedOkSaysWhatItCounted(t *testing.T) {
+	f := newFixture(t)
+	c := check(t, f.run(), "replace-unconfirmed")
+	if c.Status != OK || !strings.Contains(c.Summary, "the server's failed retains were not read") {
 		t.Errorf("%+v", c)
 	}
 }

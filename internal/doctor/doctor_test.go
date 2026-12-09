@@ -869,7 +869,7 @@ func TestDoctorReplaceUnconfirmedWarns(t *testing.T) {
 	c := check(t, f.run(), "replace-unconfirmed")
 	const ref = "troubleshooting#doctor-a-session-part-was-never-confirmed"
 	if c.Status != Warn || !strings.HasPrefix(c.Detail, "since 2026-09-18: 01234567") ||
-		c.Fix != "backsight retain resend-failed --plan --since 2026-09-18 lists them, with what sending each again whole costs (backsight guide "+ref+")" {
+		c.Fix != "backsight retain resend-failed --plan --since 2026-09-18 lists them, with what sending each again whole costs; one that cannot go: backsight retain resend-failed --since 2026-09-18 --session <id> --dismiss (backsight guide "+ref+")" {
 		t.Errorf("old: %+v", c)
 	}
 	corpus, err := guide.Embedded()

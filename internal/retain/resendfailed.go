@@ -59,9 +59,9 @@ type FailedPlan struct {
 // re-attribution holds it; or a directory of its records gone whose
 // records cannot be filed as they were (goneFiledAsBefore: a
 // re-attribution holds any) and whose project the user did not name
-// (goneProject). docs is the bank's listing: every conversation document
-// of a session planned is deleted before its records go again. It writes
-// nothing.
+// (NameGone, or the record of it). docs is the bank's listing: every
+// conversation document of a session planned is deleted before its
+// records go again. It writes nothing.
 func (f *Flusher) PlanFailedResends(named, resent, dismissed map[string]time.Time, docs []hindsight.DocumentItem, transcripts []string, prices Prices) FailedPlan {
 	plan := FailedPlan{Named: len(named), Held: []HeldSession{}, Resends: []Resend{}}
 	paths := f.sessionPaths(transcripts)
@@ -116,7 +116,18 @@ func (f *Flusher) planFailedSession(sid, path string, docs []hindsight.DocumentI
 		return nil, "its transcript cannot be read: " + err.Error()
 	}
 	attrs := f.attribute(sid, recs, attr{})
-	gone, why := f.goneFiledAsBefore(sid, recs, attrs)
+	gone, why, held := f.goneFiledAsBefore(sid, recs, attrs, nil)
+	var named map[string]string
+	if p := f.NameGone[sid]; why != "" && p != "" {
+		// the user named a project: the directories held go under it, each
+		// record of theirs only if this PC sent it before (attribute)
+		named = map[string]string{}
+		for _, d := range held {
+			named[d] = p
+		}
+		attrs = f.attributeNamed(sid, recs, attr{}, named)
+		gone, why, _ = f.goneFiledAsBefore(sid, recs, attrs, named)
+	}
 	if why != "" {
 		return nil, why
 	}
@@ -127,7 +138,7 @@ func (f *Flusher) planFailedSession(sid, path string, docs []hindsight.DocumentI
 			return nil, HeldElsewhere
 		}
 	}
-	r := &Resend{Session: sid, Transcript: path, Reason: ResendFailed, Documents: []string{}, Projects: []string{}, Gone: gone}
+	r := &Resend{Session: sid, Transcript: path, Reason: ResendFailed, Documents: []string{}, Projects: []string{}, Gone: gone, Named: named}
 	for _, d := range docs {
 		r.Documents = append(r.Documents, d.ID)
 	}
@@ -147,7 +158,8 @@ func (f *Flusher) planFailedSession(sid, path string, docs []hindsight.DocumentI
 		}
 	}
 	if r.Records == 0 {
-		return nil, ""
+		// listed, so the session doctor names can be dismissed
+		return nil, HeldNothing
 	}
 	r.Estimate = EstimateSession(chars, prices)
 	return r, ""
@@ -171,11 +183,15 @@ func (f *Flusher) planFailedSession(sid, path string, docs []hindsight.DocumentI
 //     records says nothing of theirs);
 //   - each of its records goes under that project today.
 //
+// A directory the user named a project for (named, a plan's, or the
+// record's: goneName) passes: attribute filed its records there, those
+// this PC sent before, and kept the others out.
+//
 // It returns how many retained records lie in a removed directory, or,
 // when one directory fails, why the session is held, naming each that
-// does: deleting its documents first, the session cannot be sent without
-// those records nor with them under a guess.
-func (f *Flusher) goneFiledAsBefore(sid string, recs []transcript.Record, attrs map[int64]attr) (int, string) {
+// does, and those directories: deleting its documents first, the session
+// cannot be sent without those records nor with them under a guess.
+func (f *Flusher) goneFiledAsBefore(sid string, recs []transcript.Record, attrs map[int64]attr, named map[string]string) (int, string, []string) {
 	type dir struct {
 		recs   []int
 		inTurn map[int]int // its records per turn (the turn's prompt index)
@@ -194,18 +210,9 @@ func (f *Flusher) goneFiledAsBefore(sid string, recs []transcript.Record, attrs 
 		}
 	}
 	if len(order) == 0 {
-		return 0, ""
+		return 0, "", nil
 	}
-	if f.goneProject(sid) != "" {
-		// the user named their project: attribute filed them there
-		n := 0
-		for _, r := range recs {
-			if a := attrs[r.End]; dirs[r.CWD] != nil && !a.out && !f.headless(r.Entrypoint) {
-				n++
-			}
-		}
-		return n, ""
-	}
+	name := f.goneNames(sid, named)
 	filed := f.Attribution.filedTurns(sid)
 	turn := make([]int, len(recs)) // the index of each record's prompt, -1 before the first
 	size := map[int]int{}
@@ -228,10 +235,18 @@ func (f *Flusher) goneFiledAsBefore(sid string, recs []transcript.Record, attrs 
 		p, ok := filed[recs[t].UUID]
 		return p, ok
 	}
-	var why []string
+	var why, held []string
 	n := 0
 	for _, cwd := range order {
 		d := dirs[cwd]
+		if name(cwd) != "" {
+			for _, i := range d.recs {
+				if a := attrs[recs[i].End]; !a.out && !f.headless(recs[i].Entrypoint) {
+					n++
+				}
+			}
+			continue
+		}
 		var kept []int
 		recorded := true
 		for _, i := range d.recs {
@@ -255,10 +270,10 @@ func (f *Flusher) goneFiledAsBefore(sid string, recs []transcript.Record, attrs 
 		}
 		switch {
 		case !recorded || was == "":
-			why = append(why, cwd+" (no record of the project its turns were filed under)")
+			why, held = append(why, cwd+" (no record of the project its turns were filed under)"), append(held, cwd)
 			continue
 		case several:
-			why = append(why, cwd+" (its turns were filed under several projects)")
+			why, held = append(why, cwd+" (its turns were filed under several projects)"), append(held, cwd)
 			continue
 		}
 		moved := ""
@@ -269,15 +284,15 @@ func (f *Flusher) goneFiledAsBefore(sid string, recs []transcript.Record, attrs 
 			}
 		}
 		if moved != "" {
-			why = append(why, fmt.Sprintf("%s (its turns were filed under %s; today's rules would file them under %s)", cwd, was, moved))
+			why, held = append(why, fmt.Sprintf("%s (its turns were filed under %s; today's rules would file them under %s)", cwd, was, moved)), append(held, cwd)
 			continue
 		}
 		n += len(kept)
 	}
 	if len(why) > 0 {
-		return 0, HeldGone + ": " + strings.Join(why, "; ")
+		return 0, HeldGone + ": " + strings.Join(why, "; "), held
 	}
-	return n, ""
+	return n, "", nil
 }
 
 // SessionOfDocument is the session a conversation document belongs to.
@@ -323,31 +338,54 @@ func DismissFailed(stateDir string, sids []string, at time.Time) error {
 }
 
 // goneProjectsFile records, per session, the project the user named for
-// the records of its removed directories (retain resend-failed --project):
-// attribute files them there, where today's disk names such a directory
-// by its basename at best.
+// each removed directory its records could not be filed from (retain
+// resend-failed --project): attribute files there the records of that
+// directory this PC sent before, where today's disk names it by its
+// basename at best.
 func goneProjectsFile(stateDir string) string { return filepath.Join(stateDir, "gone-projects.json") }
 
-// GoneProjects reads that record; absent: none.
-func GoneProjects(stateDir string) (map[string]string, error) {
-	return loadMap[string](goneProjectsFile(stateDir))
+// GoneProjects reads that record (session → directory → project); absent:
+// none.
+func GoneProjects(stateDir string) (map[string]map[string]string, error) {
+	return loadMap[map[string]string](goneProjectsFile(stateDir))
 }
 
-// SetGoneProject records project as the one of session sid's removed
-// directories.
-func SetGoneProject(stateDir, sid, project string) error {
-	return updateMap(goneProjectsFile(stateDir), func(m map[string]string) { m[sid] = project })
+// SetGoneProjects records dirs (directory → project) for session sid, on
+// top of what it holds.
+func SetGoneProjects(stateDir, sid string, dirs map[string]string) error {
+	return updateMap(goneProjectsFile(stateDir), func(m map[string]map[string]string) {
+		if m[sid] == nil {
+			m[sid] = map[string]string{}
+		}
+		maps.Copy(m[sid], dirs)
+	})
 }
 
-// goneProject is the project named for session sid's removed directories:
-// f.GoneProjects' (a plan's, before anything is recorded), else the
-// record's; "" for none.
-func (f *Flusher) goneProject(sid string) string {
-	if p := f.GoneProjects[sid]; p != "" {
-		return p
+// ForgetGoneProjects removes what the record holds for sessions sids.
+func ForgetGoneProjects(stateDir string, sids []string) error {
+	return updateMap(goneProjectsFile(stateDir), func(m map[string]map[string]string) {
+		for _, sid := range sids {
+			delete(m, sid)
+		}
+	})
+}
+
+// goneNames is the project named for each removed directory of session
+// sid: named's (a plan's), else the record's, read once on first ask;
+// "" for none.
+func (f *Flusher) goneNames(sid string, named map[string]string) func(dir string) string {
+	var rec map[string]string
+	read := false
+	return func(dir string) string {
+		if p := named[dir]; p != "" {
+			return p
+		}
+		if !read {
+			m, _ := GoneProjects(f.Dirs.State)
+			rec, read = m[sid], true
+		}
+		return rec[dir]
 	}
-	m, _ := GoneProjects(f.Dirs.State)
-	return m[sid]
 }
 
 // loadMap reads a JSON object file; absent: empty.

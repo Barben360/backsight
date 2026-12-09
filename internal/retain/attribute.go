@@ -50,14 +50,39 @@ type attr struct {
 // did, as long as none of those changed. Headless entrypoints are judged by
 // sendRuns: they keep a session out, not a project.
 func (f *Flusher) attribute(sid string, recs []transcript.Record, prev attr) map[int64]attr {
+	return f.attributeNamed(sid, recs, prev, nil)
+}
+
+// keptOutGone: why a record of a removed directory the user named a
+// project for is kept out: nothing shows it was not kept out when it ran.
+const keptOutGone = "a removed directory's record this PC never sent"
+
+// attributeNamed is attribute, a removed directory the user named a
+// project for (named: a plan's, ahead of the record; goneNames) filed
+// under it: only the records of it this PC provably sent before (the sent
+// index, or the .dropped mark of a re-send) go there, the others are kept
+// out, as they may have been kept out of memory when they ran.
+func (f *Flusher) attributeNamed(sid string, recs []transcript.Record, prev attr, named map[string]string) map[int64]attr {
 	type dir struct {
 		name   string
 		strong bool
 		out    bool
 		why    string
+		named  bool // removed, filed under the project the user named
 	}
 	pauses := f.pauses(sid)
-	gone := f.goneProject(sid) // the user named the project of its removed directories
+	var name func(string) string // read only once a directory is missing
+	var lost *dropped
+	sentBefore := func(u string) bool {
+		if f.Index != nil && ownKey(f.Index, f.Bank, sid, u) != "" {
+			return true
+		}
+		if lost == nil {
+			d := f.loadDropped(sid)
+			lost = &d
+		}
+		return lost.Records[u]
+	}
 	dirs := map[string]dir{}
 	out := make(map[int64]attr, len(recs))
 	for _, r := range recs {
@@ -66,9 +91,12 @@ func (f *Flusher) attribute(sid string, recs []transcript.Record, prev attr) map
 			d.out, d.why = f.Resolver.OptedOut(r.CWD, f.Exclude)
 			if strings.TrimSpace(r.CWD) != "" {
 				d.name, d.strong = f.Resolver.Named(r.CWD)
-				if gone != "" {
-					if fi, err := os.Stat(r.CWD); err != nil || !fi.IsDir() {
-						d.name, d.strong = gone, true
+				if fi, err := os.Stat(r.CWD); err != nil || !fi.IsDir() {
+					if name == nil {
+						name = f.goneNames(sid, named)
+					}
+					if p := name(r.CWD); p != "" {
+						d.name, d.strong, d.named = p, true, true
 					}
 				}
 			}
@@ -92,6 +120,10 @@ func (f *Flusher) attribute(sid string, recs []transcript.Record, prev attr) map
 		}
 		out[r.End] = a
 		prev = a
+		if d.named && !a.out && !sentBefore(r.UUID) {
+			a.out, a.why = true, keptOutGone
+			out[r.End] = a
+		}
 	}
 	return out
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -181,7 +182,7 @@ func TestResendFailedSendsAHeldSessionUnderTheProjectNamed(t *testing.T) {
 	home := heldGoneSession(t)
 	d := pathsOf(home)
 	code, out, _ := run(t, "retain", "resend-failed", "--plan")
-	if code != output.OK || !strings.Contains(out, "left alone: session settled (directory gone") || !strings.Contains(out, "--session <id> --project <name>") {
+	if code != output.OK || !strings.Contains(out, "left alone: session settled (directory gone") || !strings.Contains(out, "backsight retain resend-failed --since 2026-09-24 --session <id> --project <name>") {
 		t.Fatalf("held: exit %d\n%s", code, out)
 	}
 	code, out, errOut := run(t, "retain", "resend-failed", "--plan", "--session", "settled", "--project", "ledger")
@@ -195,12 +196,59 @@ func TestResendFailedSendsAHeldSessionUnderTheProjectNamed(t *testing.T) {
 	if code != output.OK || !strings.Contains(out, "sent again session settled: 1 record(s) to ledger") || len(deletedDocs()) != 1 {
 		t.Fatalf("applied: exit %d, deleted %v\n%s%s", code, deletedDocs(), out, errOut)
 	}
-	if m, err := retain.GoneProjects(d.State); err != nil || m["settled"] != "ledger" {
+	if m, err := retain.GoneProjects(d.State); err != nil || !reflect.DeepEqual(m["settled"], map[string]string{filepath.Join(home, "billing"): "ledger"}) {
 		t.Errorf("name recorded: %v %v", m, err)
 	}
 	if m, err := retain.FailedResends(d.State); err != nil || m["settled"].IsZero() {
 		t.Errorf("not recorded as sent again: %v %v", m, err)
 	}
+	// --forget-project removes the name: --plan says so and keeps it
+	if code, out, _ := run(t, "retain", "resend-failed", "--session", "settled", "--forget-project", "--plan"); code != output.OK || !strings.Contains(out, "forget the projects named for session settled") {
+		t.Errorf("forget plan: exit %d\n%s", code, out)
+	}
+	if m, _ := retain.GoneProjects(d.State); len(m) != 1 {
+		t.Errorf("--plan forgot: %v", m)
+	}
+	if code, out, _ := run(t, "retain", "resend-failed", "--session", "settled", "--forget-project"); code != output.OK || !strings.Contains(out, "forgot the projects named for session settled") {
+		t.Errorf("forget: exit %d\n%s", code, out)
+	}
+	if m, err := retain.GoneProjects(d.State); err != nil || len(m) != 0 {
+		t.Errorf("not forgotten: %v %v", m, err)
+	}
+}
+
+// A re-send that fails puts the record of the projects named back as it
+// was: the name given for it is not left behind, an earlier one stays.
+func TestResendFailedKeepsNoNameForAFailedResend(t *testing.T) {
+	home := heldGoneSession(t)
+	d := pathsOf(home)
+	earlier := map[string]string{"/w/earlier": "kept"}
+	if err := retain.SetGoneProjects(d.State, "settled", earlier); err != nil {
+		t.Fatal(err)
+	}
+	docDeleteFails.Store(true)
+	t.Cleanup(func() { docDeleteFails.Store(false) })
+	code, out, errOut := run(t, "retain", "resend-failed", "--session", "settled", "--project", "ledger", "--answer", "resend=yes")
+	if code != output.Partial {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+	if m, err := retain.GoneProjects(d.State); err != nil || !reflect.DeepEqual(m["settled"], earlier) {
+		t.Errorf("record after a failed re-send: %v %v", m, err)
+	}
+}
+
+// --session takes a unique prefix of a session id, as doctor shows it; a
+// prefix several sessions share is refused, naming them.
+func TestResendFailedTakesASessionPrefix(t *testing.T) {
+	home := heldGoneSession(t)
+	if code, out, _ := run(t, "retain", "resend-failed", "--plan", "--session", "sett", "--dismiss"); code != output.OK || !strings.Contains(out, "dismiss session settled") {
+		t.Errorf("prefix: exit %d\n%s", code, out)
+	}
+	fakeOperations = append(fakeOperations, failedRetainOp("failed", "conversation:setter", time.Date(2026, 10, 24, 10, 6, 0, 0, time.UTC)))
+	if code, _, errOut := run(t, "retain", "resend-failed", "--plan", "--session", "sett", "--dismiss"); code != output.Usage || !strings.Contains(errOut, "setter, settled") {
+		t.Errorf("ambiguous: exit %d\n%s", code, errOut)
+	}
+	_ = home
 }
 
 // --dismiss stops naming a session, sending nothing: --plan says what it
@@ -250,6 +298,8 @@ func TestResendFailedRefusesBadSessionFlags(t *testing.T) {
 		"project alone":       {[]string{"--project", "ledger"}, output.Usage},
 		"dismiss alone":       {[]string{"--dismiss"}, output.Usage},
 		"both":                {[]string{"--session", "settled", "--project", "ledger", "--dismiss"}, output.Usage},
+		"forget and dismiss":  {[]string{"--session", "settled", "--forget-project", "--dismiss"}, output.Usage},
+		"forget alone":        {[]string{"--forget-project"}, output.Usage},
 		"dismiss and answer":  {[]string{"--session", "settled", "--dismiss", "--answer", "resend=yes"}, output.Usage},
 		"control in project":  {[]string{"--session", "settled", "--project", "led\x1bger"}, output.Usage},
 		"not a session":       {[]string{"--session", "../x", "--dismiss"}, output.Usage},

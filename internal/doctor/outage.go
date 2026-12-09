@@ -34,6 +34,14 @@ type failedOps struct {
 // history, the count staying on the server.
 const failedAge = 7 * 24 * time.Hour
 
+// failedReadBudget and failedReadPages bound doctor's read of the failed
+// operations (100 a page, the newest first): a run stays within the
+// dashboard's cut on a bank with thousands of them. What was read when
+// either ends is kept, as a partial read.
+var failedReadBudget = 3 * time.Second
+
+const failedReadPages = 20
+
 // isRetain: an operation that extracts what a client sent.
 func isRetain(typ string) bool { return strings.Contains(typ, "retain") }
 
@@ -54,11 +62,12 @@ func failedBank(ctx context.Context, cl *hindsight.Client, bank string, st hinds
 		}
 	}
 	if st.FailedOperations > 0 {
-		f := &failedOps{}
-		var err error
-		f.ops, f.complete, err = cl.QueuedOperationsOf(ctx, bank, "failed", retain.FailedPages)
-		if err != nil {
-			f = nil
+		rctx, cancel := context.WithTimeout(ctx, failedReadBudget)
+		ops, complete, err := cl.QueuedOperationsOf(rctx, bank, "failed", failedReadPages)
+		cancel()
+		var f *failedOps
+		if err == nil || len(ops) > 0 {
+			f = &failedOps{ops: ops, complete: complete && err == nil}
 		}
 		c.failed = f
 		details = append(details, fmt.Sprintf("%d failed operations%s", st.FailedOperations, byType(f)))
@@ -138,7 +147,7 @@ func byType(f *failedOps) string {
 		parts[i] = fmt.Sprintf("%d %s", n[t], t)
 	}
 	if !f.complete {
-		return fmt.Sprintf(" (of the newest %d: %s)", len(f.ops), strings.Join(parts, ", "))
+		return fmt.Sprintf(" (read in part, the newest %d: %s)", len(f.ops), strings.Join(parts, ", "))
 	}
 	return " (" + strings.Join(parts, ", ") + ")"
 }
@@ -229,9 +238,12 @@ func checkReplaceUnconfirmed(d paths.Dirs, failed *failedOps, now time.Time) Che
 	case failed == nil:
 		notes = append(notes, "the server's failed retains were not read: only the parts this PC gave up are counted")
 	case !failed.complete:
-		notes = append(notes, fmt.Sprintf("the server lists more failed operations than the %d read: the oldest were left out", len(failed.ops)))
+		notes = append(notes, fmt.Sprintf("the server's failed operations were read in part, the newest %d: sessions of older ones are not counted", len(failed.ops)))
 	}
 	if len(left) == 0 {
+		if len(notes) > 0 {
+			c.Summary += " (" + notes[0] + ")"
+		}
 		return c
 	}
 	names := make([]string, 0, unconfirmedListed+1)
@@ -250,6 +262,6 @@ func checkReplaceUnconfirmed(d paths.Dirs, failed *failedOps, now time.Time) Che
 	c.Status = Warn
 	c.Summary = fmt.Sprintf("%d session(s) of this PC had a send fail on the server, neither sent again nor dismissed since: some of their turns may be missing from memory", len(left))
 	c.Detail = strings.Join(append([]string{"since " + since + ": " + strings.Join(names, ", ")}, notes...), "; ")
-	c.Fix = "backsight retain resend-failed --plan --since " + since + " lists them, with what sending each again whole costs (backsight guide troubleshooting#doctor-a-session-part-was-never-confirmed)"
+	c.Fix = "backsight retain resend-failed --plan --since " + since + " lists them, with what sending each again whole costs; one that cannot go: backsight retain resend-failed --since " + since + " --session <id> --dismiss (backsight guide troubleshooting#doctor-a-session-part-was-never-confirmed)"
 	return c
 }
