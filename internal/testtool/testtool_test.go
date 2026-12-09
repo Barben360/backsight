@@ -210,33 +210,55 @@ func TestFakeStopsWhenWaitfileDirectoryIsRemoved(t *testing.T) {
 }
 
 // start runs another program and goes on: the fake exits while its child
-// still runs (a postmaster's backend).
+// still runs (a postmaster's backend). The test's cleanup stops the child
+// and waits for it: none outlives the test (#426).
 func TestFakeStartsAChildItDoesNotWaitFor(t *testing.T) {
-	dir := t.TempDir()
-	pids, stop := filepath.Join(dir, "child.pids"), filepath.Join(dir, "stop")
-	child := Write(t, dir, "child", Fake{Script: "pid " + pids + "\nwaitfile " + stop})
-	parent := Write(t, dir, "parent", Fake{Script: "start " + child + "\nstdout started"})
-	// Windows cannot remove a running program. On Unix the unlink can
-	// succeed sooner; the child also exits if TempDir removes stop first.
-	t.Cleanup(func() {
-		_ = os.WriteFile(stop, nil, 0o644)
-		for {
-			if err := os.Remove(child); err == nil || errors.Is(err, os.ErrNotExist) {
-				return
+	var pid int
+	t.Run("start", func(t *testing.T) {
+		dir := t.TempDir()
+		pids, stop := filepath.Join(dir, "child.pids"), filepath.Join(dir, "stop")
+		child := Write(t, dir, "child", Fake{Script: "pid " + pids + "\nwaitfile " + stop})
+		parent := Write(t, dir, "parent", Fake{Script: "start " + child + "\nstdout started"})
+		// The child stopped and gone before TempDir's removal, which would
+		// take its stop file with it on Linux (removing a running program
+		// works there) and leave it waiting forever. It is not this
+		// process' child: waited for by its PID. Windows may hold its
+		// program a moment longer: removed once it can be.
+		t.Cleanup(func() {
+			_ = os.WriteFile(stop, nil, 0o644)
+			raw, _ := os.ReadFile(pids)
+			if n, err := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil {
+				waitGone(n)
 			}
-			time.Sleep(20 * time.Millisecond)
+			for {
+				if err := os.Remove(child); err == nil || errors.Is(err, os.ErrNotExist) {
+					return
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+		})
+		if out, _, code := runFake(t, parent, ""); code != 0 || out != "started\n" {
+			t.Fatalf("parent: code %d, stdout %q", code, out)
+		}
+		// The child runs after its parent exited (one never started hangs the
+		// test: go test's -timeout ends it).
+		for pid == 0 {
+			raw, _ := os.ReadFile(pids)
+			pid, _ = strconv.Atoi(strings.TrimSpace(string(raw)))
+			if pid == 0 {
+				time.Sleep(20 * time.Millisecond)
+			}
+		}
+		if !alive(pid) {
+			t.Errorf("child %d gone before its stop file", pid)
 		}
 	})
-	if out, _, code := runFake(t, parent, ""); code != 0 || out != "started\n" {
-		t.Fatalf("parent: code %d, stdout %q", code, out)
-	}
-	// The child runs after its parent exited (one never started hangs the
-	// test: go test's -timeout ends it).
-	for {
-		if raw, _ := os.ReadFile(pids); strings.TrimSpace(string(raw)) != "" {
-			break
+	// Once the test and its cleanups are done, the child is gone too.
+	if pid != 0 && alive(pid) {
+		t.Errorf("child %d still runs after the test's cleanup", pid)
+		if p, err := os.FindProcess(pid); err == nil {
+			_ = p.Kill()
 		}
-		time.Sleep(20 * time.Millisecond)
 	}
 }
 
