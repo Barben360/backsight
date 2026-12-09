@@ -17,7 +17,7 @@ What this source tree pins and requires. A release built from it ships exactly t
 
 Both images are pinned by the digest of their multi-arch index, so the tag is only a label: a signed release fixes the digest, and Docker pulls exactly that image (no separate image signature).
 
-The native runtime installs the same Hindsight version from PyPI, with the Python packages hash-locked to the Hindsight image's own versions, except `pg0-embedded`, held at 0.15.2 (PostgreSQL 18.1) where the image has 0.18.1 (PostgreSQL 18.7): 0.18.1's PostgreSQL cannot create its database where `/bin/sh` is bash built with readline 8.3. `scripts/native-lock.sh` names the reason, and the lock's header records it. A package raised past a published security advisory the image's version has would be listed, with its reason, in `internal/server/nativelock/overrides.txt`; Hindsight 1.3.1's image needs none. The [native runtime](native-runtime.md#what-it-lacks) page says more.
+The native runtime installs the same Hindsight version from PyPI, with the Python packages hash-locked to the Hindsight image's own versions. A package raised past a published security advisory the image's version has would be listed, with its reason, in `internal/server/nativelock/overrides.txt`; Hindsight 1.3.1's image needs none.
 
 Tested with Docker 29.9 and Compose 5.6 (as of 2026-10-25), and on every change with the Docker of GitHub's `ubuntu-latest` runners. CI installs the Claude Code version pinned in `.github/workflows/ci.yml`, and runs Codex 0.167.0, pinned in `scripts/codex/Dockerfile`, against a fake model.
 
