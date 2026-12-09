@@ -294,18 +294,16 @@ func (h *hookEnv) recentBriefing(ctx context.Context) (text string, items []sess
 	}
 	at := now()
 	for _, m := range mems {
-		// a listing carries no source facts: the memory's own event date,
-		// else when it was mentioned (or last written), marked (0096 §7)
-		date, mentioned := recall.EventDate(hindsight.ServerTime(m.OccurredStart), time.Time{}, m.When())
+		date, mentioned, updated := listedDate(m)
 		src := listedSource(m)
-		tag, when := memoryTag(h.project, src, m.ID)+" ", dated(recall.DateLabel(date, mentioned, at)) // within the item's characters
+		tag, when := memoryTag(h.project, src, m.ID)+" ", dated(recall.DateLabelAs(date, dateWord(mentioned, updated), at)) // within the item's characters
 		line := "- " + tag + clip(m.Text, briefingItemChars-len([]rune(tag))-len([]rune(when))) + when + "\n"
 		if len([]rune(b.String()))+len([]rune(line)) > briefingChars {
 			break
 		}
 		b.WriteString(line)
 		items = append(items, session.Injection{ID: m.ID, Text: m.Text, Project: h.project, Source: src, Scope: "project", Prompt: 0, Rule: "briefing", At: at,
-			Date: date, Mentioned: mentioned})
+			Date: date, Mentioned: mentioned, Updated: updated})
 	}
 	return strings.TrimRight(b.String(), "\n"), items, source, nil
 }
@@ -449,14 +447,21 @@ func (h *hookEnv) compactStart() []byte {
 		for _, in := range p.items {
 			keep = append(keep, in.ID)
 		}
-		if recent := st.Injected[max(0, len(st.Injected)-compactReplay):]; len(recent) > 0 {
+		// the last memories shown, but those the page's Recent shows again
+		// (each once)
+		var recent []session.Injection
+		for i := len(st.Injected) - 1; i >= 0 && len(recent) < compactReplay; i-- {
+			if in := st.Injected[i]; !slices.Contains(keep, in.ID) && !slices.ContainsFunc(recent, func(r session.Injection) bool { return r.ID == in.ID }) {
+				recent = append(recent, in)
+			}
+		}
+		slices.Reverse(recent)
+		if len(recent) > 0 {
 			b.WriteString("\n\nMemories shown earlier in this session " + instructions.HintsLine + ":\n")
 			at := now()
 			for _, in := range recent {
-				fmt.Fprintf(&b, "- %s %s%s\n", memoryTag(in.Project, in.Source, in.ID), clip(in.Text, briefingItemChars), dated(recall.DateLabel(in.Date, in.Mentioned, at)))
-				if !slices.Contains(keep, in.ID) {
-					keep = append(keep, in.ID)
-				}
+				fmt.Fprintf(&b, "- %s %s%s\n", memoryTag(in.Project, in.Source, in.ID), clip(in.Text, briefingItemChars), dated(recall.DateLabelAs(in.Date, dateWord(in.Mentioned, in.Updated), at)))
+				keep = append(keep, in.ID)
 			}
 		}
 	case st.BriefingPage != "" || len(st.Injected) > 0:
@@ -476,7 +481,11 @@ func (h *hookEnv) compactStart() []byte {
 		st.NamedProjects = nil // the compaction dropped those lines: a prompt may name them again
 		if changed {
 			st.BriefingPage, st.BriefingRefreshedAt = page, refreshed
-			st.Injected = append(st.Injected, p.items...)
+			for _, in := range p.items { // a Recent item shown before is in the set once
+				if !slices.ContainsFunc(st.Injected, func(x session.Injection) bool { return x.ID == in.ID }) {
+					st.Injected = append(st.Injected, in)
+				}
+			}
 		}
 		return nil
 	})

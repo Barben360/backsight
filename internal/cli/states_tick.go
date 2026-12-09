@@ -38,7 +38,13 @@ const (
 )
 
 // statesCheckBudget bounds the step (its own 30 s per gh call within).
-var statesCheckBudget = 120 * time.Second
+// The check of the state and plan memories stops briefingCheckShare
+// before the step's end: the briefing pages' open items, checked after
+// it, keep at least that much, however many memories there are.
+var (
+	statesCheckBudget  = 120 * time.Second
+	briefingCheckShare = 40 * time.Second
+)
 
 // statesCheckInTick runs the check when due and says what it did, ""
 // when it did not run or found nothing to say. The caller has checked
@@ -68,11 +74,20 @@ func statesCheckInTick(ctx context.Context, d paths.Dirs, cfg config.Config, cl 
 	facts, projects, owners, err := stateFactsOf(ctx, cl, bank, d, cfg, "")
 	var res statesResult
 	var pages briefingCheckTotals
+	var pagesErr error
 	if err == nil {
-		// one run for both: each GitHub item asked once (decision 0096 §6)
-		c := newStatesChecker(ctx, projects, owners)
-		if res, err = c.check(facts, restoreGuard(cl, bank, tickUnhidden(ledger))); err == nil {
-			pages, err = checkBriefingPages(ctx, d, cfg, cl, c, at)
+		// one run for both: each GitHub item asked once (decision 0096 §6),
+		// the memories within their share, the pages in what is left
+		deadline, _ := ctx.Deadline()
+		memCtx, memCancel := context.WithDeadline(ctx, deadline.Add(-briefingCheckShare))
+		c := newStatesChecker(memCtx, projects, owners)
+		res, err = c.check(facts, restoreGuard(cl, bank, tickUnhidden(ledger)))
+		memCancel()
+		if err == nil {
+			c.ctx = ctx
+			if pages, pagesErr = checkBriefingPages(ctx, d, cfg, cl, c, at); errors.Is(pagesErr, errGHAuth) {
+				err = pagesErr
+			}
 		}
 	}
 	switch {
@@ -87,6 +102,9 @@ func statesCheckInTick(ctx context.Context, d paths.Dirs, cfg config.Config, cl 
 		return ""
 	}
 	rec.Read, rec.Checked, rec.StillOpen, rec.Skipped = res.Read, res.Checked, res.StillOpen, res.Skipped
+	if pagesErr != nil { // the memories' verdicts stand; the pages wait for the next run
+		rec.BriefingError = pagesErr.Error()
+	}
 	rec.Outdated, rec.Review = statesFacts(res.Outdated), statesFacts(res.Review)
 	var retireErr error
 	switch {
@@ -121,6 +139,9 @@ func statesCheckInTick(ctx context.Context, d paths.Dirs, cfg config.Config, cl 
 		"review": len(rec.Review), "still_open": rec.StillOpen, "retired": len(rec.Retired), "over_cap": rec.OverCap}
 	for k, v := range rec.Skipped {
 		fields["skipped_"+k] = v
+	}
+	if pagesErr != nil {
+		fields["briefing_failed"] = true
 	}
 	if pages.Pages > 0 { // the briefing pages' open items: lines, checked, contradicted on every item
 		fields["briefing_pages"], fields["open_items"], fields["open_items_checked"], fields["open_items_contradicted"] = pages.Pages, pages.Lines, pages.Checked, pages.Contradicted
@@ -178,7 +199,7 @@ func statesFacts(facts []stateFact) []state.StatesFact {
 // nothing GitHub contradicts.
 func statesTickText(rec state.StatesCheck, outdated int) string {
 	n := outdated
-	what := fmt.Sprintf("%d state %s GitHub contradicts", n, forms(n, "memory", "memories"))
+	what := fmt.Sprintf("%d %s GitHub contradicts", n, stateMemories(n))
 	var line string
 	switch {
 	case rec.OverCap:

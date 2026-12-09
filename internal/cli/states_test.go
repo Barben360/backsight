@@ -136,7 +136,7 @@ func TestMemoryStatesListsWhatGitHubContradictsAndChangesNothing(t *testing.T) {
 	// the text names each one with its command and the way to retire them
 	_, text, _ := run(t, "memory", "states")
 	if !strings.Contains(text, "acme/tool#189 merged 2026-11-04") || !strings.Contains(text, "backsight forget bare1") ||
-		!strings.Contains(text, "backsight memory states --retire") {
+		!strings.Contains(text, "backsight memory states --retire") || !strings.Contains(text, "Read "+itoa(res.Read)+" state and plan memories;") {
 		t.Errorf("text:\n%s", text)
 	}
 }
@@ -421,13 +421,15 @@ func fakeGitHubAPI(t *testing.T, answers map[string]any) *[]string {
 	oldGet, oldIssue, oldLook := ghGet, ghIssue, ghLookPath
 	ghLookPath = func(string) (string, error) { return "/usr/bin/gh", nil }
 	ghIssue = ghIssueAPI
-	ghGet = func(_ context.Context, path string) ([]byte, error) {
+	ghGet = func(ctx context.Context, path string) ([]byte, error) {
 		calls = append(calls, path)
 		switch v := answers[path].(type) {
 		case string:
 			return []byte(v), nil
 		case error:
 			return nil, v
+		case func(context.Context) ([]byte, error): // an answer that reads the call's context
+			return v(ctx)
 		}
 		return nil, errGHNotFound
 	}

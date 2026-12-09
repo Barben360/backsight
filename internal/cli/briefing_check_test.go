@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"context"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -53,6 +55,72 @@ func TestTickDropsAnOpenItemGitHubSaysMerged(t *testing.T) {
 	}
 }
 
+// The pages keep their share of the step's budget: a check of the
+// memories that spends its own (GitHub hangs on the memory's PR until the
+// share ends) still leaves the pages checked, and the PR it could not get
+// is asked again for the page rather than read from the run's cache.
+func TestTickPagesKeepTheirShareOfTheBudget(t *testing.T) {
+	home := hookHome(t)
+	at := tickClock(t)
+	learntOwners(t, home, "github.com/acme")
+	old := briefingCheckShare
+	briefingCheckShare = statesCheckBudget // the memories' share is spent from the start
+	t.Cleanup(func() { briefingCheckShare = old })
+	id := briefingModelID("billing")
+	mentalModels[id] = pageAt(id, testPage, at.Add(-2*time.Hour).Format("2006-01-02T15:04:05.000000+00:00"))
+	stateFacts(t, [3]string{"s5", "Billing PR #5 is still open, awaiting the user's review.", "project:billing,kind:state"})
+	asked := 0
+	fakeGitHubAPI(t, map[string]any{"repos/acme/billing/issues/5": func(ctx context.Context) ([]byte, error) {
+		if asked++; asked == 1 { // the memory's ask: until its share ends
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		return []byte(ghMergedPR("2026-11-20T10:00:00Z")), nil
+	}})
+	if code, out, errOut := run(t, "jobs", "tick"); code != 0 {
+		t.Fatalf("tick %d\n%s\n%s", code, out, errOut)
+	}
+	if rec, _ := state.LoadStatesCheck(pathsOf(home)); rec.Status != "done" || rec.Skipped[skipGitHubError] != 1 || rec.BriefingError != "" {
+		t.Errorf("states record %+v", rec)
+	}
+	rec, ok := state.LoadBriefingCheck(pathsOf(home), id)
+	if !ok || len(rec.Contradicted) != 1 || rec.Contradicted[0].Line != state.BriefingLineKey(openPR5) {
+		t.Fatalf("page record %+v (ok %v), PR 5 asked %d times", rec, ok, asked)
+	}
+	if ctx := startBilling(t, home, "s1").Specific.Context; strings.Contains(ctx, "PR #5") || !strings.Contains(ctx, "1 closed since, dropped") {
+		t.Errorf("page after the check:\n%s", ctx)
+	}
+}
+
+// A listing of the pages that fails is recorded on the run, not passed
+// over as a clean run: the memories' verdicts stand, the page has no
+// verdict and reads as not yet checked.
+func TestTickRecordsAFailedPageListing(t *testing.T) {
+	home := hookHome(t)
+	at := tickClock(t)
+	learntOwners(t, home, "github.com/acme")
+	id := briefingModelID("billing")
+	mentalModels[id] = pageAt(id, testPage, at.Add(-2*time.Hour).Format("2006-01-02T15:04:05.000000+00:00"))
+	stateFacts(t, [3]string{"s5", "Billing PR #5 is still open, awaiting the user's review.", "project:billing,kind:state"})
+	fakeGitHubAPI(t, map[string]any{"repos/acme/billing/issues/5": ghMergedPR("2026-11-20T10:00:00Z")})
+	mentalListStatus.Store(http.StatusInternalServerError)
+	run(t, "jobs", "tick")
+	rec, _ := state.LoadStatesCheck(pathsOf(home))
+	if !strings.Contains(rec.BriefingError, "listing the briefing pages") || len(rec.Outdated) != 1 {
+		t.Errorf("states record %+v", rec)
+	}
+	if _, ok := state.LoadBriefingCheck(pathsOf(home), id); ok {
+		t.Error("a page recorded without its listing")
+	}
+	if tel := telemetryText(t, home); !strings.Contains(tel, `"briefing_failed":true`) {
+		t.Errorf("telemetry:\n%s", tel)
+	}
+	mentalListStatus.Store(0)
+	if ctx := startBilling(t, home, "s1").Specific.Context; !strings.Contains(ctx, "> Open items (not yet checked)") {
+		t.Errorf("page:\n%s", ctx)
+	}
+}
+
 // errGitHub502 is a GitHub answer that is no answer (a server error).
 var errGitHub502 = errGitHubDown{}
 
@@ -95,28 +163,36 @@ func TestTickChecksAPageAgainAfterItRefreshed(t *testing.T) {
 	}
 }
 
-// With the check off, or gh missing, no page is checked: nothing asked,
-// nothing recorded, and the page says its open items are not checked.
+// With the check off, or gh missing or logged out, no page is checked:
+// nothing recorded (nothing asked but the call that found gh logged out),
+// and the page's open items come under the plain heading, since no check
+// is coming to tell them apart.
 func TestTickChecksNoPageWithoutTheCheck(t *testing.T) {
-	for _, off := range []string{"off", "no gh"} {
+	for _, off := range []string{"off", "no gh", "logged out"} {
 		t.Run(off, func(t *testing.T) {
 			home := hookHome(t)
 			tickClock(t)
 			learntOwners(t, home, "github.com/acme")
 			id := briefingModelID("billing")
 			mentalModels[id] = pageJSON(id, testPage)
-			calls := fakeGitHubAPI(t, map[string]any{"repos/acme/billing/issues/5": ghMergedPR("2026-11-20T10:00:00Z")})
-			if off == "off" {
+			answer := any(ghMergedPR("2026-11-20T10:00:00Z"))
+			if off == "logged out" {
+				answer = errGHAuth
+			}
+			calls := fakeGitHubAPI(t, map[string]any{"repos/acme/billing/issues/5": answer})
+			switch off {
+			case "off":
 				appendConfig(t, home, "[feedback]\nstates_check = \"off\"")
-			} else {
+			case "no gh":
 				ghLookPath = func(string) (string, error) { return "", errGHNotFound }
 			}
 			run(t, "jobs", "tick")
-			if _, ok := state.LoadBriefingCheck(pathsOf(home), id); ok || len(*calls) != 0 {
+			if _, ok := state.LoadBriefingCheck(pathsOf(home), id); ok || (off != "logged out" && len(*calls) != 0) {
 				t.Errorf("checked: calls %q", *calls)
 			}
-			if ctx := startBilling(t, home, "s1").Specific.Context; !strings.Contains(ctx, openPR5) || !slices.Contains(strings.Split(ctx, "\n"), "> Open items (not yet checked)") {
-				t.Errorf("page:\n%s", ctx)
+			lines := strings.Split(startBilling(t, home, "s1").Specific.Context, "\n")
+			if !slices.Contains(lines, "> "+openPR5) || !slices.Contains(lines, "> Open items") {
+				t.Errorf("page:\n%s", strings.Join(lines, "\n"))
 			}
 		})
 	}

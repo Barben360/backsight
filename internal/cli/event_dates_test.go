@@ -145,7 +145,8 @@ func TestAnUnreadableDatePrintsNothing(t *testing.T) {
 }
 
 // The recent briefing dates each memory the same way: its event date when
-// the listing has one, else its mention date, marked.
+// the listing has one, else its mention date, marked; else when the
+// server last wrote it, marked as that, not as a mention.
 func TestRecentBriefingShowsWhenEachMemoryHappened(t *testing.T) {
 	home := hookHome(t)
 	withClock(t, datedAt)
@@ -153,9 +154,11 @@ func TestRecentBriefingShowsWhenEachMemoryHappened(t *testing.T) {
 	recentAnswer["observation"] = `[{"id":"o1","text":"Block 9 is the last open block.","fact_type":"observation","tags":["project:billing"],` +
 		`"occurred_start":"2026-11-19T10:00:00+00:00","mentioned_at":"2026-12-08T09:00:00+00:00","updated_at":"2026-12-08T09:00:00+00:00"},` +
 		`{"id":"o2","text":"Deploys use the blue pool.","fact_type":"observation","tags":["project:billing"],"occurred_start":null,` +
-		`"mentioned_at":"2026-11-30T09:00:00+00:00","updated_at":"2026-12-08T09:00:00+00:00"}]`
+		`"mentioned_at":"2026-11-30T09:00:00+00:00","updated_at":"2026-12-08T09:00:00+00:00"},` +
+		`{"id":"o3","text":"Invoices are numbered per year.","fact_type":"observation","tags":["project:billing"],"updated_at":"2026-11-30T09:00:00+00:00"}]`
 	c := fire(t, "session-start", map[string]any{"session_id": "s1", "source": "startup", "cwd": filepath.Join(home, "billing")}).Specific.Context
-	if !strings.Contains(c, "] Block 9 is the last open block. ("+eventLabel+")\n") || !strings.Contains(c, "] Deploys use the blue pool. ("+mentionLabel+")") {
+	if !strings.Contains(c, "] Block 9 is the last open block. ("+eventLabel+")\n") || !strings.Contains(c, "] Deploys use the blue pool. ("+mentionLabel+")") ||
+		!strings.Contains(c, "] Invoices are numbered per year. (updated 2026-11-30, 8d ago)") {
 		t.Errorf("briefing:\n%s", c)
 	}
 }

@@ -58,8 +58,10 @@ import (
 // its undo; the store and credit descriptions and the remember skill say so; v26 (decision 0096 §6): the briefing
 // request asks for Open items and In force only, each within its budget, an open item only while no later memory
 // settles it, with its date and the item it names; the briefing page's Recent and Open items headings are the client's;
-// v27 (decision 0096 §8): the briefing request leaves plans and pending steps out of In force, an open one being an open item.
-const Version = "v27"
+// v27 (decision 0096 §8): the briefing request leaves plans and pending steps out of In force, an open one being an open item;
+// v28 (epic 386 review): memory_store's description and the remember skill say the answer may retire the memory a fact
+// replaces (it does not where memory_credit is not offered); the page's open items have a plain heading when no check will run.
+const Version = "v28"
 
 // Credit is the citation format of instruction sets v4 to v6, still asked
 // for where memory_credit is not offered: with feedback.enabled off, and in
@@ -281,11 +283,13 @@ const BriefingQuery = "Briefing for an assistant starting a new work session on 
 
 // Briefing page headings the client writes (decision 0096 §6): the
 // recent memories it lists, and the open items with what the last check
-// of them against GitHub found.
+// of them against GitHub found; plain when no check will run (off, or
+// gh missing or logged out).
 const (
 	BriefingRecentHeading      = "Recent"
 	BriefingInForceHeading     = "In force"
 	BriefingOpenItemsUnchecked = "Open items (not yet checked)"
+	BriefingOpenItems          = "Open items"
 )
 
 // BriefingOpenItemsChecked heads the open items of a page checked against
@@ -335,7 +339,7 @@ const (
 		"Example: \"Decision (2026-10-24): billing keeps PostgreSQL 16 because partial indexes are required.\" " +
 		"Close the loop: when a recalled open item is settled (shipped, abandoned, root cause found) or a recalled memory is contradicted by the code or the user, " +
 		"store ONE dated fact that names the old claim in its own words (\"State (2026-10-27): <item> is <status>; replaces open item <old wording>\"); kind correction for a contradiction. " +
-		"A fact that updates the memory it shows (no parallel fact) says \"was X until <date>; now Y\" and retires it as the result says. " +
+		"A fact that updates the memory it shows (no parallel fact) says \"was X until <date>; now Y\" and may retire it, as the result says. " +
 		"Print the line the result gives; a repeat: say so in it."
 	ReadDescription = "Read one memory by id: its text, dates, project and the source facts (with their kinds and documents) it was built from. " +
 		"A memory_search hit past #8 is cut (…), one already shown this session is its id only: read either here."
@@ -414,7 +418,7 @@ func SkillsFor(client, shim string) []Skill {
 				"Store the fact the user gave with this request with the `memory_store` tool.\n\n") +
 				"Pick the kind (decision, correction, convention, pitfall, state, lesson) and the project (the current one; \"transverse\" for user-wide rules). " +
 				"Write 1-3 sentences in English with the why and absolute dates, exact identifiers, no secrets. " +
-				"Then print the line the tool returns; when the fact replaces the similar memory it shows, follow its answer, which retires that memory and gives the Updated line.\n",
+				"Then print the line the tool returns; when the fact replaces the similar memory it shows, follow its answer, which may retire that memory and give the Updated line.\n",
 		},
 		{
 			Name: "pause",

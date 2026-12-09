@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -28,7 +29,8 @@ type briefingCheckTotals struct {
 // checkBriefingPages checks the open items of every briefing page of the
 // bank through c (the run's checker) and records each page's verdicts at
 // at; a page the server no longer has loses its record. A listing that
-// fails checks nothing this run; errGHAuth stops the run.
+// fails checks nothing this run and is the error, which the run records;
+// errGHAuth stops the run.
 func checkBriefingPages(ctx context.Context, d paths.Dirs, cfg config.Config, cl *hindsight.Client, c *statesChecker, at time.Time) (briefingCheckTotals, error) {
 	var t briefingCheckTotals
 	if briefingFor(cfg) != "model" {
@@ -36,7 +38,7 @@ func checkBriefingPages(ctx context.Context, d paths.Dirs, cfg config.Config, cl
 	}
 	models, err := cl.MentalModels(ctx, cfg.Server.Bank)
 	if err != nil {
-		return t, nil
+		return t, fmt.Errorf("listing the briefing pages: %w", err)
 	}
 	var pages []string
 	for _, m := range models {

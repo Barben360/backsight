@@ -90,6 +90,30 @@ func TestDateLabelIsInTheReadersZone(t *testing.T) {
 	}
 }
 
+// A date-only event, which the server keeps at midnight UTC (extracted
+// without a time of day), reads as its own day in a zone west of UTC, not
+// the evening before; a timed event keeps the reader's day. The hit's
+// label reads it the same way.
+func TestDateOnlyEventReadsItsOwnDayWestOfUTC(t *testing.T) {
+	la := time.FixedZone("PST", -8*3600)
+	now := time.Date(2026, 12, 8, 21, 0, 0, 0, time.UTC).In(la)
+	dateOnly := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
+	if got := DateLabel(dateOnly, false, now); got != "2026-11-30, 8d ago" {
+		t.Errorf("date only: %q, want 2026-11-30, 8d ago", got)
+	}
+	if got := DateLabel(time.Date(2026, 11, 30, 3, 0, 0, 0, time.UTC), false, now); got != "2026-11-29, 8d ago" {
+		t.Errorf("timed: %q, want the reader's day 2026-11-29", got)
+	}
+	obs := `{"results":[{"id":"d","text":"Shipped the export.","type":"observation","tags":["project:p"],"occurred_start":"2026-11-30T00:00:00Z","scores":{"reranker":0.9}}],"source_facts":{},"source_facts_truncated":false}`
+	var bodies []string
+	eng := kindsEngine(t, obs, `{"results":[]}`, &bodies)
+	eng.Now = func() time.Time { return now }
+	res := eng.Search(context.Background(), Query{Queries: []string{"q"}, Current: "p"})
+	if len(res.Hits) != 1 || res.Hits[0].DateLabel() != "2026-11-30, 8d ago" {
+		t.Errorf("hit %+v", res.Hits)
+	}
+}
+
 // EventDate is §7's choice, for every caller (the tie-break included).
 func TestEventDate(t *testing.T) {
 	d := func(day int) time.Time { return time.Date(2026, 11, day, 0, 0, 0, 0, time.UTC) }

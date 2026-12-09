@@ -68,7 +68,7 @@ func TestCreditAskIsQuotedVerbatimWhereClaudeIsAskedToDeclare(t *testing.T) {
 // v8: memory_credit takes the verdicts wrong and outdated, with their
 // rubric and an example each.
 func TestGuideV8(t *testing.T) {
-	if Version != "v27" {
+	if Version != "v28" {
 		t.Errorf("version %s", Version)
 	}
 	for _, want := range []string{
@@ -316,7 +316,7 @@ func TestStoreDescriptionCarriesTheRubric(t *testing.T) {
 func TestStoreDescriptionClosesTheLoop(t *testing.T) {
 	for _, want := range []string{"Close the loop", "when a recalled open item is settled (shipped, abandoned, root cause found)",
 		"contradicted by the code or the user", "ONE dated fact", "names the old claim in its own words", "replaces open item", "kind correction",
-		"updates the memory it shows (no parallel fact)", `"was X until <date>; now Y"`, "retires it as the result says"} {
+		"updates the memory it shows (no parallel fact)", `"was X until <date>; now Y"`, "may retire it, as the result says"} {
 		if !strings.Contains(StoreDescription, want) {
 			t.Errorf("store description lacks %q", want)
 		}
@@ -588,13 +588,14 @@ var wordings = map[string]string{
 	"v25": "c476d7c5b2ef6bf2a9d7856f80dfdd4e953215969abe25d5af1741de94e61f54",
 	"v26": "f2a5927a0391de93015675fcd194149b1d69ce9ff02be58181bbcc7b20873bb9",
 	"v27": "b7c79e9e93f326fc62d13887c18fef69043cc6efbb7e3285972947036347ac8e",
+	"v28": "240d4360caef77b87035cbecd78aafa76f2e61a504964ca0fac5daa748c13c47",
 }
 
 func wordingHash() string {
 	h := sha256.New()
 	texts := []string{Credit, Guide, ShortGuide, Reminder, Nudge(nil), Nudge([]string{"a", "b"}), DetectorRule, DetectorApproval, GateReason,
 		RecallHeader, GateHitsHeader, StateAsOf, HintsLine, BriefingHeader("p"), BriefingModelHeader("p", "1d"), BriefingModelEnd, BriefingQuery, BriefingEmpty, BriefingRaw,
-		BriefingRecentHeading, BriefingInForceHeading, BriefingOpenItemsUnchecked, BriefingOpenItemsChecked("d", 0), BriefingOpenItemsChecked("d", 2),
+		BriefingRecentHeading, BriefingInForceHeading, BriefingOpenItemsUnchecked, BriefingOpenItems, BriefingOpenItemsChecked("d", 0), BriefingOpenItemsChecked("d", 2),
 		FirstSessionNotice("s", "p"), SubagentGuide, SearchDescription, StoreDescription, ReadDescription, FailureHeader,
 		CreditAsk, CreditDescription, CreditLine("p", []string{"a", "b"}), ConfirmedLine("p", []string{"a", "b"}), StopCheckHeader, StopCheckAsk,
 		SavedLine("p", "k"), UpdatedLine("p", "k", "i"), UpdatedRetiredLine("p", "k", "i"), StoreReplacesIt, StoreReplacesOne, RetiredLine("wrong", "p", "i"), RetiredLine("outdated", "p", "i"),

@@ -2,6 +2,7 @@ package doctor
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/Barben360/backsight/internal/paths"
 	"github.com/Barben360/backsight/internal/state"
@@ -21,12 +22,12 @@ const statesRetireCap = 20
 func checkStatesCheck(d paths.Dirs, mode string) Check {
 	c := Check{ID: "states-check", Status: OK}
 	if mode == "off" {
-		c.Status, c.Summary = Info, `off ([feedback] states_check = "off"): the state memories are not checked against GitHub`
+		c.Status, c.Summary = Info, `off ([feedback] states_check = "off"): the state and plan memories are not checked against GitHub`
 		return c
 	}
 	rec, ok := state.LoadStatesCheck(d)
 	if !ok {
-		c.Summary = "not run yet: jobs tick checks the state memories against GitHub every 6 hours"
+		c.Summary = "not run yet: jobs tick checks the state and plan memories against GitHub every 6 hours"
 		return c
 	}
 	when := rec.At.Local().Format("2006-01-02 15:04")
@@ -39,34 +40,34 @@ func checkStatesCheck(d paths.Dirs, mode string) Check {
 	}
 	switch rec.Status {
 	case "no_gh":
-		c.Status, c.Summary = Info, "skipped: the gh CLI is not installed, so the state memories are not checked against GitHub"
+		c.Status, c.Summary = Info, "skipped: the gh CLI is not installed, so the state and plan memories are not checked against GitHub"
 		c.Fix = "install gh (https://cli.github.com) and run gh auth login, if you want them checked"
 		return c
 	case "gh_logged_out":
 		c.Status, c.Summary = Info, "skipped at "+when+": gh is not logged in to GitHub"
-		c.Fix = "gh auth login, if you want the state memories checked against GitHub"
+		c.Fix = "gh auth login, if you want the state and plan memories checked against GitHub"
 		return c
 	case "failed":
 		c.Status, c.Summary = Info, "the last check ("+when+") failed: "+rec.Error
 		return c
 	case "over_cap":
 		c.Status = Warn
-		c.Summary = fmt.Sprintf("%d state %s GitHub contradicts at %s, more than the %d a run retires: none retired", n, forms(n, "memory", "memories"), when, statesRetireCap)
+		c.Summary = fmt.Sprintf("%d %s GitHub contradicts at %s, more than the %d a run retires: none retired", n, stateMemories(n), when, statesRetireCap)
 		c.Fix = "backsight memory states --retire (read the list first: backsight memory states)"
 	case "partial":
 		c.Status = Warn
-		c.Summary = fmt.Sprintf("the last check (%s) retired %d of %d state %s GitHub contradicts, then failed: %s", when, len(rec.Retired), n, forms(n, "memory", "memories"), rec.Error)
+		c.Summary = fmt.Sprintf("the last check (%s) retired %d of %d %s GitHub contradicts, then failed: %s", when, len(rec.Retired), n, stateMemories(n), rec.Error)
 		c.Fix = "jobs tick retries at its next run; to retire them now: backsight memory states --retire"
 	case "done":
 		switch {
 		case len(rec.Retired) > 0:
-			c.Summary = fmt.Sprintf("last check %s: retired %d state %s GitHub contradicts (undo one: backsight forget --restore <id>)", when, len(rec.Retired), forms(len(rec.Retired), "memory", "memories"))
+			c.Summary = fmt.Sprintf("last check %s: retired %d %s GitHub contradicts (undo one: backsight forget --restore <id>)", when, len(rec.Retired), stateMemories(len(rec.Retired)))
 		case n > 0:
 			c.Status = Info
-			c.Summary = fmt.Sprintf("last check %s: %d state %s GitHub contradicts, listed and not retired (states_check = %q)", when, n, forms(n, "memory", "memories"), rec.Mode)
+			c.Summary = fmt.Sprintf("last check %s: %d %s GitHub contradicts, listed and not retired (states_check = %q)", when, n, stateMemories(n), rec.Mode)
 			c.Fix = "backsight memory states"
 		case review == 0:
-			c.Summary = fmt.Sprintf("last check %s: %d state %s read, %d saying an item is still open or unreleased, none contradicted", when, rec.Read, forms(rec.Read, "memory", "memories"), rec.Checked)
+			c.Summary = fmt.Sprintf("last check %s: %d %s read, %d saying an item is still open or unreleased, none contradicted", when, rec.Read, stateMemories(rec.Read), rec.Checked)
 		}
 	}
 	if review > 0 {
@@ -78,8 +79,20 @@ func checkStatesCheck(d paths.Dirs, mode string) Check {
 			c.Fix = "backsight memory states"
 		}
 	}
+	if rec.BriefingError != "" {
+		if c.Summary == "" {
+			c.Summary = "last check " + when
+		}
+		if c.Status == OK {
+			c.Status = Info
+		}
+		c.Detail = strings.TrimPrefix(c.Detail+"; the briefing pages' open items were not checked ("+rec.BriefingError+"): they read as not yet checked until the next check", "; ")
+	}
 	return c
 }
+
+// stateMemories counts the memories the check reads: states and plans.
+func stateMemories(n int) string { return forms(n, "state or plan memory", "state and plan memories") }
 
 // forms is one when n is 1, else many.
 func forms(n int, one, many string) string {
