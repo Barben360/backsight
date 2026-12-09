@@ -178,19 +178,35 @@ func TestNativeFetchUnpacksPostgres(t *testing.T) {
 func TestNativeFetchUnpackFailure(t *testing.T) {
 	testtool.SkipWindows(t, "linux-only: the extraction from pg0's binary")
 	pg := func() []byte { return testtool.PG0Bundle(nativelock.PGInstallation) }
+	top := "postgresql-" + nativelock.PGInstallation + "-x86_64-unknown-linux-gnu/"
+	// pgTools is a PostgreSQL archive with every tool, entries then.
+	pgTools := func(entries ...testtool.TarEntry) []byte {
+		es := []testtool.TarEntry{{Name: top, Dir: true}}
+		es = append(es, entries...)
+		for _, b := range testtool.PG0Tools {
+			es = append(es, testtool.TarEntry{Name: top + "bin/" + b, Body: "x"})
+		}
+		return testtool.TarGz(es)
+	}
+	// installations is where the extraction's directory lies: what an
+	// escape would reach first.
+	installations := func(n Native) string { return filepath.Dir(installation(n)) }
 	for _, tc := range []struct {
 		name    string
 		bundles func() [][]byte
 		cancel  bool
 		want    []string
+		// outside makes what an escape would write into, and names what
+		// must not exist after the failure.
+		outside func(t *testing.T, n Native) []string
 	}{
 		{"another PostgreSQL", func() [][]byte {
 			return [][]byte{testtool.PG0Bundle("18.1.0"), testtool.VectorBundle()}
-		}, false, []string{"no PostgreSQL " + nativelock.PGInstallation + " bundle", "pg0"}},
-		{"no pgvector", func() [][]byte { return [][]byte{pg()} }, false, []string{"no pgvector bundle"}},
+		}, false, []string{"no PostgreSQL " + nativelock.PGInstallation + " bundle", "pg0"}, nil},
+		{"no pgvector", func() [][]byte { return [][]byte{pg()} }, false, []string{"no pgvector bundle"}, nil},
 		{"pgvector without its control file", func() [][]byte {
 			return [][]byte{pg(), testtool.TarGz([]testtool.TarEntry{{Name: "pgvector-x86_64-unknown-linux-gnu-pg18/lib/vector.so", Body: "v"}})}
-		}, false, []string{"vector.control"}},
+		}, false, []string{"vector.control"}, nil},
 		{"no psql", func() [][]byte {
 			top := "postgresql-" + nativelock.PGInstallation + "-x86_64-unknown-linux-gnu/"
 			var es []testtool.TarEntry
@@ -200,21 +216,65 @@ func TestNativeFetchUnpackFailure(t *testing.T) {
 				}
 			}
 			return [][]byte{testtool.TarGz(es), testtool.VectorBundle()}
-		}, false, []string{"carries no " + filepath.Join("bin", "psql")}},
+		}, false, []string{"carries no " + filepath.Join("bin", "psql")}, nil},
 		{"an entry outside the archive", func() [][]byte {
 			top := "postgresql-" + nativelock.PGInstallation + "-x86_64-unknown-linux-gnu/"
 			return [][]byte{testtool.TarGz([]testtool.TarEntry{{Name: top, Dir: true}, {Name: top + "../../escaped", Body: "x"}}), testtool.VectorBundle()}
-		}, false, []string{"leaves the archive"}},
+		}, false, []string{"leaves the archive"}, nil},
 		{"a link outside the archive", func() [][]byte {
 			top := "postgresql-" + nativelock.PGInstallation + "-x86_64-unknown-linux-gnu/"
 			return [][]byte{testtool.TarGz([]testtool.TarEntry{{Name: top, Dir: true}, {Name: top + "lib/evil", Symlink: "../../../../escaped"}}), testtool.VectorBundle()}
-		}, false, []string{"outside the archive"}},
-		{"cancelled", func() [][]byte { return nil }, true, []string{"context canceled"}},
+		}, false, []string{"outside the archive"}, nil},
+		{name: "a chain of links climbing out", bundles: func() [][]byte {
+			// d/a is the extraction's own directory, d/a/s then its
+			// parent's outside/: each link's text stays inside.
+			return [][]byte{pgTools(
+				testtool.TarEntry{Name: top + "d/a", Symlink: ".."},
+				testtool.TarEntry{Name: top + "d/a/s", Symlink: "../outside"},
+				testtool.TarEntry{Name: top + "s/pwned", Body: "x"},
+			), testtool.VectorBundle()}
+		}, want: []string{"outside the archive"}, outside: func(t *testing.T, n Native) []string {
+			if err := os.MkdirAll(filepath.Join(installations(n), "outside"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			return []string{filepath.Join(installations(n), "outside", "pwned"), filepath.Join(installations(n), "s")}
+		}},
+		{name: "a hard link to a file outside", bundles: func() [][]byte {
+			return [][]byte{pgTools(testtool.TarEntry{Name: top + "bin/x", Link: top + "../../x"}), testtool.VectorBundle()}
+		}, want: []string{"outside the archive"}, outside: func(t *testing.T, n Native) []string {
+			touch(t, filepath.Join(n.Home(), ".pg0", "x"), 0o644) // what top/../../x names once the top is stripped bare
+			return []string{filepath.Join(installation(n)+".partial", "bin", "x")}
+		}},
+		{name: "a lib/ linked outside, then pgvector", bundles: func() [][]byte {
+			return [][]byte{pgTools(
+				testtool.TarEntry{Name: top + "d/a", Symlink: ".."},
+				testtool.TarEntry{Name: top + "lib", Symlink: "d/a/vlib"},
+			), testtool.VectorBundle()}
+		}, want: []string{"outside the archive"}, outside: func(t *testing.T, n Native) []string {
+			if err := os.MkdirAll(filepath.Join(installations(n), "vlib"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			return []string{filepath.Join(installations(n), "vlib", "vector.so")}
+		}},
+		{name: "pgvector for another PostgreSQL major", bundles: func() [][]byte {
+			return [][]byte{pg(), testtool.TarGz([]testtool.TarEntry{{Name: "pgvector-x86_64-unknown-linux-gnu-pg17/share/extension/vector.control", Body: "v"}})}
+		}, want: []string{"no pgvector bundle (pgvector-x86_64-unknown-linux-gnu-pg18)"}},
+		{name: "two pgvector bundles", bundles: func() [][]byte {
+			return [][]byte{pg(), testtool.VectorBundle(), testtool.VectorBundle()}
+		}, want: []string{"2 of the pgvector bundle"}},
+		{name: "two PostgreSQL bundles", bundles: func() [][]byte {
+			return [][]byte{pg(), pg(), testtool.VectorBundle()}
+		}, want: []string{"2 of the PostgreSQL " + nativelock.PGInstallation + " bundle"}},
+		{"cancelled", func() [][]byte { return nil }, true, []string{"context canceled"}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tools := &fakeTools{}
 			n := newNative(t, tools)
 			fetchedButPG(t, n, tc.bundles()...)
+			var outside []string
+			if tc.outside != nil {
+				outside = tc.outside(t, n)
+			}
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			if tc.cancel {
@@ -232,7 +292,7 @@ func TestNativeFetchUnpackFailure(t *testing.T) {
 			if tc.cancel && !errors.Is(err, context.Canceled) {
 				t.Errorf("err %v, want the cancel", err)
 			}
-			for _, p := range []string{installation(n), installation(n) + ".partial", filepath.Join(n.Root(), "escaped"), filepath.Join(n.Home(), "escaped")} {
+			for _, p := range append([]string{installation(n), installation(n) + ".partial", filepath.Join(n.Root(), "escaped"), filepath.Join(n.Home(), "escaped")}, outside...) {
 				if exists(p) {
 					t.Errorf("%s left after the failure", p)
 				}

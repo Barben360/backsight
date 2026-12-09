@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -40,12 +42,15 @@ type pg0Bundle struct {
 
 // findPG0Bundles finds, in pg0's bytes, the gzip streams of the PostgreSQL
 // archive whose top directory is postgresql-<version>-<target>/ and of
-// pgvector's: each the first gzip member whose first tar entry is in it.
+// pgvector's for that PostgreSQL major, pgvector-<target>-pg<major>/: the
+// gzip members whose first tar entry is in it, exactly one of each (two
+// would leave the choice to chance).
 func findPG0Bundles(raw []byte, version string) (pg, vector pg0Bundle, err error) {
+	major, _, _ := strings.Cut(version, ".")
 	pgTop := "postgresql-" + version + "-" + pg0BundleTarget + "/"
-	vecPrefix := "pgvector-" + pg0BundleTarget + "-"
-	pg.off, vector.off = -1, -1
-	for i := 0; i < len(raw) && (pg.off < 0 || vector.off < 0); i++ {
+	vecTop := "pgvector-" + pg0BundleTarget + "-pg" + major + "/"
+	var pgs, vecs []pg0Bundle
+	for i := 0; i < len(raw); i++ {
 		j := bytes.Index(raw[i:], []byte{0x1f, 0x8b, 0x08})
 		if j < 0 {
 			break
@@ -54,19 +59,25 @@ func findPG0Bundles(raw []byte, version string) (pg, vector pg0Bundle, err error
 		top, ok := firstTarEntry(raw[i:])
 		switch {
 		case !ok:
-		case strings.HasPrefix(top, pgTop) && pg.off < 0:
-			pg = pg0Bundle{off: i, top: top}
-		case strings.HasPrefix(top, vecPrefix) && vector.off < 0:
-			vector = pg0Bundle{off: i, top: top}
+		case strings.HasPrefix(top, pgTop):
+			pgs = append(pgs, pg0Bundle{off: i, top: top})
+		case strings.HasPrefix(top, vecTop):
+			vecs = append(vecs, pg0Bundle{off: i, top: top})
 		}
 	}
-	if pg.off < 0 {
-		return pg, vector, fmt.Errorf("no PostgreSQL %s bundle (%s) in it", version, strings.TrimSuffix(pgTop, "/"))
+	for _, c := range []struct {
+		found []pg0Bundle
+		what  string
+	}{{pgs, "PostgreSQL " + version + " bundle (" + strings.TrimSuffix(pgTop, "/") + ")"}, {vecs, "pgvector bundle (" + strings.TrimSuffix(vecTop, "/") + ")"}} {
+		switch len(c.found) {
+		case 0:
+			return pg, vector, fmt.Errorf("no %s in it", c.what)
+		case 1:
+		default:
+			return pg, vector, fmt.Errorf("%d of the %s in it", len(c.found), c.what)
+		}
 	}
-	if vector.off < 0 {
-		return pg, vector, fmt.Errorf("no pgvector bundle (%s*) in it", vecPrefix)
-	}
-	return pg, vector, nil
+	return pgs[0], vecs[0], nil
 }
 
 // firstTarEntry is the name of the first entry of the tar.gz stream at the
@@ -100,6 +111,11 @@ func tarAt(raw []byte, b pg0Bundle) (*tar.Reader, error) {
 // archive without its top directory and without pg0SystemLibs, every file
 // of bin/ and lib/ 0755, then pgvector's libraries into lib/ (0755) and
 // its vector.control and vector--*.sql into share/extension/.
+//
+// Every write, link and chmod goes through an os.Root on dst, so none
+// lands outside it whatever the links already extracted say; and a
+// symbolic link must point within its own directory or below (the
+// bundle's only point to a sibling library), so no chain of them climbs.
 func extractPG0(ctx context.Context, pg0, version, dst string) error {
 	raw, err := os.ReadFile(pg0)
 	if err != nil {
@@ -112,16 +128,21 @@ func extractPG0(ctx context.Context, pg0, version, dst string) error {
 	if err := os.Mkdir(dst, 0o755); err != nil {
 		return err
 	}
+	root, err := os.OpenRoot(dst)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
 	tr, err := tarAt(raw, pg)
 	if err != nil {
 		return err
 	}
-	if err := extractPostgresTar(ctx, tr, dst); err != nil {
+	if err := extractPostgresTar(ctx, tr, root); err != nil {
 		return fmt.Errorf("extracting PostgreSQL from %s: %w", pg0, err)
 	}
 	for _, d := range []string{"bin", "lib"} {
-		entries, err := os.ReadDir(filepath.Join(dst, d))
-		if errors.Is(err, os.ErrNotExist) {
+		entries, err := readRootDir(root, d)
+		if errors.Is(err, fs.ErrNotExist) {
 			continue // what is missing is named after the extraction
 		}
 		if err != nil {
@@ -129,7 +150,7 @@ func extractPG0(ctx context.Context, pg0, version, dst string) error {
 		}
 		for _, e := range entries {
 			if e.Type().IsRegular() {
-				if err := os.Chmod(filepath.Join(dst, d, e.Name()), 0o755); err != nil {
+				if err := root.Chmod(path.Join(d, e.Name()), 0o755); err != nil {
 					return err
 				}
 			}
@@ -138,10 +159,28 @@ func extractPG0(ctx context.Context, pg0, version, dst string) error {
 	if tr, err = tarAt(raw, vector); err != nil {
 		return err
 	}
-	if err := extractVectorTar(ctx, tr, dst); err != nil {
+	if err := extractVectorTar(ctx, tr, root); err != nil {
 		return fmt.Errorf("extracting pgvector from %s: %w", pg0, err)
 	}
 	return nil
+}
+
+// readRootDir lists dir in root, which must be a directory there, not a
+// link to one.
+func readRootDir(root *os.Root, dir string) ([]fs.DirEntry, error) {
+	fi, err := root.Lstat(dir)
+	if err != nil {
+		return nil, err
+	}
+	if !fi.IsDir() {
+		return nil, fmt.Errorf("%s is not a directory", dir)
+	}
+	f, err := root.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	return f.ReadDir(-1)
 }
 
 // bundlePath is the tar entry name below the archive's top directory,
@@ -162,8 +201,8 @@ func bundlePath(name string) (string, error) {
 	return rest, nil
 }
 
-// extractPostgresTar writes the PostgreSQL archive's entries under dst.
-func extractPostgresTar(ctx context.Context, tr *tar.Reader, dst string) error {
+// extractPostgresTar writes the PostgreSQL archive's entries in root.
+func extractPostgresTar(ctx context.Context, tr *tar.Reader, root *os.Root) error {
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -185,35 +224,34 @@ func extractPostgresTar(ctx context.Context, tr *tar.Reader, dst string) error {
 		if path.Dir(rel) == "lib" && hasAnyPrefix(path.Base(rel), pg0SystemLibs) {
 			continue
 		}
-		p := filepath.Join(dst, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			return err
+		if err := root.MkdirAll(path.Dir(rel), 0o755); err != nil {
+			return outside(h.Name, err)
 		}
 		switch h.Typeflag {
 		case tar.TypeDir:
-			if err := os.MkdirAll(p, 0o755); err != nil {
-				return err
+			if err := root.MkdirAll(rel, 0o755); err != nil {
+				return outside(h.Name, err)
 			}
 		case tar.TypeLink:
 			target, err := bundlePath(h.Linkname)
 			if err != nil || target == "" {
 				return fmt.Errorf("hard link %q to %q: outside the archive", h.Name, h.Linkname)
 			}
-			_ = os.Remove(p)
-			if err := os.Link(filepath.Join(dst, filepath.FromSlash(target)), p); err != nil {
-				return err
+			_ = root.Remove(rel)
+			if err := root.Link(target, rel); err != nil {
+				return outside(h.Name, err)
 			}
 		case tar.TypeSymlink:
-			if t := path.Join(path.Dir(rel), h.Linkname); path.IsAbs(h.Linkname) || t == ".." || strings.HasPrefix(t, "../") {
-				return fmt.Errorf("symbolic link %q to %q: outside the archive", h.Name, h.Linkname)
+			if !localLink(h.Linkname) {
+				return fmt.Errorf("symbolic link %q to %q: outside the archive (a link must point within its own directory)", h.Name, h.Linkname)
 			}
-			_ = os.Remove(p)
-			if err := os.Symlink(h.Linkname, p); err != nil {
-				return err
+			_ = root.Remove(rel)
+			if err := root.Symlink(h.Linkname, rel); err != nil {
+				return outside(h.Name, err)
 			}
 		case tar.TypeReg:
-			if err := writeEntry(tr, p, os.FileMode(h.Mode)&0o777); err != nil {
-				return err
+			if err := writeEntry(tr, root, rel, os.FileMode(h.Mode)&0o755); err != nil {
+				return outside(h.Name, err)
 			}
 		default:
 			return fmt.Errorf("entry %q: unexpected type %q", h.Name, h.Typeflag)
@@ -221,10 +259,10 @@ func extractPostgresTar(ctx context.Context, tr *tar.Reader, dst string) error {
 	}
 }
 
-// extractVectorTar puts pgvector's libraries into dst/lib and its control
-// and SQL files into dst/share/extension, whatever their directory in the
-// archive (install_pgvector).
-func extractVectorTar(ctx context.Context, tr *tar.Reader, dst string) error {
+// extractVectorTar puts pgvector's libraries into lib/ and its control
+// and SQL files into share/extension/ of root, whatever their directory in
+// the archive (install_pgvector).
+func extractVectorTar(ctx context.Context, tr *tar.Reader, root *os.Root) error {
 	found := false
 	for {
 		if err := ctx.Err(); err != nil {
@@ -242,21 +280,21 @@ func extractVectorTar(ctx context.Context, tr *tar.Reader, dst string) error {
 		}
 		name := path.Base(h.Name)
 		var p string
-		mode := os.FileMode(h.Mode) & 0o777
+		mode := os.FileMode(h.Mode) & 0o755
 		switch {
 		case strings.HasSuffix(name, ".so"):
-			p, mode = filepath.Join(dst, "lib", name), 0o755
+			p, mode = path.Join("lib", name), 0o755
 		case name == "vector.control" || strings.HasPrefix(name, "vector--"):
-			p = filepath.Join(dst, "share", "extension", name)
+			p = path.Join("share", "extension", name)
 			found = found || name == "vector.control"
 		default:
 			continue
 		}
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			return err
+		if err := root.MkdirAll(path.Dir(p), 0o755); err != nil {
+			return outside(h.Name, err)
 		}
-		if err := writeEntry(tr, p, mode); err != nil {
-			return err
+		if err := writeEntry(tr, root, p, mode); err != nil {
+			return outside(h.Name, err)
 		}
 	}
 	if !found {
@@ -265,11 +303,11 @@ func extractVectorTar(ctx context.Context, tr *tar.Reader, dst string) error {
 	return nil
 }
 
-// writeEntry writes r to a new file p with mode (a symlink in its place is
-// replaced, never followed).
-func writeEntry(r io.Reader, p string, mode os.FileMode) error {
-	_ = os.Remove(p)
-	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+// writeEntry writes r to a new file p in root with mode (a symlink in its
+// place is replaced, never followed).
+func writeEntry(r io.Reader, root *os.Root, p string, mode os.FileMode) error {
+	_ = root.Remove(p)
+	f, err := root.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
 		return err
 	}
@@ -280,7 +318,25 @@ func writeEntry(r io.Reader, p string, mode os.FileMode) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	return os.Chmod(p, mode) // the umask's bits back
+	return root.Chmod(p, mode) // the umask's bits back
+}
+
+// localLink: a symbolic link's text names a path within the link's own
+// directory or below it: relative, no "..".
+func localLink(target string) bool {
+	if target == "" || path.IsAbs(target) || filepath.IsAbs(target) || strings.ContainsRune(target, '\\') {
+		return false
+	}
+	return !slices.Contains(strings.Split(target, "/"), "..")
+}
+
+// outside is an entry's error, said as an escape when the root refused
+// to follow a path out of the extraction.
+func outside(name string, err error) error {
+	if strings.Contains(err.Error(), "escapes from parent") {
+		return fmt.Errorf("entry %q: outside the archive: %w", name, err)
+	}
+	return fmt.Errorf("entry %q: %w", name, err)
 }
 
 func hasAnyPrefix(s string, prefixes []string) bool {
