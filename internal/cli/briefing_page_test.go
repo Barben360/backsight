@@ -78,7 +78,7 @@ func TestBriefingRecentIsBuiltByTheClient(t *testing.T) {
 	}
 	recent := sections["Recent"]
 	if len(recent) != 4 || !strings.HasPrefix(recent[1], "> - [billing · mixed · o1aaaaaa] Billing moved the invoice export") ||
-		!strings.Contains(recent[2], "[billing · mixed · o2bbbbbb] Billing keeps PostgreSQL 16. (") || !strings.Contains(recent[2], "2026-11-23") ||
+		!strings.Contains(recent[2], "[billing · mixed · o2bbbbbb] Billing keeps PostgreSQL 16. (updated 2026-11-23") ||
 		!strings.Contains(recent[3], "o3cccccc") || strings.Contains(ctx, "o4dddddd") || strings.Contains(ctx, "says the page") {
 		t.Errorf("Recent %q", recent)
 	}
@@ -106,7 +106,8 @@ func TestBriefingRecentIsBuiltByTheClient(t *testing.T) {
 			injected = append(injected, in.ID)
 		}
 	}
-	if !slices.Equal(injected, []string{"o1aaaaaa-1", "o2bbbbbb-2", "o3cccccc-3"}) || !strings.Contains(st.BriefingPage, "Billing keeps PostgreSQL 16.") {
+	if !slices.Equal(injected, []string{"o1aaaaaa-1", "o2bbbbbb-2", "o3cccccc-3"}) || !strings.Contains(st.BriefingPage, "Billing keeps PostgreSQL 16.") ||
+		!st.Injected[0].Updated || st.Injected[0].Mentioned {
 		t.Errorf("injected %q, page %q", injected, st.BriefingPage)
 	}
 }
@@ -298,5 +299,36 @@ func TestCompactServesThePageAssembledTheSameWay(t *testing.T) {
 	}
 	if st, _ := sessions(home).Load("s1"); !slices.Contains(st.Seen, "o9") {
 		t.Errorf("seen after the compaction %q", st.Seen)
+	}
+}
+
+// After a compaction under a refreshed page, a Recent item the page shows
+// again is not repeated among the memories shown earlier, and stays once
+// in the session's injected set; one it no longer shows is replayed there
+// with the date it was shown with.
+func TestCompactShowsARecentItemOnce(t *testing.T) {
+	home := hookHome(t)
+	id := briefingModelID("billing")
+	mentalModels[id] = pageAt(id, testPage, time.Now().Add(-3*time.Hour).UTC().Format("2006-01-02T15:04:05.000000+00:00"))
+	recentAnswer["observation"] = "[" + obs("o1aaaaaa-1", "Billing keeps PostgreSQL 16.", "2026-11-23T09:00:00Z") + "," +
+		obs("o2bbbbbb-2", "Billing pins Go 1.25.", "2026-11-22T09:00:00Z") + "]"
+	startBilling(t, home, "s1")
+	mentalModels[id] = pageAt(id, testPage, time.Now().Add(-time.Hour).UTC().Format("2006-01-02T15:04:05.000000+00:00"))
+	recentAnswer["observation"] = "[" + obs("o1aaaaaa-1", "Billing keeps PostgreSQL 16.", "2026-11-23T09:00:00Z") + "]"
+	c := compact(t, home)
+	_, earlier, _ := strings.Cut(c, "Memories shown earlier in this session")
+	if !strings.Contains(c, "> - [billing · mixed · o1aaaaaa] Billing keeps PostgreSQL 16.") || strings.Contains(earlier, "o1aaaaaa") ||
+		!strings.Contains(earlier, "[billing · mixed · o2bbbbbb] Billing pins Go 1.25. (updated 2026-11-22") {
+		t.Errorf("compact:\n%s", c)
+	}
+	st, _ := sessions(home).Load("s1")
+	n := 0
+	for _, in := range st.Injected {
+		if in.ID == "o1aaaaaa-1" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("o1 is %d times in the injected set: %+v", n, st.Injected)
 	}
 }

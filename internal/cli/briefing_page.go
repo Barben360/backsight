@@ -134,10 +134,15 @@ func fitSection(heading string, lines []string, budget int) (out []string, used,
 // openItems are the page's open items as the hook serves them, with their
 // heading: the lines jobs tick found contradicted on every item they name
 // dropped, when its check is of this refresh of the page; otherwise all of
-// them, as not yet checked. No network: the tick asked GitHub.
+// them, as not yet checked, or under the plain heading when no check will
+// come (the check off, or its last run found gh missing or logged out).
+// No network: the tick asked GitHub.
 func (h *hookEnv) openItems(refreshed string, lines []string) (string, []string) {
 	rec, ok := state.LoadBriefingCheck(h.dirs, briefingModelID(h.project))
 	if !ok || rec.RefreshedAt == "" || rec.RefreshedAt != refreshed {
+		if !h.statesCheckRuns() {
+			return instructions.BriefingOpenItems, lines
+		}
 		return instructions.BriefingOpenItemsUnchecked, lines
 	}
 	var kept []string
@@ -147,6 +152,17 @@ func (h *hookEnv) openItems(refreshed string, lines []string) (string, []string)
 		}
 	}
 	return instructions.BriefingOpenItemsChecked(rec.At.Local().Format("2006-01-02"), len(lines)-len(kept)), kept
+}
+
+// statesCheckRuns: jobs tick will check the open items, as far as this
+// machine knows: the check is on and its last run did not find gh
+// missing or logged out.
+func (h *hookEnv) statesCheckRuns() bool {
+	if m := h.cfg.Feedback.StatesCheck; m != "list" && m != "retire" {
+		return false
+	}
+	last, ok := state.LoadStatesCheck(h.dirs)
+	return !ok || (last.Status != "no_gh" && last.Status != "gh_logged_out")
 }
 
 // recentLines are the Recent section's lines, the project's most recent
@@ -162,17 +178,36 @@ func recentLines(project string, mems []hindsight.Memory, at time.Time) ([]strin
 	lines := make([]string, 0, len(mems))
 	items := make([]session.Injection, 0, len(mems))
 	for _, m := range mems {
-		// a listing carries no source facts: the memory's own event date,
-		// else when it was mentioned, marked (0096 §7)
-		date, mentioned := recall.EventDate(hindsight.ServerTime(m.OccurredStart), time.Time{}, m.When())
+		date, mentioned, updated := listedDate(m)
 		src := listedSource(m)
-		tag, when := memoryTag(project, src, m.ID)+" ", dated(recall.DateLabel(date, mentioned, at))
+		tag, when := memoryTag(project, src, m.ID)+" ", dated(recall.DateLabelAs(date, dateWord(mentioned, updated), at))
 		room := min(briefingRecentText, share-pageLineExtra-len([]rune("- "+tag+when)))
 		lines = append(lines, "- "+tag+clip(m.Text, max(room, 20))+when)
 		items = append(items, session.Injection{ID: m.ID, Text: m.Text, Project: project, Source: src, Scope: "project", Prompt: 0, Rule: "briefing", At: at,
-			Date: date, Mentioned: mentioned})
+			Date: date, Mentioned: mentioned, Updated: updated})
 	}
 	return lines, items
+}
+
+// listedDate is the date a listed memory shows (0096 §7), a listing
+// carrying no source facts: its own event date; else its mention date,
+// mentioned; else when the server last wrote it, updated.
+func listedDate(m hindsight.Memory) (date time.Time, mentioned, updated bool) {
+	if date, mentioned = recall.EventDate(hindsight.ServerTime(m.OccurredStart), time.Time{}, m.MentionedAt); date.IsZero() && !m.UpdatedAt.IsZero() {
+		return m.UpdatedAt, false, true
+	}
+	return date, mentioned, false
+}
+
+// dateWord is the word before a shown date that is not an event date.
+func dateWord(mentioned, updated bool) string {
+	switch {
+	case updated:
+		return "updated"
+	case mentioned:
+		return "mentioned"
+	}
+	return ""
 }
 
 // assemblePage is the page's text after its header line: its sections in

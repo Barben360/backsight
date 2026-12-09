@@ -66,7 +66,7 @@ var contextRules = []string{
 	"a delivered state only with a reason or location the conversation lacks", `"transverse" only for a user-wide rule`, "default: the current project", "it reaches every project",
 	"Example: \"Decision", "state the fact itself", "Close the loop", "a recalled open item is settled (shipped, abandoned, root cause found)",
 	"contradicted by the code or the user", "names the old claim in its own words", "kind correction for a contradiction", "parallel fact",
-	"updates the memory it shows", `"was X until <date>; now Y"`, "retires it as the result says",
+	"updates the memory it shows", `"was X until <date>; now Y"`, "may retire it, as the result says",
 	// read
 	"source facts",
 	// the session
@@ -126,7 +126,8 @@ func TestStaticContextBudget(t *testing.T) {
 		// 0089 P2: + the source words (5 110 in v22); issue 349: + how a
 		// shortened or id-only search hit is read and the credit line filled in (5 234 in v23), against
 		// about 2 000 characters off each search answer; decision 0096 §5: + the "was X until <date>;
-		// now Y" wording of a change and the evidence a stored fact replaces (5 393 in v25).
+		// now Y" wording of a change and the evidence a stored fact replaces (5 393 in v25); v28: the answer
+		// "may" retire it (5 397).
 		if n := utf8.RuneCountInString(staticContext(t, feedback)); n > 5400 {
 			t.Errorf("feedback %v: static context %d chars (max 5 400)", feedback, n)
 		}

@@ -81,7 +81,7 @@ func TestTickStatesCheckRetiresWhatGitHubContradicts(t *testing.T) {
 	if strings.Contains(got, "open1") || strings.Contains(got, "mix1") || len(invalidations()) != 2 {
 		t.Errorf("retired what it must not:\n%s", got)
 	}
-	if !strings.Contains(out, `"states": "retired 2 state memories GitHub contradicts`) {
+	if !strings.Contains(out, `"states": "retired 2 state and plan memories GitHub contradicts`) {
 		t.Errorf("tick result:\n%s", out)
 	}
 	rec, ok := state.LoadStatesCheck(pathsOf(home))
@@ -139,7 +139,7 @@ func TestTickStatesCheckListsOnlyByDefault(t *testing.T) {
 	if !ok || rec.Mode != "list" || len(rec.Outdated) != 1 || rec.Outdated[0].ID != "url1" || len(rec.Retired) != 0 {
 		t.Errorf("record %+v", rec)
 	}
-	if !strings.Contains(out, `"states": "1 state memory GitHub contradicts, listed (backsight memory states)`) {
+	if !strings.Contains(out, `"states": "1 state or plan memory GitHub contradicts, listed (backsight memory states)`) {
 		t.Errorf("tick result:\n%s", out)
 	}
 	if d := pathsOf(home); !ownEntry(d, d.State, "states-check.json") {
@@ -246,7 +246,7 @@ func TestTickStatesCheckPartialRetirementIsNotHealthy(t *testing.T) {
 	if rec.Status != "partial" || !slices.Equal(rec.Retired, []string{"f1"}) || !strings.Contains(rec.Error, "retired 1 of 3") {
 		t.Fatalf("record %+v", rec)
 	}
-	if !strings.Contains(out, "retired 1 of 3 state memories GitHub contradicts") {
+	if !strings.Contains(out, "retired 1 of 3 state and plan memories GitHub contradicts") {
 		t.Errorf("tick result:\n%s", out)
 	}
 	_, doc, _ := run(t, "doctor", "--json")
@@ -266,7 +266,7 @@ func TestTickStatesCheckPartialRetirementIsNotHealthy(t *testing.T) {
 	if rec, _ := state.LoadStatesCheck(pathsOf(home)); rec.Status != "partial" || len(rec.Retired) != 0 || !strings.Contains(rec.Error, "retired 0 of 3") {
 		t.Errorf("record with none retired %+v", rec)
 	}
-	if !strings.Contains(out, "retired 0 of 3 state memories GitHub contradicts") || strings.Contains(out, "listed (backsight memory states)") {
+	if !strings.Contains(out, "retired 0 of 3 state and plan memories GitHub contradicts") || strings.Contains(out, "listed (backsight memory states)") {
 		t.Errorf("tick result with none retired:\n%s", out)
 	}
 }

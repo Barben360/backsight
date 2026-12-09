@@ -44,13 +44,16 @@ func TestCheckStatesCheck(t *testing.T) {
 		{"no gh", "retire", &state.StatesCheck{At: at, Mode: "retire", Status: "no_gh"}, Info, []string{"gh CLI is not installed", "https://cli.github.com"}},
 		{"logged out", "retire", &state.StatesCheck{At: at, Mode: "retire", Status: "gh_logged_out"}, Info, []string{"not logged in", "gh auth login"}},
 		{"over the cap", "retire", &state.StatesCheck{At: at, Mode: "retire", Status: "over_cap", OverCap: true, Outdated: facts(21)}, Warn,
-			[]string{"21 state memories", "none retired", "backsight memory states --retire"}},
+			[]string{"21 state and plan memories", "none retired", "backsight memory states --retire"}},
 		{"retired", "retire", &state.StatesCheck{At: at, Mode: "retire", Status: "done", Outdated: facts(2), Retired: []string{"a", "b"}}, OK, []string{"retired 2"}},
 		{"partial", "retire", &state.StatesCheck{At: at, Mode: "retire", Status: "partial", Outdated: facts(3), Retired: []string{"a"}, Error: "retired 1 of 3, then: HTTP 503"}, Warn,
 			[]string{"retired 1 of 3", "HTTP 503", "jobs tick retries", "backsight memory states --retire"}},
-		{"listed", "list", &state.StatesCheck{At: at, Mode: "list", Status: "done", Outdated: facts(3)}, Info, []string{"3 state memories", "not retired", "backsight memory states"}},
+		{"listed", "list", &state.StatesCheck{At: at, Mode: "list", Status: "done", Outdated: facts(3)}, Info, []string{"3 state and plan memories", "not retired", "backsight memory states"}},
 		{"to review", "list", &state.StatesCheck{At: at, Mode: "list", Status: "done", Review: facts(1)}, Info, []string{"1 memory", "backsight memory states"}},
-		{"nothing", "list", &state.StatesCheck{At: at, Mode: "list", Status: "done", Read: 40, Checked: 3, StillOpen: 3}, OK, []string{"40 state memories read", "none contradicted"}},
+		{"nothing", "list", &state.StatesCheck{At: at, Mode: "list", Status: "done", Read: 40, Checked: 3, StillOpen: 3}, OK, []string{"40 state and plan memories read", "none contradicted"}},
+		{"one memory", "list", &state.StatesCheck{At: at, Mode: "list", Status: "done", Read: 1, Checked: 1, StillOpen: 1}, OK, []string{"1 state or plan memory read"}},
+		{"pages not checked", "list", &state.StatesCheck{At: at, Mode: "list", Status: "done", Read: 40, Checked: 3, StillOpen: 3, BriefingError: "listing the briefing pages: HTTP 500"}, Info,
+			[]string{"40 state and plan memories read", "briefing pages' open items were not checked", "HTTP 500", "not yet checked until the next check"}},
 	} {
 		c := checkStatesCheck(with(tc.rec), tc.mode)
 		text := c.Summary + " | " + c.Detail + " | " + c.Fix

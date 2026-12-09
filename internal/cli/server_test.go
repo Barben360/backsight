@@ -368,6 +368,7 @@ var (
 	recentDelay        time.Duration     // a memories/list read that hangs
 	mentalCreateStatus atomic.Int32      // non-zero: answer page creation with this status
 	mentalPatchStatus  atomic.Int32      // non-zero: answer a page update with this status
+	mentalListStatus   atomic.Int32      // non-zero: answer a mental-model listing with this status
 	mentalLists        []string          // the query of each mental-model listing
 	docDeleteFails     atomic.Bool       // DELETE /documents/… answers 500
 	docPatchFails      atomic.Bool       // PATCH /documents/… answers 503
@@ -464,6 +465,7 @@ func fakeHindsight(t *testing.T) (port int) {
 	recallArrived.Store(nil)
 	mentalCreateStatus.Store(0)
 	mentalPatchStatus.Store(0)
+	mentalListStatus.Store(0)
 	docDeleteFails.Store(false)
 	docPatchFails.Store(false)
 	queueOnWrite.Store(false)
@@ -729,6 +731,8 @@ func fakeHindsight(t *testing.T) (port int) {
 			}
 			body, _ := io.ReadAll(r.Body)
 			switch {
+			case r.Method == http.MethodGet && id == "" && mentalListStatus.Load() != 0:
+				w.WriteHeader(int(mentalListStatus.Load()))
 			case r.Method == http.MethodGet && id == "":
 				mentalLists = append(mentalLists, r.URL.RawQuery)
 				var items []string

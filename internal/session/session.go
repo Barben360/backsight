@@ -166,10 +166,12 @@ type Injection struct {
 	Rule   string    `json:"rule"`   // briefing | first | gap | topic_shift | gate
 	At     time.Time `json:"at"`
 	// Date: when the memory happened as it was shown (recall.EventDate),
-	// Mentioned when that is only its mention date; zero when it showed
-	// none or an older binary recorded it.
+	// Mentioned when that is only its mention date, Updated when only
+	// when the server last wrote it (a listing's last resort); zero when it
+	// showed none or an older binary recorded it.
 	Date      time.Time `json:"date,omitzero"`
 	Mentioned bool      `json:"mentioned,omitempty"`
+	Updated   bool      `json:"updated,omitempty"`
 }
 
 // Store is the sessions directory and its locks.

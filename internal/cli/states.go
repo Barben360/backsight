@@ -370,13 +370,17 @@ type getAnswer struct {
 	err error
 }
 
-// cached runs get once per key.
+// cached runs get once per key. An answer got once c's context ended
+// (its share of the budget spent) is not kept: the next part of the run,
+// on a context of its own, asks again.
 func (c *statesChecker) cached(key string, get func() (any, error)) (any, error) {
 	if a, ok := c.gets[key]; ok {
 		return a.v, a.err
 	}
 	v, err := get()
-	c.gets[key] = getAnswer{v, err}
+	if c.ctx.Err() == nil {
+		c.gets[key] = getAnswer{v, err}
+	}
 	return v, err
 }
 
@@ -387,7 +391,9 @@ func (c *statesChecker) lookup(owner, repo string, n int) ghAnswer {
 	}
 	it, err := ghIssue(c.ctx, owner, repo, n)
 	a := ghAnswer{ref: key, owner: owner, repo: repo, n: n, item: it, err: err}
-	c.issues[key] = a
+	if c.ctx.Err() == nil { // as cached: an answer cut by the budget is asked again
+		c.issues[key] = a
+	}
 	return a
 }
 
@@ -882,8 +888,8 @@ func statesText(r statesResult, retire bool) string {
 			len(r.Review), forms(len(r.Review), "memory", "memories"))
 		writeStateFacts(&b, r.Review)
 	}
-	fmt.Fprintf(&b, "Read %d state %s; %d %s an item is still open, unreleased or not pushed: %d outdated, %d to review, %d still open, %d skipped",
-		r.Read, forms(r.Read, "memory", "memories"), r.Checked, forms(r.Checked, "says", "say"), len(r.Outdated), len(r.Review), r.StillOpen, skippedTotal(r))
+	fmt.Fprintf(&b, "Read %d %s; %d %s an item is still open, unreleased or not pushed: %d outdated, %d to review, %d still open, %d skipped",
+		r.Read, stateMemories(r.Read), r.Checked, forms(r.Checked, "says", "say"), len(r.Outdated), len(r.Review), r.StillOpen, skippedTotal(r))
 	if why := skippedWords(r); why != "" {
 		b.WriteString(" (" + why + ")")
 	}
@@ -896,6 +902,9 @@ func statesText(r statesResult, retire bool) string {
 	}
 	return b.String()
 }
+
+// stateMemories counts the memories the check reads: states and plans.
+func stateMemories(n int) string { return forms(n, "state or plan memory", "state and plan memories") }
 
 func writeStateFacts(b *strings.Builder, facts []stateFact) {
 	for _, f := range facts {

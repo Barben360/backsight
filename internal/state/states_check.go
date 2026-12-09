@@ -36,6 +36,9 @@ type StatesCheck struct {
 	Retired []string       `json:"retired,omitempty"`
 	OverCap bool           `json:"over_cap,omitempty"`
 	Skipped map[string]int `json:"skipped,omitempty"`
+	// BriefingError: the briefing pages' open items could not be checked
+	// this run (their listing failed); the memories' verdicts above stand.
+	BriefingError string `json:"briefing_error,omitempty"`
 }
 
 // StatesFact is a memory GitHub contradicts and the items it names.
