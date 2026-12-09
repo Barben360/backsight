@@ -316,8 +316,24 @@ func checkNativeVenv(f NativeFacts) Check {
 		}
 		return c
 	}
-	c.Fix = "backsight server upgrade --allow-unordered"
+	// The server runs another venv: deploy this backsight's when it is the
+	// newer, update backsight when the server's is; a lock this backsight
+	// cannot order needs the flag.
+	switch cmp, ok := (server.Native{}).ComparePins(venvVersion(f.Venv), venvVersion(f.Pin)); {
+	case ok && cmp < 0:
+		c.Fix = "backsight server upgrade"
+	case ok && cmp > 0:
+		c.Fix = "backsight update apply"
+	default:
+		c.Fix = "backsight server upgrade --allow-unordered"
+	}
 	return c
+}
+
+// venvVersion is a venv directory's last element, its version, whichever
+// separator the path uses (a Windows one read on Linux in tests).
+func venvVersion(dir string) string {
+	return dir[strings.LastIndexAny(dir, `/\`)+1:]
 }
 
 // checkRuntimeSwitch reports the last runtime switch: a cut-off one as an

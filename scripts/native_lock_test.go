@@ -57,6 +57,37 @@ zope-interface==7.0 \
 // lastFake is the fakes' directory of the last runNativeLock.
 var lastFake string
 
+// lockHistory, when set, is the lock history the script appends to
+// (NATIVE_LOCK_HISTORY); unset, it appends to none, since NATIVE_LOCK is.
+var lockHistory string
+
+// withHistory makes lockHistory a file holding seed for the test.
+func withHistory(t *testing.T, seed string) string {
+	t.Helper()
+	lockHistory = filepath.Join(t.TempDir(), "history.txt")
+	if err := os.WriteFile(lockHistory, []byte(seed), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { lockHistory = "" })
+	return lockHistory
+}
+
+// fileText is p's bytes, as they are.
+func fileText(t *testing.T, p string) string {
+	t.Helper()
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// sha12 is the first 12 hex digits of s's sha256.
+func sha12(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])[:12]
+}
+
 // runNativeLock runs scripts/native-lock.sh with the fakes first on PATH
 // and the lock at lock; it returns the fakes' calls, the output and the
 // exit error.
@@ -95,7 +126,7 @@ func runNativeLockForced(t *testing.T, overrides, forced, listing, body, lock st
 		}
 	}
 	cmd := exec.Command(filepath.Join(root, "scripts", "native-lock.sh"), args...)
-	cmd.Env = append(os.Environ(), "PATH="+fake+":"+os.Getenv("PATH"), "NATIVE_LOCK="+lock, "NATIVE_LOCK_OVERRIDES="+filepath.Join(fake, "overrides.txt"), "NATIVE_LOCK_FORCED="+forced)
+	cmd.Env = append(os.Environ(), "PATH="+fake+":"+os.Getenv("PATH"), "NATIVE_LOCK="+lock, "NATIVE_LOCK_OVERRIDES="+filepath.Join(fake, "overrides.txt"), "NATIVE_LOCK_FORCED="+forced, "NATIVE_LOCK_HISTORY="+lockHistory)
 	var b bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &b, &b
 	err = cmd.Run()
@@ -146,6 +177,36 @@ func TestNativeLockScriptChecksThePin(t *testing.T) {
 			if !strings.Contains(calls, want) {
 				t.Errorf("uv pip compile lacks %q:\n%s", want, calls)
 			}
+		}
+	})
+
+	t.Run("records the lock it writes in the history, once", func(t *testing.T) {
+		const seed = "# the history\nlinux 1.0.0-aaaaaaaaaaaa\nwindows 1.0.0-bbbbbbbbbbbb\n"
+		history := withHistory(t, seed)
+		lock := filepath.Join(t.TempDir(), "lock.txt")
+		want := seed + "linux " + tag + "-" + sha12(lockHeader+lockBody) + "\n"
+		for _, args := range [][]string{nil, nil, {"--check"}} {
+			if _, out, err := runNativeLock(t, imageListing(tag), lockBody, lock, args...); err != nil {
+				t.Fatalf("%v %v:\n%s", args, err, out)
+			}
+			if got := fileText(t, history); got != want {
+				t.Errorf("after %v, history:\n%s\nwant:\n%s", args, got, want)
+			}
+		}
+	})
+
+	t.Run("a lock of its own leaves the committed history alone", func(t *testing.T) {
+		// A lock no other subtest writes: its line cannot be there already.
+		body := strings.ReplaceAll(lockBody, "1111", "7e57")
+		own := tag + "-" + sha12(lockHeader+body)
+		committed := filepath.Join("..", "internal", "server", "nativelock", "history.txt")
+		before := fileText(t, committed)
+		lock := filepath.Join(t.TempDir(), "lock.txt")
+		if _, out, err := runNativeLock(t, imageListing(tag), body, lock); err != nil {
+			t.Fatalf("%v:\n%s", err, out)
+		}
+		if after := fileText(t, committed); after != before || strings.Contains(after, own) {
+			t.Errorf("a run with NATIVE_LOCK changed the committed history.txt (its lock %s)", own)
 		}
 	})
 
@@ -354,7 +415,7 @@ func runWindowsLockForced(t *testing.T, forced, body, linux, win string, args ..
 		}
 	}
 	cmd := exec.Command(filepath.Join(root, "scripts", "native-lock.sh"), append([]string{"--platform", "windows"}, args...)...)
-	cmd.Env = append(os.Environ(), "PATH="+fake+":"+os.Getenv("PATH"), "NATIVE_LOCK_LINUX="+linux, "NATIVE_LOCK="+win, "NATIVE_LOCK_FORCED="+forced)
+	cmd.Env = append(os.Environ(), "PATH="+fake+":"+os.Getenv("PATH"), "NATIVE_LOCK_LINUX="+linux, "NATIVE_LOCK="+win, "NATIVE_LOCK_FORCED="+forced, "NATIVE_LOCK_HISTORY="+lockHistory)
 	var b bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &b, &b
 	err = cmd.Run()
@@ -401,6 +462,18 @@ func TestNativeLockScriptWindows(t *testing.T) {
 			if !strings.Contains(string(calls), want) {
 				t.Errorf("uv pip compile lacks %q:\n%s", want, calls)
 			}
+		}
+	})
+
+	t.Run("records the Windows lock in the history", func(t *testing.T) {
+		const seed = "linux 1.1.0-cccccccccccc\n"
+		history := withHistory(t, seed)
+		win := filepath.Join(t.TempDir(), "win.txt")
+		if out, err := runWindowsLock(t, winBody, linux, win); err != nil {
+			t.Fatalf("%v:\n%s", err, out)
+		}
+		if got, want := fileText(t, history), seed+"windows 1.1.0-"+sha12(wantHeader+winBody)+"\n"; got != want {
+			t.Errorf("history:\n%s\nwant:\n%s", got, want)
 		}
 	})
 

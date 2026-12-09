@@ -198,6 +198,15 @@ func TestNativeVersionAndOrder(t *testing.T) {
 		{"1.2.0-bbbbbbbbbbbb", "1.1.0-aaaaaaaaaaaa", 1, true},
 		{"1.10.0-aaaaaaaaaaaa", "1.9.3-aaaaaaaaaaaa", 1, true},
 		{"1.1.0-aaaaaaaaaaaa", "1.1.0-bbbbbbbbbbbb", 0, false},
+		// Two locks of one release: ordered by the lock history when both
+		// are in it (v1.11's then v1.12's), an unknown one still not.
+		{"1.3.1-5dcdc1e50285", "1.3.1-f41653d2324e", -1, true},
+		{"1.3.1-f41653d2324e", "1.3.1-5dcdc1e50285", 1, true},
+		{"1.3.1-9a07e9c86da8", "1.3.1-9accb58ba6c4", -1, true},
+		{"1.3.1-aaaaaaaaaaaa", "1.3.1-f41653d2324e", 0, false},
+		{"1.3.1-f41653d2324e", "1.3.1-aaaaaaaaaaaa", 0, false},
+		{"1.3.1-5dcdc1e50285", "1.3.1-9accb58ba6c4", 0, false}, // Linux's and Windows'
+		{"1.2.0-cbfc74ccba7d", "1.3.1-5dcdc1e50285", -1, true},
 		{"1.1.0-aaaaaaaaaaaa", "1.1.0-aaaaaaaaaaaa", 0, true},
 		{"", "1.1.0-aaaaaaaaaaaa", 0, false},
 		{"garbage", "1.1.0-aaaaaaaaaaaa", 0, false},

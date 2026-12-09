@@ -377,3 +377,26 @@ func TestDoctorNativeOwnerCheck(t *testing.T) {
 		expect(t, check(t, f.run(), "native-owner"), Error, "cannot tell")
 	}
 }
+
+// The server runs another venv than this backsight's: native-venv names
+// the move the two locks' order calls for, and the flag only for a lock it
+// cannot order (unknown here, or another platform's path separator).
+func TestDoctorNativeVenvFixFollowsTheLockOrder(t *testing.T) {
+	for _, tc := range []struct{ venv, pin, fix string }{
+		{"/n/venv/1.3.1-5dcdc1e50285", "/n/venv/1.3.1-f41653d2324e", "backsight server upgrade"},
+		{`C:\n\venv\1.3.1-9a07e9c86da8`, `C:\n\venv\1.3.1-9accb58ba6c4`, "backsight server upgrade"},
+		{"/n/venv/1.3.1-f41653d2324e", "/n/venv/1.3.1-5dcdc1e50285", "backsight update apply"},
+		{"/n/venv/1.2.0-cbfc74ccba7d", "/n/venv/1.3.1-f41653d2324e", "backsight server upgrade"},
+		{"/n/venv/1.3.1-aaaaaaaaaaaa", "/n/venv/1.3.1-f41653d2324e", "backsight server upgrade --allow-unordered"},
+	} {
+		f := newFixture(t)
+		nativeInstall(f, func() NativeFacts {
+			n := goodFacts()
+			n.Venv, n.Pin, n.VenvDiff = tc.venv, tc.pin, []string{"fastmcp==3.2.0"}
+			return n
+		})
+		if c := check(t, f.run(), "native-venv"); c.Status != Error || c.Fix != tc.fix {
+			t.Errorf("%s under the pin %s: %s, fix %q; want error, fix %q", tc.venv, tc.pin, c.Status, c.Fix, tc.fix)
+		}
+	}
+}
