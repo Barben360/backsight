@@ -225,7 +225,7 @@ func (n Native) ensureInstance(ctx context.Context) error {
 	}
 	// Created on this binary's PostgreSQL: nothing to bring up to it
 	// (maintainPostgres).
-	return n.markMaintained()
+	return n.MarkMaintained()
 }
 
 // guardStart is what Start and StartDatabase do before the db unit: the

@@ -106,11 +106,17 @@ func TestNativeStartMaintainsAnOlderDatabaseOnce(t *testing.T) {
 	if s := reports[0].String(); !strings.Contains(s, "2 indexes rebuilt") || !strings.Contains(s, "pgvector 0.8.5 → 0.8.7") {
 		t.Errorf("summary %q", s)
 	}
-	if raw, err := os.ReadFile(n.pgMaintainedFile()); err != nil || string(raw) != nativelock.PGInstallation+"\n" {
-		t.Errorf("marker %q %v", raw, err)
+	// The mark is server upgrade's, once it passed: a rollback must not
+	// find one.
+	if exists(n.pgMaintainedFile()) {
+		t.Error("Start marked the database maintained")
 	}
 
-	// Once: the next start rebuilds nothing, and pgvector is current.
+	// Once: marked (the upgrade passed), the next start rebuilds nothing,
+	// and pgvector is current.
+	if err := n.MarkMaintained(); err != nil {
+		t.Fatal(err)
+	}
 	before := len(tools.Calls)
 	if err := n.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -241,5 +247,18 @@ func TestNativePrunePostgresKeepsTheCurrentOne(t *testing.T) {
 	}
 	if !isRegular(filepath.Join(cur, "bin", "postgres")) {
 		t.Error("the current installation was removed")
+	}
+
+	// Only what an unpack names: a directory of someone else's stays.
+	for _, d := range []string{"notes", "18.1.0.bak", "18.1"} {
+		touch(t, filepath.Join(dir, d, "keep"), 0o644)
+	}
+	if removed, err := n.PrunePostgres(); err != nil || len(removed) != 0 {
+		t.Errorf("removed %q, %v: want nothing but installations", removed, err)
+	}
+	for _, d := range []string{"notes", "18.1.0.bak", "18.1"} {
+		if !exists(filepath.Join(dir, d, "keep")) {
+			t.Errorf("%s removed", d)
+		}
 	}
 }

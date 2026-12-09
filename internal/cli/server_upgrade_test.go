@@ -590,6 +590,9 @@ func TestNativeUpgradeInstallsBesideAndSwitches(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(h.n.Home(), ".pg0", "installation", nativelock.PGInstallation, "bin", "postgres")); err != nil {
 		t.Errorf("the current installation: %v", err)
 	}
+	if raw, err := os.ReadFile(filepath.Join(h.n.Root(), "postgres-maintained")); err != nil || string(raw) != nativelock.PGInstallation+"\n" {
+		t.Errorf("the mark once the upgrade passed: %q %v", raw, err)
+	}
 
 	// Once: another upgrade (the server put back on the old venv) runs on
 	// a database already brought up to it.
@@ -653,9 +656,37 @@ func TestNativeUpgradeRollsBackToTheOldVenv(t *testing.T) {
 		t.Error("marker left after a finished rollback")
 	}
 	// The previous backsight (update apply puts it back) runs the old
-	// PostgreSQL: it stays.
+	// PostgreSQL: it stays, and the database, rebuilt before the smoke
+	// failed, is not marked: the previous backsight runs it on 18.1 again.
 	if _, err := os.Stat(oldPostgres(h.n)); err != nil || len(env.Data.Removed) != 0 {
 		t.Errorf("the old installation after a rollback: %v, removed %q", err, env.Data.Removed)
+	}
+	if env.Data.Postgres == nil {
+		t.Error("the maintenance did not run before the smoke")
+	}
+	if _, err := os.Stat(filepath.Join(h.n.Root(), "postgres-maintained")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the database is marked maintained after a rollback: %v", err)
+	}
+}
+
+// A rollback forgets an earlier mark too: the previous backsight may run
+// an older PostgreSQL on the database, and the next upgrade must then
+// rebuild again (a few seconds), never skip it.
+func TestNativeUpgradeRollbackForgetsTheMaintenance(t *testing.T) {
+	testtool.SkipWindows(t, "linux-only: fakes the Linux native runtime (systemd units, its layout and tools); Windows' upgrade orchestration is covered by Task 14's chain")
+	h := nativeUpgradeSetup(t)
+	mark := filepath.Join(h.n.Root(), "postgres-maintained")
+	if err := os.WriteFile(mark, []byte(nativelock.PGInstallation+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	recallStatus.Store(500)
+	t.Cleanup(func() { recallStatus.Store(0) })
+	code, out, errOut := run(t, "server", "upgrade", "--allow-unordered", "--json")
+	if env := decodeUpgrade(t, out); code != output.RolledBack || !env.Data.RolledBack {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+	if _, err := os.Stat(mark); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the mark after a rollback: %v", err)
 	}
 }
 

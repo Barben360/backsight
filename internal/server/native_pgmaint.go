@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -84,9 +84,28 @@ func (m PGMaintenance) String() string {
 // up to, or created on.
 func (n Native) pgMaintainedFile() string { return n.join(n.Root(), "postgres-maintained") }
 
-// markMaintained writes it for this binary's PostgreSQL.
-func (n Native) markMaintained() error {
+// MarkMaintained records that the database runs on this binary's
+// PostgreSQL with nothing left to bring up to it: written for a database
+// backsight creates, and by server upgrade once it passed (never at the
+// rebuild itself, which a rollback may follow).
+func (n Native) MarkMaintained() error {
+	if n.Err != nil {
+		return n.Err
+	}
 	return fsutil.WriteAtomic(n.pgMaintainedFile(), []byte(nativelock.PGInstallation+"\n"), 0o644)
+}
+
+// ForgetMaintained removes the mark: a rollback's, since the previous
+// backsight it leads back to may run an older PostgreSQL on the
+// database, which the next upgrade must then bring up to its own again.
+func (n Native) ForgetMaintained() error {
+	if n.Err != nil {
+		return n.Err
+	}
+	if err := os.Remove(n.pgMaintainedFile()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // pgMaintenanceDue: the database is not marked for pgMaintainedSince or
@@ -124,7 +143,8 @@ func pgVersionLess(a, b string) bool {
 // maintainPostgres brings the running database up to this binary's
 // PostgreSQL, Maintain's step of Start: when it is due, a plain REINDEX of
 // pgMaintainIndexes' indexes and an ANALYZE (18.6: a parallel GIN build
-// could leave reltuples wrong), then the mark; and pgvector's extension
+// could leave reltuples wrong; the caller marks it once the whole upgrade
+// passed: MarkMaintained); and pgvector's extension
 // updated to its library's version whenever it is behind. It runs in
 // server upgrade's window, every client holding its sends, and on Linux
 // before the API starts (on Windows the supervisor starts the API with
@@ -196,24 +216,23 @@ func (n Native) pgMaintain(ctx context.Context) (PGMaintenance, bool, error) {
 		}
 		m.Analyzed = due
 	}
-	if due {
-		if err := n.markMaintained(); err != nil {
-			return m, false, err
-		}
-	}
 	return m, len(stmts) > 0, nil
 }
 
+// pgInstallationName is what an unpack names a directory of
+// installations(): a PostgreSQL version, or a cut extraction of one.
+var pgInstallationName = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(\.partial)?$`)
+
 // PrunePostgres removes the PostgreSQL installations beside the one this
-// binary runs, and a cut extraction's: once an upgrade passed nothing
-// runs them (the database, a rollback's restore, every tool run this
-// one). It returns what it removed; the current one is never touched.
+// binary runs, and cut extractions: once an upgrade passed nothing runs
+// them (the database, a rollback's restore, every tool run this one).
+// Only directories named as an unpack names them go; the current one is
+// never touched. It returns what it removed.
 func (n Native) PrunePostgres() ([]string, error) {
 	if n.Err != nil {
 		return nil, n.Err
 	}
-	cur := n.installation()
-	dir := filepath.Dir(cur)
+	dir := n.installations()
 	ents, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -224,10 +243,10 @@ func (n Native) PrunePostgres() ([]string, error) {
 	var removed []string
 	var errs []error
 	for _, e := range ents {
-		p := filepath.Join(dir, e.Name())
-		if !e.IsDir() || p == cur {
+		if !e.IsDir() || e.Name() == nativelock.PGInstallation || !pgInstallationName.MatchString(e.Name()) {
 			continue
 		}
+		p := n.join(dir, e.Name())
 		if err := os.RemoveAll(p); err != nil {
 			errs = append(errs, err)
 			continue

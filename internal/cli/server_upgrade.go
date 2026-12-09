@@ -225,6 +225,14 @@ func runServerUpgrade(ctx context.Context, res *serverUpgradeResult, plan, allow
 		highest: max(before.Epoch, st.EpochOf(cfg.Server.Bank)), history: before.History, safetyAt: safetyAt, add: add, op: "server upgrade", others: others}
 	failed := func(name string, err error) error {
 		add(name, "failed", server.Redact(err.Error(), sec))
+		// Native: the previous backsight, which update apply puts back,
+		// may run an older PostgreSQL on the database: the next upgrade
+		// brings it up to the new one again.
+		if n, ok := rt.(server.Native); ok {
+			if ferr := n.ForgetMaintained(); ferr != nil {
+				res.Warnings = append(res.Warnings, "forgetting that the database was brought up to the new PostgreSQL: "+ferr.Error())
+			}
+		}
 		rerr := rb.run(ctx, fmt.Errorf("%s: %w", name, err))
 		res.RolledBack, res.Epoch = rres.RolledBack, rres.Epoch
 		res.Warnings = append(res.Warnings, rres.Warnings...) // the rollback's, other banks' epochs included
@@ -276,6 +284,13 @@ func runServerUpgrade(ctx context.Context, res *serverUpgradeResult, plan, allow
 		return failed("smoke", err)
 	}
 	_ = state.ClearRestoreMarker(d)
+	// Native: the database brought up to the new PostgreSQL is marked
+	// only now that the upgrade passed (a rollback forgets it).
+	if n, ok := rt.(server.Native); ok && res.Postgres != nil && res.Postgres.Analyzed {
+		if err := n.MarkMaintained(); err != nil {
+			res.Warnings = append(res.Warnings, "recording that the database was brought up to the new PostgreSQL (the next upgrade rebuilds it again): "+err.Error())
+		}
+	}
 
 	// The safety archive is a backup like the others: the normal retention
 	// applies, so upgrades do not pile them up (the newest is kept, and any
