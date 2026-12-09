@@ -414,6 +414,7 @@ type scoredHit struct {
 // and learned boosts, rounded as Score is. The floors still read the real
 // scores.
 func (e *Engine) group(all []scoredHit, current string) {
+	now := e.now()
 	slices.SortFunc(all, func(a, b scoredHit) int {
 		if c := cmp.Compare(b.hit.Reranker, a.hit.Reranker); c != 0 {
 			return c
@@ -434,7 +435,7 @@ func (e *Engine) group(all []scoredHit, current string) {
 			slots[i] = r.hit.Reranker
 		}
 		slices.SortFunc(members, func(a, b scoredHit) int {
-			if c := b.hit.Date.Compare(a.hit.Date); c != 0 {
+			if c := tiebreakDate(b.hit, now).Compare(tiebreakDate(a.hit, now)); c != 0 {
 				return c
 			}
 			if c := cmp.Compare(b.hit.Reranker, a.hit.Reranker); c != 0 {
@@ -462,12 +463,13 @@ func (e *Engine) group(all []scoredHit, current string) {
 // date counts oldest) and by the hit's own score (own: equal dates keep
 // the reranker's order), then by id.
 func (e *Engine) rankOrder(rank, own func(scoredHit) float64) func(a, b scoredHit) int {
+	now := e.now()
 	return func(a, b scoredHit) int {
 		if c := cmp.Compare(rank(b), rank(a)); c != 0 {
 			return c
 		}
 		if e.DateTiebreak > 0 {
-			if c := b.hit.Date.Compare(a.hit.Date); c != 0 {
+			if c := tiebreakDate(b.hit, now).Compare(tiebreakDate(a.hit, now)); c != 0 {
 				return c
 			}
 			if c := cmp.Compare(own(b), own(a)); c != 0 {
@@ -476,6 +478,16 @@ func (e *Engine) rankOrder(rank, own func(scoredHit) float64) func(a, b scoredHi
 		}
 		return strings.Compare(a.hit.ID, b.hit.ID)
 	}
+}
+
+// tiebreakDate is the date the tie-break compares: the hit's, a date
+// ahead (a plan's planned date) counting as now, so that a plan is no
+// newer than what was said today; zero (none) stays the oldest.
+func tiebreakDate(h Hit, now time.Time) time.Time {
+	if h.Date.After(now) {
+		return now
+	}
+	return h.Date
 }
 
 // moved counts the hits whose place differs from the one ranking them by
@@ -774,13 +786,25 @@ func EventDate(own, newestSource, mentioned time.Time) (at time.Time, mention bo
 
 // DateLabel is how a memory's date reads wherever it is shown (decision
 // 0096 §7): "2026-11-30, 8d ago", "mentioned 2026-11-30, 8d ago" for a
-// mention date, the day in now's zone (the reading machine's); a date
-// ahead, a plan's, has no age; "" for no date, never 0001-01-01.
+// mention date, the day in now's zone (the reading machine's), a date at
+// midnight UTC (a bare date) its own day; a date ahead, a plan's, has no
+// age; "" for no date, never 0001-01-01.
 func DateLabel(at time.Time, mentioned bool, now time.Time) string {
+	word := ""
+	if mentioned {
+		word = "mentioned"
+	}
+	return DateLabelAs(at, word, now)
+}
+
+// DateLabelAs is DateLabel with the word before the date given: "" for an
+// event date, "mentioned" for a mention date, "updated" for the time the
+// server last wrote the memory (a listing's last resort).
+func DateLabelAs(at time.Time, word string, now time.Time) string {
 	if at.IsZero() {
 		return ""
 	}
-	return dateLabel(at.In(now.Location()), ageAt(at, now), mentioned)
+	return dateLabel(at.In(now.Location()), ageAt(at, now), word)
 }
 
 // DateLabel is the hit's date as DateLabel reads it at the search's time.
@@ -788,16 +812,26 @@ func (h Hit) DateLabel() string {
 	if h.Date.IsZero() {
 		return ""
 	}
-	return dateLabel(h.Date, h.Age, h.Mentioned)
+	word := ""
+	if h.Mentioned {
+		word = "mentioned"
+	}
+	return dateLabel(h.Date, h.Age, word)
 }
 
-func dateLabel(local time.Time, age string, mentioned bool) string {
+func dateLabel(local time.Time, age, word string) string {
+	if u := local.UTC(); u.Equal(u.Truncate(24 * time.Hour)) {
+		// midnight UTC: a date without a time of day (the server keeps an
+		// event extracted as a bare date so), its own day in every zone,
+		// not the evening before west of UTC
+		local = u
+	}
 	s := local.Format("2006-01-02")
 	if age != "" {
 		s += ", " + age + " ago"
 	}
-	if mentioned {
-		s = "mentioned " + s
+	if word != "" {
+		s = word + " " + s
 	}
 	return s
 }

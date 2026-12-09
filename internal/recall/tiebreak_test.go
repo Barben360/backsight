@@ -74,6 +74,21 @@ func TestTiebreakOrdersNearTiesByDate(t *testing.T) {
 	}
 }
 
+// A date ahead (a plan's planned date) counts as the search's time: it
+// is no newer than another date ahead, so the reranker's order holds
+// between them, and no newer than now. The tests' clock reads 2026-10-24
+// 09:00.
+func TestTiebreakCountsADateAheadAsNow(t *testing.T) {
+	plans := ranked(t, 0.01, Query{}, obs{"soon", "x", 0.995, "2026-11-01", nil}, obs{"later", "x", 0.989, "2027-03-01", nil})
+	if got := hitIDs(plans.Hits); got != "soon,later" || plans.Moved != 0 {
+		t.Errorf("two plans ahead: %s moved %d, want soon,later moved 0", got, plans.Moved)
+	}
+	past := ranked(t, 0.01, Query{}, obs{"plan", "x", 0.995, "2027-03-01", nil}, obs{"said", "x", 0.989, "2026-10-20", nil})
+	if got := hitIDs(past.Hits); got != "plan,said" {
+		t.Errorf("a plan ahead and an older memory: %s, want plan,said (the plan counts as now)", got)
+	}
+}
+
 // A group is measured from its first hit, not chained: a hit within the
 // margin of the second but not of the first opens a group of its own.
 func TestTiebreakGroupsFromTheFirstHit(t *testing.T) {
