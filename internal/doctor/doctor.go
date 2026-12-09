@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1142,20 +1144,37 @@ func existingParent(dir string) string {
 	}
 }
 
+// untaggedQueryMax bounds the bytes of the project tag filter (url-encoded,
+// in the request's address): a proxy in front of the server may refuse an
+// address over 8 KB. Past it the observations are paged. A variable so tests
+// can move it.
+var untaggedQueryMax = 4096
+
+// tagQuery is the tag filter as the request's address carries it.
+func tagQuery(tags []string) string { return url.Values{"tags": tags}.Encode() }
+
+// checkUntagged counts the observations without a project tag. The server
+// counts them: every observation, less those carrying one of the bank's
+// project tags, about 3 requests where paging read every observation (6 s
+// on 24k, issue 383).
+//
+// The counts are separate reads, so a memory removed or retagged between
+// them can show as one untagged: a second reading must agree before a
+// warning. It guards that direction only: a tagged memory written between
+// them can hide one untagged observation for one run, accepted (paging by
+// offset under writes is as exposed). Paging reads each observation's own
+// tags, so its reading is not repeated.
 func checkUntagged(ctx context.Context, cl *hindsight.Client, bank string) Check {
 	c := Check{ID: "untagged"}
-	total, untagged := 0, 0
-	err := cl.EachMemory(ctx, bank, "observation", "", func(m hindsight.Memory) error {
-		total++
-		for _, tag := range m.Tags {
-			if strings.HasPrefix(tag, "project:") {
-				return nil
-			}
-		}
-		untagged++
-		return nil
-	})
+	total, untagged, paged, err := countUntagged(ctx, cl, bank)
+	if err == nil && untagged > 0 && !paged {
+		var again int
+		total, again, _, err = countUntagged(ctx, cl, bank)
+		untagged = min(untagged, again)
+	}
 	switch {
+	case errors.Is(err, errProjectTags):
+		c.Status, c.Summary, c.Detail = Error, "cannot list the bank's project tags", err.Error()
 	case err != nil:
 		c.Status, c.Summary, c.Detail = Error, "cannot list observations", err.Error()
 	case untagged > 0:
@@ -1166,6 +1185,57 @@ func checkUntagged(ctx context.Context, cl *hindsight.Client, bank string) Check
 		c.Status, c.Summary = OK, fmt.Sprintf("every observation has a project tag (%d)", total)
 	}
 	return c
+}
+
+var errProjectTags = errors.New("listing the project tags")
+
+// countUntagged is one reading: the bank's observations and how many carry
+// no project tag; paged when it read every observation instead (a filter
+// too long to send, or refused as too long).
+func countUntagged(ctx context.Context, cl *hindsight.Client, bank string) (total, untagged int, paged bool, err error) {
+	if total, err = cl.CountMemories(ctx, bank, "observation", nil, ""); err != nil {
+		return 0, 0, false, err
+	}
+	counts, err := cl.Tags(ctx, bank, "project:")
+	if err != nil {
+		return 0, 0, false, fmt.Errorf("%w: %w", errProjectTags, err)
+	}
+	tags := make([]string, 0, len(counts))
+	for _, t := range counts {
+		tags = append(tags, t.Tag)
+	}
+	switch {
+	case len(tags) == 0: // no filter would count every observation as tagged
+		return total, total, false, nil
+	case len(tagQuery(tags)) > untaggedQueryMax:
+		total, untagged, err = scanUntagged(ctx, cl, bank)
+		return total, untagged, true, err
+	}
+	tagged, err := cl.CountMemories(ctx, bank, "observation", tags, "any_strict")
+	var apiErr *hindsight.APIError
+	if errors.As(err, &apiErr) && (apiErr.Status == http.StatusRequestURITooLong || apiErr.Status == http.StatusRequestHeaderFieldsTooLarge) {
+		total, untagged, err = scanUntagged(ctx, cl, bank)
+		return total, untagged, true, err
+	}
+	if err != nil {
+		return 0, 0, false, err
+	}
+	return total, max(total-tagged, 0), false, nil
+}
+
+// scanUntagged pages through every observation (seconds on a large bank).
+func scanUntagged(ctx context.Context, cl *hindsight.Client, bank string) (total, untagged int, err error) {
+	err = cl.EachMemory(ctx, bank, "observation", "", func(m hindsight.Memory) error {
+		total++
+		for _, tag := range m.Tags {
+			if strings.HasPrefix(tag, "project:") {
+				return nil
+			}
+		}
+		untagged++
+		return nil
+	})
+	return total, untagged, err
 }
 
 func checkReference(in *reference.Install, err error) Check {

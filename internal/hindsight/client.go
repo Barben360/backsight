@@ -422,6 +422,51 @@ func (c *Client) eachMemory(ctx context.Context, bank, factType, state, tag stri
 	}
 }
 
+// CountMemories counts the live memories of factType the tag filter keeps
+// (tags matched as match says: any_strict, all_strict...; no tag, no
+// filter), in one request: the listing's total.
+func (c *Client) CountMemories(ctx context.Context, bank, factType string, tags []string, match string) (int, error) {
+	var page struct {
+		Total int `json:"total"`
+	}
+	q := url.Values{"type": {factType}, "limit": {"1"}}
+	if len(tags) > 0 {
+		q["tags"] = tags
+		q.Set("tags_match", match)
+	}
+	err := c.get(ctx, bankPath(bank, "/memories/list"), q, &page)
+	return page.Total, err
+}
+
+// bigPage is the largest page the server answers (it trims a larger limit).
+const bigPage = 1000
+
+// ListTagged lists at most upTo live memories of factType tagged tag,
+// latest first, in pages of up to bigPage; total is how many the server
+// holds.
+func (c *Client) ListTagged(ctx context.Context, bank, factType, tag string, upTo int) (items []Memory, total int, err error) {
+	for pages := 0; len(items) < upTo; pages++ {
+		if pages == maxPages {
+			return items, total, fmt.Errorf("listing %s memories: more than %d pages, stopping", factType, maxPages)
+		}
+		var page struct {
+			Items []Memory `json:"items"`
+			Total int      `json:"total"`
+		}
+		q := url.Values{"type": {factType}, "tags": {tag}, "tags_match": {"any_strict"},
+			"limit": {strconv.Itoa(min(bigPage, upTo-len(items)))}, "offset": {strconv.Itoa(len(items))}}
+		if err := c.get(ctx, bankPath(bank, "/memories/list"), q, &page); err != nil {
+			return items, total, err
+		}
+		total = page.Total
+		items = append(items, page.Items[:min(len(page.Items), upTo-len(items))]...)
+		if len(page.Items) == 0 || len(items) >= total {
+			break
+		}
+	}
+	return items, total, nil
+}
+
 // MemoryQuery narrows a listing of live memories.
 type MemoryQuery struct {
 	Type         string    // world | experience | observation; "" = every type

@@ -535,3 +535,73 @@ func TestClientKeepsTheEnvironmentsProxy(t *testing.T) {
 		t.Fatalf("transport = %#v, want an http.Transport with Proxy set", c.http.Transport)
 	}
 }
+
+// CountMemories reads the listing's total in one request of one item,
+// with the type and the tag filter as given; no tag means no filter.
+func TestCountMemoriesAsksForTheTotal(t *testing.T) {
+	var queries []url.Values
+	c := server(t, func(w http.ResponseWriter, r *http.Request) {
+		queries = append(queries, r.URL.Query())
+		_, _ = w.Write([]byte(`{"items":[{"id":"a"}],"total":24072}`))
+	})
+	n, err := c.CountMemories(context.Background(), "b", "observation", []string{"project:a", "project:b"}, "any_strict")
+	if err != nil || n != 24072 {
+		t.Fatalf("got %d, %v", n, err)
+	}
+	q := queries[0]
+	if len(queries) != 1 || q.Get("type") != "observation" || q.Get("limit") != "1" || strings.Join(q["tags"], ",") != "project:a,project:b" || q.Get("tags_match") != "any_strict" {
+		t.Errorf("queries: %v", queries)
+	}
+	queries = nil
+	if _, err := c.CountMemories(context.Background(), "b", "world", nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	if q := queries[0]; q.Has("tags") || q.Has("tags_match") || q.Get("type") != "world" {
+		t.Errorf("no tag must mean no filter: %v", q)
+	}
+	c = server(t, func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "boom", http.StatusInternalServerError) })
+	if _, err := c.CountMemories(context.Background(), "b", "observation", nil, ""); err == nil {
+		t.Error("a failed request must be an error")
+	}
+}
+
+// ListTagged reads at most max memories in pages of up to 1000 (the
+// server trims larger ones), and gives the server's total.
+func TestListTaggedReadsBigPagesUpToMax(t *testing.T) {
+	const total, trim = 2500, 1000
+	var queries []url.Values
+	c := server(t, func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		queries = append(queries, q)
+		off, _ := strconv.Atoi(q.Get("offset"))
+		lim, _ := strconv.Atoi(q.Get("limit"))
+		var items []string
+		for i := off; i < min(off+min(lim, trim), total); i++ {
+			items = append(items, fmt.Sprintf(`{"id":"m%d"}`, i))
+		}
+		fmt.Fprintf(w, `{"items":[%s],"total":%d}`, strings.Join(items, ","), total)
+	})
+	got, n, err := c.ListTagged(context.Background(), "b", "observation", "project:x", 2000)
+	if err != nil || n != total || len(got) != 2000 || got[1999].ID != "m1999" {
+		t.Fatalf("got %d items, total %d, err %v", len(got), n, err)
+	}
+	if len(queries) != 2 {
+		t.Errorf("%d requests, want 2 pages of 1000: %v", len(queries), queries)
+	}
+	for _, q := range queries {
+		if q.Get("tags") != "project:x" || q.Get("tags_match") != "any_strict" || q.Get("type") != "observation" || q.Get("limit") != "1000" {
+			t.Errorf("query %v", q)
+		}
+	}
+	// a pool smaller than max: everything, and the total says so
+	queries = nil
+	got, n, err = c.ListTagged(context.Background(), "b", "observation", "project:x", 5000)
+	if err != nil || len(got) != total || n != total || len(queries) != 3 {
+		t.Errorf("got %d items, total %d, %d requests, err %v", len(got), n, len(queries), err)
+	}
+	// the last page asks only for what is left under max
+	queries = nil
+	if _, _, err = c.ListTagged(context.Background(), "b", "observation", "project:x", 1200); err != nil || len(queries) != 2 || queries[1].Get("limit") != "200" {
+		t.Errorf("queries %v, err %v", queries, err)
+	}
+}
