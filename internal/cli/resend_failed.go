@@ -403,7 +403,7 @@ func applyNamed(ctx context.Context, fl *retain.Flusher, d paths.Dirs, r retain.
 		undo = retain.SetGoneProjects(d.State, r.Session, before)
 	}
 	if undo != nil {
-		return fmt.Errorf("%w (and the projects named for it could not be put back as they were: %v)", err, undo)
+		return fmt.Errorf("%w (and the projects named for it could not be put back as they were: %w)", err, undo)
 	}
 	return err
 }
