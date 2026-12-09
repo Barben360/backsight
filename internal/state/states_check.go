@@ -26,9 +26,10 @@ type StatesCheck struct {
 	Read      int `json:"read"`
 	Checked   int `json:"checked"`
 	StillOpen int `json:"still_open"`
-	// Outdated: the state-only or plan-only memories GitHub contradicts (retired in
-	// retire mode under the cap); Review: contradicted too but holding
-	// another kind, never retired by the check.
+	// Outdated: the state-only or plan-only memories GitHub contradicts
+	// (in retire mode the state-only ones retired under the cap, the plans
+	// listed only); Review: contradicted too but holding another kind,
+	// never retired by the check.
 	Outdated []StatesFact `json:"outdated"`
 	Review   []StatesFact `json:"review"`
 	// Retired: the ids this run retired; OverCap: it found more than a run
@@ -75,6 +76,19 @@ func (c StatesCheck) Contradicted() []StatesItem {
 		}
 	}
 	return out
+}
+
+// ListedPlans counts the plan memories GitHub settled that the run listed
+// without retiring: jobs tick retires state memories only, and a plan
+// waits for the user's memory states --retire.
+func (c StatesCheck) ListedPlans() int {
+	n := 0
+	for _, f := range c.Outdated {
+		if f.Kind == "plan" && !slices.Contains(c.Retired, f.ID) {
+			n++
+		}
+	}
+	return n
 }
 
 // StatesCheckFile is where the record lives.

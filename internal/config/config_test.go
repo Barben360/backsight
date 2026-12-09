@@ -564,7 +564,7 @@ func TestOwnOwnersAreRead(t *testing.T) {
 func TestFeedbackDefaultsAndValidation(t *testing.T) {
 	got := Default(dirs, "/home/u").Feedback
 	if want := (Feedback{Enabled: true, ConfidentRank: 2, MissHalfLifeDays: 90, CreditHalfLifeDays: 365, StopCheck: "always", MaxRetirements: 10, StaleShows: 10,
-		BoostWeight: 0.1, PriorCredits: 3, PriorMisses: 9, ShareLedger: true, CrossProjectRetire: true, StatesCheck: "list"}); got != want {
+		BoostWeight: 0.1, PriorCredits: 3, PriorMisses: 9, ShareLedger: true, CrossProjectRetire: true, StatesCheck: "retire"}); got != want {
 		t.Fatalf("defaults %+v, want %+v", got, want)
 	}
 	cfg, err := Load(write(t, "[feedback]\nenabled = false\nconfident_rank = 1\nmiss_half_life_days = 0\ncredit_half_life_days = 30\nstop_check = \"cited\"\n"), dirs, "/home/u")
@@ -572,7 +572,7 @@ func TestFeedbackDefaultsAndValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	if want := (Feedback{ConfidentRank: 1, CreditHalfLifeDays: 30, StopCheck: "cited", MaxRetirements: 10, StaleShows: 10,
-		BoostWeight: 0.1, PriorCredits: 3, PriorMisses: 9, ShareLedger: true, CrossProjectRetire: true, StatesCheck: "list"}); cfg.Feedback != want {
+		BoostWeight: 0.1, PriorCredits: 3, PriorMisses: 9, ShareLedger: true, CrossProjectRetire: true, StatesCheck: "retire"}); cfg.Feedback != want {
 		t.Errorf("read %+v, want %+v", cfg.Feedback, want)
 	}
 	for body, key := range map[string]string{
@@ -594,11 +594,15 @@ func TestFeedbackDefaultsAndValidation(t *testing.T) {
 }
 
 // states_check: the check of the memories saying an item is still open
-// ships listing only; retire and off are read, anything else refused with
+// retires by default (after the hand-checked list run on issue 368); list
+// and off, set explicitly, are read as before, anything else refused with
 // its key.
 func TestStatesCheckKey(t *testing.T) {
-	if got := Default(dirs, "/home/u").Feedback.StatesCheck; got != "list" {
-		t.Errorf("default %q, want list", got)
+	if got := Default(dirs, "/home/u").Feedback.StatesCheck; got != "retire" {
+		t.Errorf("default %q, want retire", got)
+	}
+	if cfg, err := Load(write(t, "[feedback]\nenabled = true\n"), dirs, "/home/u"); err != nil || cfg.Feedback.StatesCheck != "retire" {
+		t.Errorf("a config without the key: %v %q, want retire", err, cfg.Feedback.StatesCheck)
 	}
 	for _, s := range []string{"list", "retire", "off"} {
 		if cfg, err := Load(write(t, "[feedback]\nstates_check = \""+s+"\"\n"), dirs, "/home/u"); err != nil || cfg.Feedback.StatesCheck != s {

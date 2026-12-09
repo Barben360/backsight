@@ -32,6 +32,13 @@ func checkStatesCheck(d paths.Dirs, mode string) Check {
 	}
 	when := rec.At.Local().Format("2006-01-02 15:04")
 	n, review := len(rec.Outdated), len(rec.Review)
+	noun := stateMemories
+	plans := 0 // retire mode: the plans GitHub settled, listed, never retired by the tick
+	if rec.Mode == "retire" {
+		plans = rec.ListedPlans()
+		n -= plans
+		noun = func(k int) string { return forms(k, "state memory", "state memories") }
+	}
 	memories := func(k int) string {
 		if k == 1 {
 			return "1 memory"
@@ -52,29 +59,50 @@ func checkStatesCheck(d paths.Dirs, mode string) Check {
 		return c
 	case "over_cap":
 		c.Status = Warn
-		c.Summary = fmt.Sprintf("%d %s GitHub contradicts at %s, more than the %d a run retires: none retired", n, stateMemories(n), when, statesRetireCap)
+		c.Summary = fmt.Sprintf("%d %s GitHub contradicts at %s, more than the %d a run retires: none retired", n, noun(n), when, statesRetireCap)
 		c.Fix = "backsight memory states --retire (read the list first: backsight memory states)"
 	case "partial":
 		c.Status = Warn
-		c.Summary = fmt.Sprintf("the last check (%s) retired %d of %d %s GitHub contradicts, then failed: %s", when, len(rec.Retired), n, stateMemories(n), rec.Error)
+		c.Summary = fmt.Sprintf("the last check (%s) retired %d of %d %s GitHub contradicts, then failed: %s", when, len(rec.Retired), n, noun(n), rec.Error)
 		c.Fix = "jobs tick retries at its next run; to retire them now: backsight memory states --retire"
 	case "done":
 		switch {
 		case len(rec.Retired) > 0:
-			c.Summary = fmt.Sprintf("last check %s: retired %d %s GitHub contradicts (undo one: backsight forget --restore <id>)", when, len(rec.Retired), stateMemories(len(rec.Retired)))
+			c.Summary = fmt.Sprintf("last check %s: retired %d %s GitHub contradicts (undo one: backsight forget --restore <id>)", when, len(rec.Retired), noun(len(rec.Retired)))
+		case n > 0 && rec.Mode == "retire":
+			// not written today: a done retire run retired every state
+			// memory it listed; kept so an odd record still reads true
+			c.Status = Info
+			c.Summary = fmt.Sprintf("last check %s: %d %s GitHub contradicts, not retired by that run", when, n, noun(n))
+			c.Fix = "backsight memory states --retire (read the list first: backsight memory states)"
 		case n > 0:
 			c.Status = Info
 			c.Summary = fmt.Sprintf("last check %s: %d %s GitHub contradicts, listed and not retired (states_check = %q)", when, n, stateMemories(n), rec.Mode)
 			c.Fix = "backsight memory states"
-		case review == 0:
+		case review == 0 && plans == 0:
 			c.Summary = fmt.Sprintf("last check %s: %d %s read, %d saying an item is still open or unreleased, none contradicted", when, rec.Read, stateMemories(rec.Read), rec.Checked)
+		}
+	}
+	if plans > 0 {
+		text := fmt.Sprintf("%d plan %s GitHub says %s done: listed, never retired automatically; read them, then retire them with backsight memory states --retire",
+			plans, forms(plans, "memory", "memories"), forms(plans, "is", "are"))
+		if c.Summary == "" {
+			c.Summary = "last check " + when + ": " + text
+		} else {
+			c.Detail = text
+		}
+		if c.Status == OK {
+			c.Status = Info
+		}
+		if c.Fix == "" {
+			c.Fix = "backsight memory states"
 		}
 	}
 	if review > 0 {
 		if c.Summary == "" {
 			c.Status, c.Summary = Info, "last check "+when
 		}
-		c.Detail = fmt.Sprintf("%s GitHub contradicts also %s a decision, convention or pitfall: never retired by the check, review with backsight memory states", memories(review), forms(review, "holds", "hold"))
+		c.Detail = strings.TrimPrefix(c.Detail+"; "+fmt.Sprintf("%s GitHub contradicts also %s a decision, convention or pitfall: never retired by the check, review with backsight memory states", memories(review), forms(review, "holds", "hold")), "; ")
 		if c.Fix == "" {
 			c.Fix = "backsight memory states"
 		}

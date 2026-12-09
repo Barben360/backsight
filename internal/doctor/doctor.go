@@ -294,7 +294,7 @@ func Run(ctx context.Context, env Env) Report {
 		lf, lerr = ledgerFacts()
 	}
 	add(checkFeedbackJournal(env.Dirs, feedbackOn), checkFeedbackLedger(env.Dirs, feedbackOn, lf, lerr, now()), checkFeedbackShared(env.Dirs, feedbackOn, shareOn, now()), checkMachinesShare(env.Dirs, feedbackOn, shareOn, now()))
-	statesMode := "list" // no config.toml: the default
+	statesMode := config.DefaultStatesCheck // no config.toml: the default
 	if cfgErr == nil {
 		statesMode = cfg.Feedback.StatesCheck
 	}

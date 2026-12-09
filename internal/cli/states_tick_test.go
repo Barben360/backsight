@@ -42,15 +42,15 @@ func ghPaths(calls *[]string, prefix string) int {
 	return n
 }
 
-// In retire mode the tick retires the state memories GitHub contradicts,
-// a pull request merged or a change released since, with GitHub's answer
-// as the evidence, journaled with the check as the actor; it lists, never
-// retires, one that also holds another kind; it records what it found;
-// and a memory the user restored is never retired again.
+// By default (retire mode, no states_check in config.toml) the tick
+// retires the state memories GitHub contradicts, a pull request merged or
+// a change released since, with GitHub's answer as the evidence,
+// journaled with the check as the actor; it lists, never retires, one
+// that also holds another kind; it records what it found; and a memory
+// the user restored is never retired again.
 func TestTickStatesCheckRetiresWhatGitHubContradicts(t *testing.T) {
 	home := devInstall(t, true)
 	pointAt(t, home, fakeHindsight(t))
-	appendConfig(t, home, "[feedback]\nstates_check = \"retire\"")
 	at := tickClock(t)
 	learntOwners(t, home, "github.com/acme")
 	stateFacts(t,
@@ -81,7 +81,7 @@ func TestTickStatesCheckRetiresWhatGitHubContradicts(t *testing.T) {
 	if strings.Contains(got, "open1") || strings.Contains(got, "mix1") || len(invalidations()) != 2 {
 		t.Errorf("retired what it must not:\n%s", got)
 	}
-	if !strings.Contains(out, `"states": "retired 2 state and plan memories GitHub contradicts`) {
+	if !strings.Contains(out, `"states": "retired 2 state memories GitHub contradicts`) {
 		t.Errorf("tick result:\n%s", out)
 	}
 	rec, ok := state.LoadStatesCheck(pathsOf(home))
@@ -123,10 +123,12 @@ func TestTickStatesCheckRetiresWhatGitHubContradicts(t *testing.T) {
 	}
 }
 
-// The default, list, checks and records but retires nothing.
-func TestTickStatesCheckListsOnlyByDefault(t *testing.T) {
+// states_check = "list", set in config.toml, checks and records but
+// retires nothing, as when it was the default.
+func TestTickStatesCheckListsOnlyWhenSetToList(t *testing.T) {
 	home := devInstall(t, true)
 	pointAt(t, home, fakeHindsight(t))
+	appendConfig(t, home, "[feedback]\nstates_check = \"list\"")
 	tickClock(t)
 	learntOwners(t, home, "github.com/acme")
 	stateFacts(t, [3]string{"url1", "PR https://github.com/acme/tool/pull/187 is open and not merged.", "project:tool,kind:state"})
@@ -246,7 +248,7 @@ func TestTickStatesCheckPartialRetirementIsNotHealthy(t *testing.T) {
 	if rec.Status != "partial" || !slices.Equal(rec.Retired, []string{"f1"}) || !strings.Contains(rec.Error, "retired 1 of 3") {
 		t.Fatalf("record %+v", rec)
 	}
-	if !strings.Contains(out, "retired 1 of 3 state and plan memories GitHub contradicts") {
+	if !strings.Contains(out, "retired 1 of 3 state memories GitHub contradicts") {
 		t.Errorf("tick result:\n%s", out)
 	}
 	_, doc, _ := run(t, "doctor", "--json")
@@ -266,7 +268,7 @@ func TestTickStatesCheckPartialRetirementIsNotHealthy(t *testing.T) {
 	if rec, _ := state.LoadStatesCheck(pathsOf(home)); rec.Status != "partial" || len(rec.Retired) != 0 || !strings.Contains(rec.Error, "retired 0 of 3") {
 		t.Errorf("record with none retired %+v", rec)
 	}
-	if !strings.Contains(out, "retired 0 of 3 state and plan memories GitHub contradicts") || strings.Contains(out, "listed (backsight memory states)") {
+	if !strings.Contains(out, "retired 0 of 3 state memories GitHub contradicts") || strings.Contains(out, "listed (backsight memory states)") {
 		t.Errorf("tick result with none retired:\n%s", out)
 	}
 }
@@ -316,9 +318,11 @@ func TestTickStatesCheckRunsEverySixHoursAndAfterABriefingRefresh(t *testing.T) 
 	}
 }
 
-// Decision 0096 §8: jobs tick retires a plan GitHub settled as it retires
-// a state, its record and its retirement keeping the kind plan.
-func TestTickStatesCheckRetiresASettledPlan(t *testing.T) {
+// jobs tick retires state memories only: a plan-only memory GitHub
+// settled is listed (record, tick line, doctor) and left live, until plans
+// are hand-checked too (issue 368); memory states --retire, which the
+// user runs after reading the list, still retires it, journaled as a plan.
+func TestTickStatesCheckListsASettledPlanWithoutRetiringIt(t *testing.T) {
 	home := devInstall(t, true)
 	pointAt(t, home, fakeHindsight(t))
 	appendConfig(t, home, "[feedback]\nstates_check = \"retire\"")
@@ -327,20 +331,70 @@ func TestTickStatesCheckRetiresASettledPlan(t *testing.T) {
 	stateFacts(t,
 		[3]string{"plan1", "Plan (2026-11-02): merge tool PR #187 once the review passes.", "project:tool,kind:plan"},
 		[3]string{"plan2", "Plan (2026-11-02): rewrite the tool docs index.", "project:tool,kind:plan"},
+		[3]string{"state1", "Tool PR #188 is open and not merged.", "project:tool,kind:state"},
 	)
-	fakeGitHubAPI(t, map[string]any{"repos/acme/tool/issues/187": ghMergedPR("2026-11-04T17:16:40Z")})
-	run(t, "jobs", "tick", "--json")
-	if got := invalidations(); len(got) != 1 || !strings.Contains(got[0], "memories/plan1") {
-		t.Fatalf("invalidations %q", got)
+	fakeGitHubAPI(t, map[string]any{
+		"repos/acme/tool/issues/187": ghMergedPR("2026-11-04T17:16:40Z"),
+		"repos/acme/tool/issues/188": ghMergedPR("2026-11-04T17:16:40Z"),
+	})
+	_, out, _ := run(t, "jobs", "tick", "--json")
+	if got := invalidations(); len(got) != 1 || !strings.Contains(got[0], "memories/state1") {
+		t.Fatalf("the tick must retire the state only: %q", got)
 	}
 	rec, ok := state.LoadStatesCheck(pathsOf(home))
-	if !ok || len(rec.Outdated) != 1 || rec.Outdated[0].Kind != "plan" || rec.Read != 2 || rec.Checked != 1 {
+	if !ok || rec.Status != "done" || len(rec.Outdated) != 2 || !slices.Equal(rec.Retired, []string{"state1"}) || rec.ListedPlans() != 1 || rec.Read != 3 || rec.Checked != 2 {
 		t.Fatalf("record %+v", rec)
 	}
+	if !slices.ContainsFunc(rec.Outdated, func(f state.StatesFact) bool { return f.ID == "plan1" && f.Kind == planKind }) {
+		t.Errorf("the plan is not listed: %+v", rec.Outdated)
+	}
+	if !strings.Contains(out, `"states": "retired 1 state memory GitHub contradicts`) || !strings.Contains(out, "1 plan memory GitHub says is done: listed, never retired automatically") {
+		t.Errorf("tick result:\n%s", out)
+	}
 	events, _, _, err := feedback.ReadAll(pathsOf(home).FeedbackDir())
+	if err != nil || slices.ContainsFunc(events, func(e feedback.Event) bool { return e.Kind == "forget" && e.Kinds == planKind }) {
+		t.Errorf("a plan retirement journaled by the tick: %v %+v", err, events)
+	}
+	_, doc, _ := run(t, "doctor", "--json")
+	if i := strings.Index(doc, `"id": "states-check"`); i < 0 || !strings.Contains(doc[i:min(len(doc), i+800)], "1 plan memory GitHub says is done") {
+		t.Errorf("doctor does not name the listed plan:\n%s", doc)
+	}
+
+	// the user, having read the list, retires it by hand
+	curation = nil
+	if code, out, _ := run(t, "memory", "states", "--retire"); code != 0 {
+		t.Fatalf("memory states --retire: %s", out)
+	}
+	// (the fake server keeps state1 live, so the command retires it again)
+	if got := strings.Join(invalidations(), "\n"); !strings.Contains(got, "memories/plan1") {
+		t.Fatalf("memory states --retire must retire the plan: %q", got)
+	}
+	events, _, _, err = feedback.ReadAll(pathsOf(home).FeedbackDir())
 	if err != nil || !slices.ContainsFunc(events, func(e feedback.Event) bool {
-		return e.Kind == "forget" && e.Source == statesCheckActor && e.Kinds == planKind && slices.Equal(e.IDs, []string{"plan1"})
+		return e.Kind == "forget" && e.Source == "" && e.Kinds == planKind && slices.Equal(e.IDs, []string{"plan1"})
 	}) {
 		t.Errorf("no forget journaled as a plan: %v %+v", err, events)
+	}
+}
+
+// The cap counts what the tick may retire: 20 state memories and a plan
+// GitHub settled retire the 20, the plan listed.
+func TestTickStatesCheckCapCountsStatesOnly(t *testing.T) {
+	home := devInstall(t, true)
+	pointAt(t, home, fakeHindsight(t))
+	tickClock(t)
+	learntOwners(t, home, "github.com/acme")
+	facts := [][3]string{{"plan1", "Plan (2026-11-02): merge tool PR #100 once the review passes.", "project:tool,kind:plan"}}
+	answers := map[string]any{"repos/acme/tool/issues/100": ghMergedPR("2026-11-04T17:16:40Z")}
+	for i := 1; i <= statesRetireCap; i++ {
+		facts = append(facts, [3]string{fmt.Sprintf("f%d", i), fmt.Sprintf("Tool PR #%d is open and not merged.", 100+i), "project:tool,kind:state"})
+		answers[fmt.Sprintf("repos/acme/tool/issues/%d", 100+i)] = ghMergedPR("2026-11-04T17:16:40Z")
+	}
+	stateFacts(t, facts...)
+	fakeGitHubAPI(t, answers)
+	run(t, "jobs", "tick")
+	rec, _ := state.LoadStatesCheck(pathsOf(home))
+	if rec.OverCap || len(rec.Retired) != statesRetireCap || slices.Contains(rec.Retired, "plan1") || len(invalidations()) != statesRetireCap {
+		t.Errorf("record %+v, %d retired", rec, len(invalidations()))
 	}
 }
