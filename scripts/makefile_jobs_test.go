@@ -17,17 +17,29 @@ func makeOut(t *testing.T, env []string, args ...string) string {
 		t.Skip("make missing")
 	}
 	cmd := exec.Command("make", append([]string{"--no-print-directory", "-C", ".."}, args...)...)
-	for _, kv := range os.Environ() { // the caller's own JOBS or GOMAXPROCS would skew the cases
-		if !strings.HasPrefix(kv, "JOBS=") && !strings.HasPrefix(kv, "GOMAXPROCS=") {
-			cmd.Env = append(cmd.Env, kv)
-		}
-	}
+	cmd.Env = callerEnvWithout(os.Environ())
 	cmd.Env = append(cmd.Env, env...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("make %v: %v\n%s", args, err, out)
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// callerEnvWithout drops what would skew the cases: the caller's own JOBS or
+// GOMAXPROCS, and the flags of a make that runs the tests (make check JOBS=2
+// passes JOBS=2 to its sub-makes through MAKEFLAGS).
+func callerEnvWithout(environ []string) []string {
+	var env []string
+	for _, kv := range environ {
+		name, _, _ := strings.Cut(kv, "=")
+		switch name {
+		case "JOBS", "GOMAXPROCS", "MAKEFLAGS", "MFLAGS", "MAKELEVEL", "MAKEOVERRIDES":
+		default:
+			env = append(env, kv)
+		}
+	}
+	return env
 }
 
 const probe = `--eval=probe: ; @echo "$$GOMAXPROCS"`
@@ -62,5 +74,19 @@ func TestMakeLintRunsOnJobsCPUs(t *testing.T) {
 	}
 	if got := makeOut(t, nil, "-n", "lint", "JOBS=2"); !strings.Contains(got, "--concurrency 2 ") {
 		t.Errorf("make -n lint JOBS=2: no --concurrency 2:\n%s", got)
+	}
+}
+
+// make check JOBS=2 hands JOBS to every make under it through MAKEFLAGS: the
+// tests' own make must not inherit it, or it overrides what each case sets.
+func TestMakeIgnoresTheCallingMakesFlags(t *testing.T) {
+	t.Setenv("MAKEFLAGS", " -- JOBS=2")
+	t.Setenv("MFLAGS", "")
+	t.Setenv("MAKELEVEL", "1")
+	if got := makeOut(t, nil, probe, "probe"); got != "4" {
+		t.Errorf("under make check JOBS=2: recipes see GOMAXPROCS=%q, want 4", got)
+	}
+	if got := makeOut(t, []string{"JOBS=3"}, probe, "probe"); got != "3" {
+		t.Errorf("under make check JOBS=2, JOBS=3 in the environment: recipes see GOMAXPROCS=%q, want 3", got)
 	}
 }
