@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/Barben360/backsight/internal/config"
@@ -158,42 +159,35 @@ func checkNoiseTransverse(ctx context.Context, cl *hindsight.Client, bank string
 		c.Status, c.Summary, c.Detail = Warn, "cannot list the bank's project tags", err.Error()
 		return c
 	}
-	names := map[string]*regexp.Regexp{}
+	var names []nameMatcher
 	for _, t := range tags {
 		name := strings.TrimPrefix(t.Tag, "project:")
 		if utf8.RuneCountInString(name) < projectNameMinChars || slices.Contains(transverse, name) {
 			continue
 		}
-		names[name] = wordPattern(name)
+		names = append(names, newNameMatcher(name))
 	}
-	total, named := 0, 0
+	// Pages of the server's largest size: 2 requests for the 2000 read.
+	pool, held, err := cl.ListTagged(ctx, bank, "observation", "project:"+alias, transverseReadMax)
+	if err != nil {
+		c.Status, c.Summary, c.Detail = Warn, "cannot list the transverse observations", err.Error()
+		return c
+	}
+	total, named := len(pool), 0
 	counts := map[string]int{}
-	more := false
-	err = cl.EachTagged(ctx, bank, "observation", "", "project:"+alias, func(m hindsight.Memory) error {
-		if total == transverseReadMax {
-			more = true
-			return errReadMax
-		}
-		total++
-		hit := false
-		for name, re := range names {
-			if re.MatchString(m.Text) {
-				counts[name]++
+	for _, m := range pool {
+		folded, hit := foldCase(m.Text), false
+		for _, n := range names {
+			if n.in(folded, m.Text) {
+				counts[n.name]++
 				hit = true
 			}
 		}
 		if hit {
 			named++
 		}
-		return nil
-	})
-	if errors.Is(err, errReadMax) {
-		err = nil
 	}
-	if err != nil {
-		c.Status, c.Summary, c.Detail = Warn, "cannot list the transverse observations", err.Error()
-		return c
-	}
+	more := held > total
 	if total == 0 {
 		c.Status, c.Summary, c.Projects = Info, "the transverse pool project:"+alias+" holds no observation", []string{alias}
 		return c
@@ -225,24 +219,16 @@ func checkNoiseTransverse(ctx context.Context, cl *hindsight.Client, bank string
 
 // liveSubagentFact says whether the transverse pool still holds a live
 // (not retired) raw fact from a subagent report: the only kind
-// `forget --source subagent` can take out. It stops at the first one, and
-// reads at most transverseReadMax facts of each type (more: assume one).
+// `forget --source subagent` can take out. The server counts them, one
+// request per type.
 func liveSubagentFact(ctx context.Context, cl *hindsight.Client, bank, alias string) (bool, error) {
 	for _, typ := range []string{"world", "experience"} {
-		read, found := 0, false
-		err := cl.EachTagged(ctx, bank, typ, "", "project:"+alias, func(m hindsight.Memory) error {
-			if read == transverseReadMax || slices.Contains(m.Tags, "source:subagent") {
-				found = true
-				return errReadMax
-			}
-			read++
-			return nil
-		})
-		if found {
-			return true, nil
-		}
+		n, err := cl.CountMemories(ctx, bank, typ, []string{"project:" + alias, "source:subagent"}, "all_strict")
 		if err != nil {
 			return false, err
+		}
+		if n > 0 {
+			return true, nil
 		}
 	}
 	return false, nil
@@ -253,6 +239,47 @@ func liveSubagentFact(ctx context.Context, cl *hindsight.Client, bank, alias str
 // not infrastructure, garage is not my-garage).
 func wordPattern(name string) *regexp.Regexp {
 	return regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}_-])` + regexp.QuoteMeta(name) + `(?:$|[^\p{L}\p{N}_-])`)
+}
+
+// nameMatcher is a project name's wordPattern behind a cheaper test: the
+// pattern runs only on a text whose folded form holds the folded name, so
+// most texts cost a substring search instead of a regular expression.
+type nameMatcher struct {
+	name, folded string
+	re           *regexp.Regexp
+}
+
+func newNameMatcher(name string) nameMatcher {
+	return nameMatcher{name: name, folded: foldCase(name), re: wordPattern(name)}
+}
+
+// in says whether the name is in text; folded is foldCase(text).
+func (n nameMatcher) in(folded, text string) bool {
+	return strings.Contains(folded, n.folded) && n.re.MatchString(text)
+}
+
+// foldCase maps each rune to the smallest of the runes its case folds
+// with, the equivalence (?i) matches by: the folded form of a text the
+// pattern matches always holds the name's folded form (strings.ToLower
+// would not do: it leaves the long s, which (?i) matches with s).
+func foldCase(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		if r < utf8.RuneSelf { // ASCII: a letter folds to its capital, the smallest
+			if 'a' <= r && r <= 'z' {
+				r -= 'a' - 'A'
+			}
+			b.WriteByte(byte(r))
+			continue
+		}
+		low := r
+		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+			low = min(low, f)
+		}
+		b.WriteRune(low)
+	}
+	return b.String()
 }
 
 // topCounts is the n largest counts, "name (count)", largest first.

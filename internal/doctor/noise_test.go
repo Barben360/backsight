@@ -76,20 +76,36 @@ func (b *noiseBank) server(t *testing.T) *httptest.Server {
 			sort.Strings(names)
 			page(len(names), func(i int) any { return map[string]any{"tag": names[i], "count": b.tags[names[i]]} })
 		case path == listPath:
-			// Untagged lists every observation; the noise check only the pool.
+			// Untagged counts the observations, every one and those with a
+			// project tag; the noise check lists the pool and counts the
+			// pool's subagent facts. Every observation is in the pool.
 			raw := q.Get("type") == "world" || q.Get("type") == "experience"
-			if q.Has("tags") && ((q.Get("type") != "observation" && !raw) || q.Get("tags") != "project:"+transverse0 || q.Get("tags_match") != "any_strict" || q.Has("state")) {
-				t.Errorf("transverse list query: %s", r.URL.RawQuery)
-			}
-			if raw {
+			tags := strings.Join(q["tags"], ",")
+			switch {
+			case q.Has("state"):
+				t.Errorf("list query with a state: %s", r.URL.RawQuery)
+			case raw:
+				if tags != "project:"+transverse0+",source:subagent" || q.Get("tags_match") != "all_strict" {
+					t.Errorf("raw-fact query: %s", r.URL.RawQuery)
+				}
 				var facts []map[string]any
 				for i, src := range b.rawSources {
-					if (i%2 == 0) == (q.Get("type") == "world") {
+					if (i%2 == 0) == (q.Get("type") == "world") && src == "subagent" {
 						facts = append(facts, map[string]any{"id": fmt.Sprintf("r%d", i), "fact_type": q.Get("type"), "text": "a raw fact", "tags": []string{"project:" + transverse0, "source:" + src}})
 					}
 				}
 				page(len(facts), func(i int) any { return facts[i] })
 				return
+			case q.Get("type") != "observation":
+				t.Errorf("list query of type %q", q.Get("type"))
+			case tags == "" || (tags == "project:"+transverse0 && q.Get("tags_match") == "any_strict"):
+			case strings.HasPrefix(tags, "project:") && q.Get("tags_match") == "any_strict":
+				if !strings.Contains(","+tags+",", ",project:"+transverse0+",") {
+					page(0, nil)
+					return
+				}
+			default:
+				t.Errorf("observation query: %s", r.URL.RawQuery)
 			}
 			page(len(b.observations), func(i int) any {
 				return map[string]any{"id": fmt.Sprintf("o%d", i), "fact_type": "observation", "text": b.observations[i], "tags": []string{"project:" + transverse0}}

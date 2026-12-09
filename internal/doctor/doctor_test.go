@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -122,9 +124,32 @@ func fakeHandler(overrides map[string]reply, observations ...string) http.Handle
 		case "/v1/default/banks/coding-agent%3A%3Amemoire/stats":
 			_, _ = w.Write([]byte(`{"total_nodes":323,"total_documents":11,"failed_operations":0,"pending_consolidation":2}`))
 		case "/v1/default/banks/coding-agent%3A%3Amemoire/memories/list":
+			// tags filter as the server does (strict: an untagged one is out)
+			q := r.URL.Query()
 			items := []string{}
 			for i, tags := range observations {
+				var have []string
+				_ = json.Unmarshal([]byte(tags), &have)
+				if q.Has("tags") && !slices.ContainsFunc(q["tags"], func(t string) bool { return slices.Contains(have, t) }) {
+					continue
+				}
 				items = append(items, `{"id":"o`+string(rune('a'+i))+`","fact_type":"observation","tags":`+tags+`}`)
+			}
+			_, _ = w.Write([]byte(`{"items":[` + strings.Join(items, ",") + `],"total":` + strconv.Itoa(len(items)) + `}`))
+		case "/v1/default/banks/coding-agent%3A%3Amemoire/tags":
+			counts := map[string]int{}
+			for _, tags := range observations {
+				var have []string
+				_ = json.Unmarshal([]byte(tags), &have)
+				for _, t := range have {
+					if strings.HasPrefix(t, strings.TrimSuffix(r.URL.Query().Get("q"), "*")) {
+						counts[t]++
+					}
+				}
+			}
+			items := []string{}
+			for _, t := range slices.Sorted(maps.Keys(counts)) {
+				items = append(items, `{"tag":`+strconv.Quote(t)+`,"count":`+strconv.Itoa(counts[t])+`}`)
 			}
 			_, _ = w.Write([]byte(`{"items":[` + strings.Join(items, ",") + `],"total":` + strconv.Itoa(len(items)) + `}`))
 		default:
