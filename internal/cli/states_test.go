@@ -628,12 +628,17 @@ func TestMemoryStatesChecksPlansThatNameAnItem(t *testing.T) {
 		[3]string{"plan3", "Plan (2026-11-02): land tool PR #190 next week.", "project:tool,kind:plan"},
 		[3]string{"plan4", "Plan (2026-11-02): ship tool PR #193 behind a flag, because the old path stays for a release.", "project:tool,kind:plan,kind:decision"},
 		[3]string{"state1", "Tool PR #194 is open and not merged.", "project:tool,kind:state"},
+		// tagged both: read once, judged as a state, listed for review
+		[3]string{"both1", "Tool PR #195 is open and not merged; the plan is to merge it after the review.", "project:tool,kind:state,kind:plan"},
+		[3]string{"done1", "Plan (2026-11-02): merge tool PR #196; it was merged since.", "project:tool,kind:plan"},
 	)
 	fakeGitHub(t, map[string]any{
 		"acme/tool#187": merged("2026-11-04T17:16:40Z"),
 		"acme/tool#190": ghItem{State: "open"},
 		"acme/tool#193": merged("2026-11-04T17:38:49Z"),
 		"acme/tool#194": merged("2026-11-04T17:38:49Z"),
+		"acme/tool#195": merged("2026-11-04T17:38:49Z"),
+		"acme/tool#196": merged("2026-11-04T17:38:49Z"),
 	})
 	code, res, out := statesJSON(t, "--retire")
 	if code != output.OK {
@@ -646,14 +651,18 @@ func TestMemoryStatesChecksPlansThatNameAnItem(t *testing.T) {
 	if len(outdated) != 2 || outdated["plan1"] != "plan" || outdated["state1"] != "state" {
 		t.Fatalf("outdated %v, want plan1 as a plan and state1 as a state\n%s", outdated, out)
 	}
-	if len(res.Review) != 1 || res.Review[0].ID != "plan4" {
-		t.Errorf("review %+v, want plan4", res.Review)
+	var review []string
+	for _, f := range res.Review {
+		review = append(review, f.ID+" "+f.Kind)
 	}
-	if res.Read != 5 || res.Checked != 4 || res.StillOpen != 1 {
+	if slices.Sort(review); !slices.Equal(review, []string{"both1 state", "plan4 plan"}) {
+		t.Errorf("review %v, want both1 as a state and plan4 as a plan", review)
+	}
+	if res.Read != 7 || res.Checked != 6 || res.StillOpen != 1 || res.Skipped[skipSaysDone] != 1 {
 		t.Errorf("counts: %+v", res)
 	}
 	got := strings.Join(curation, "\n")
-	if !strings.Contains(got, "memories/plan1") || !strings.Contains(got, "memories/state1") || strings.Contains(got, "plan2") || strings.Contains(got, "plan3") || strings.Contains(got, "plan4") {
+	if !strings.Contains(got, "memories/plan1") || !strings.Contains(got, "memories/state1") || strings.Contains(got, "plan2") || strings.Contains(got, "plan3") || strings.Contains(got, "plan4") || strings.Contains(got, "both1") || strings.Contains(got, "done1") {
 		t.Errorf("retired:\n%s", got)
 	}
 	// each retirement keeps its memory's kind
@@ -665,5 +674,26 @@ func TestMemoryStatesChecksPlansThatNameAnItem(t *testing.T) {
 	}
 	if kinds["plan1"] != "plan" || kinds["state1"] != "state" || len(kinds) != 2 {
 		t.Errorf("journal kinds %v", kinds)
+	}
+}
+
+// A plan naming a release (a tag spoken of as one) is settled once GitHub
+// has it published; a draft one is not found, so the plan is kept
+// (decision 0096 §8).
+func TestMemoryStatesChecksAPlanNamingARelease(t *testing.T) {
+	home := devInstall(t, true)
+	pointAt(t, home, fakeHindsight(t))
+	learntOwners(t, home, "github.com/acme")
+	stateFacts(t,
+		[3]string{"rel1", "Plan (2026-11-02): publish the v1.10.0 release next.", "project:tool,kind:plan"},
+		[3]string{"rel2", "Plan (2026-11-02): publish the v1.11.0 release next week.", "project:tool,kind:plan"},
+	)
+	fakeGitHubAPI(t, map[string]any{
+		"repos/acme/tool/releases/tags/v1.10.0": `{"tag_name":"v1.10.0","published_at":"2026-12-01T09:00:00Z","draft":false}`,
+		"repos/acme/tool/releases/tags/v1.11.0": `{"tag_name":"v1.11.0","draft":true}`,
+	})
+	code, res, out := statesJSON(t)
+	if code != output.OK || !slices.Equal(outdatedIDs(res), []string{"rel1"}) || res.Outdated[0].Kind != "plan" || res.Skipped[skipNotFound] != 1 || res.Checked != 2 {
+		t.Fatalf("exit %d %+v\n%s", code, res, out)
 	}
 }

@@ -20,12 +20,13 @@ type StatesCheck struct {
 	Mode   string    `json:"mode"`   // list | retire (feedback.states_check)
 	Status string    `json:"status"` // done | partial | over_cap | no_gh | gh_logged_out | failed
 	Error  string    `json:"error,omitempty"`
-	// Read: live state memories read; Checked: of those, saying an item is
-	// still open, unreleased or not pushed; StillOpen: GitHub agrees.
+	// Read: live state and plan memories read; Checked: of those, a state
+	// saying an item is still open, unreleased or not pushed, or a plan
+	// naming an item; StillOpen: GitHub agrees.
 	Read      int `json:"read"`
 	Checked   int `json:"checked"`
 	StillOpen int `json:"still_open"`
-	// Outdated: the state-only memories GitHub contradicts (retired in
+	// Outdated: the state-only or plan-only memories GitHub contradicts (retired in
 	// retire mode under the cap); Review: contradicted too but holding
 	// another kind, never retired by the check.
 	Outdated []StatesFact `json:"outdated"`

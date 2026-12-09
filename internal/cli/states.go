@@ -59,8 +59,8 @@ type stateFact struct {
 }
 
 type statesResult struct {
-	Read      int         `json:"read"`       // live state facts read
-	Checked   int         `json:"checked"`    // of those, saying an item is still open, unreleased or not pushed
+	Read      int         `json:"read"`       // live state and plan facts read
+	Checked   int         `json:"checked"`    // of those, a state saying an item is still open, unreleased or not pushed, or a plan naming an item
 	Outdated  []stateFact `json:"outdated"`   // GitHub says every item it names is done
 	StillOpen int         `json:"still_open"` // GitHub agrees with it on one of its items
 	// Review: contradicted too, but the memory also holds another kind
@@ -653,6 +653,8 @@ func (c *statesChecker) check(facts []hindsight.Memory, restored func(context.Co
 			unreleased := staleref.ClaimsUnreleased(m.Text)
 			pushed := staleref.ClaimsNotPushed(m.Text)
 			if !open && !unreleased && !pushed {
+				// a state that is also a plan is judged by its state claim
+				// alone: with none it is left as written (fails safe)
 				continue
 			}
 			res.Checked++
