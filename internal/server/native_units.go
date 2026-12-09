@@ -1002,6 +1002,15 @@ func (n Native) RenameBank(ctx context.Context, from, to string, dryRun bool) ([
 // SecretFiles is server.env.
 func (n Native) SecretFiles() []string { return []string{n.EnvFile()} }
 
+// pgLocale is the native database's libc locale: Unicode case folding
+// (lower('École') is 'école', ILIKE matches accented capitals), letters
+// such as é kept in pg_trgm's trigrams and text search, and code-point
+// order, which no glibc collation update changes. C, initdb's
+// --no-locale, keeps none of the first three: a French memory would match
+// worse than on Docker (en_US.utf8) or in pg0's instance (the caller's
+// locale).
+const pgLocale = "C.UTF-8"
+
 // createInstance creates the database once (Task 1's C2 and C4, ruling
 // R21) as pg0 created it, without pg0 (issue 412: pg0's start puts its
 // bundle's libreadline on /bin/sh's loader path, and initdb runs
@@ -1043,7 +1052,7 @@ func (n Native) createInstance(ctx context.Context) error {
 	}
 	data := n.DataDir()
 	steps := [][]string{
-		{n.pgBin("initdb"), "-D", data, "-U", "postgres", "--pwfile=" + pwFile, "-A", "scram-sha-256", "-E", "UTF8", "--no-locale", stepNoStdin, stepNoStdout},
+		{n.pgBin("initdb"), "-D", data, "-U", "postgres", "--pwfile=" + pwFile, "-A", "scram-sha-256", "-E", "UTF8", "--locale=" + pgLocale, stepNoStdin, stepNoStdout},
 		{"rm", "-f", pwFile},
 		{n.pgBin("postgres"), "--single", "-D", data, "-c", "exit_on_error=on", "-c", "log_min_error_statement=panic", "postgres", stepNoStdout},
 	}
@@ -1056,6 +1065,9 @@ func (n Native) createInstance(ctx context.Context) error {
 		// never kept.
 		if rmErr := os.RemoveAll(n.InstanceDir()); rmErr != nil {
 			err = errors.Join(err, rmErr)
+		}
+		if strings.Contains(err.Error(), "locale") {
+			err = fmt.Errorf("%w (the database is created with the %s locale, which glibc 2.35 and later carry: install it, or use the Docker runtime)", err, pgLocale)
 		}
 		return n.redact(fmt.Errorf("creating the native database (%s): %w", data, err))
 	}

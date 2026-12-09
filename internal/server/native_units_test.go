@@ -990,7 +990,9 @@ func TestNativeCreatesTheInstanceWithThePasswordOnStdin(t *testing.T) {
 	inst, data := n.installation(), n.DataDir()
 	for _, want := range []string{"--user --wait --collect --pipe --quiet --unit backsight-db-init -p KillMode=control-group",
 		"-p UnsetEnvironment=" + unsetKeys, "-E HOME=" + n.Home(), "-E TMPDIR=" + tmp, "-E PATH=/usr/bin:/bin", "-E LANG=C.UTF-8",
-		inst + "/bin/initdb -D " + data + " -U postgres --pwfile=" + pwFile + " -A scram-sha-256 -E UTF8 --no-locale </dev/null >/dev/null && ",
+		// The C.UTF-8 locale: Unicode case folding (lower('École')), é in
+		// trigrams, code-point order; never C, which keeps neither.
+		inst + "/bin/initdb -D " + data + " -U postgres --pwfile=" + pwFile + " -A scram-sha-256 -E UTF8 --locale=C.UTF-8 </dev/null >/dev/null && ",
 		"rm -f " + pwFile + " && ",
 		inst + "/bin/postgres --single -D " + data + " -c exit_on_error=on -c log_min_error_statement=panic postgres >/dev/null"} {
 		if !strings.Contains(argv, want) {
@@ -1134,8 +1136,9 @@ func TestNativeRendersDockersHostAsLoopback(t *testing.T) {
 	}
 }
 
-// Security: a failed password change leaves no instance on pg0's default
-// password, and postgres never logs the failed statement.
+// Security: a failed creation leaves no half-made instance, its error
+// never carries the password (the session's output may echo it), and
+// postgres never logs the failed statement.
 func TestNativeCreateInstanceRemovesItOnFailure(t *testing.T) {
 	sec := config.Secrets{DBPassword: "dbpw-XYZ", APIKey: "a", UIKey: "u", LLMAPIKey: "l"}
 	n, _, tools := nativeFixture(t, sec)
@@ -1143,7 +1146,7 @@ func TestNativeCreateInstanceRemovesItOnFailure(t *testing.T) {
 	inst := filepath.Dir(n.DataDir())
 	tools.Fail = func(toolCall) error {
 		touch(t, filepath.Join(n.DataDir(), "PG_VERSION"), 0o600) // initdb created it, then the single-user session failed
-		return errors.New("exit status 1: FATAL:  role \"hindsight\" already exists")
+		return errors.New("exit status 1: FATAL:  role \"hindsight\" already exists\nSTATEMENT:  CREATE ROLE hindsight WITH LOGIN SUPERUSER PASSWORD 'dbpw-XYZ';")
 	}
 	err := n.createInstance(context.Background())
 	if err == nil {
@@ -1245,5 +1248,22 @@ func TestNativeDoublesTheDollarsOfItsTransientScripts(t *testing.T) {
 	script := c.Args[len(c.Args)-1]
 	if c.Path != "systemd-run" || !strings.Contains(script, "a$$HOME-dir") || strings.Contains(strings.ReplaceAll(script, "$$", ""), "$") {
 		t.Errorf("the script's $ are not all doubled: %s", script)
+	}
+}
+
+// A host whose C library has no C.UTF-8 locale fails the creation,
+// saying so, never falling back to C.
+func TestNativeCreateInstanceNeedsCUTF8(t *testing.T) {
+	n, _, tools := nativeFixture(t, secrets)
+	installed(t, n, secrets)
+	tools.Fail = func(toolCall) error {
+		return errors.New("exit status 1: initdb: error: invalid locale name \"C.UTF-8\"")
+	}
+	err := n.createInstance(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "the C.UTF-8 locale") || !strings.Contains(err.Error(), "glibc 2.35") {
+		t.Fatalf("createInstance = %v, want the missing C.UTF-8 locale named", err)
+	}
+	if exists(n.InstanceDir()) {
+		t.Error("an instance stays")
 	}
 }
