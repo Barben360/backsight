@@ -392,6 +392,7 @@ func (v *venvTools) Run(ctx context.Context, env []string, stdin io.Reader, path
 		if v.failPip {
 			return nil, errors.New("uv pip install: hash mismatch")
 		}
+		return v.nativeDBTools.Run(ctx, env, stdin, path, args...) // pg0 comes with the venv
 	}
 	return nil, nil
 }

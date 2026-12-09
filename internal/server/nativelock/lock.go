@@ -53,11 +53,11 @@ func For(goos string) Platform {
 
 // pg0 and the Postgres it runs (Task 1, decision 0078).
 const (
-	PG0      = "0.15.2"
-	Postgres = "PostgreSQL 18.1, pgvector 0.8.5"
+	PG0      = "0.18.1"
+	Postgres = "PostgreSQL 18.7, pgvector 0.8.7"
 	// PGInstallation is the directory pg0 extracts its Postgres to, in
 	// ~/.pg0/installation.
-	PGInstallation = "18.1.0"
+	PGInstallation = "18.7.0"
 )
 
 func init() { applyTestLock(testLock(), runtime.GOOS) }

@@ -364,7 +364,7 @@ nc_leg_refusals() {
 
   # identity: another cluster (a throwaway one, made by the bundled
   # initdb as pg0 makes its own) swapped in.
-  env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$native/home" LD_LIBRARY_PATH="$pg/lib" \
+  env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$native/home" \
     "$pg/bin/initdb" -D "$work/other-cluster" -U hindsight --auth=trust -E UTF8 > "$work/initdb.log" 2>&1 ||
     { nc_show "$work/initdb.log"; fail "initdb of a throwaway cluster failed"; }
   mv "$data" "$data.aside"
@@ -377,14 +377,14 @@ nc_leg_refusals() {
   # start stops it (the db unit's native-check) and runs its own.
   pgport=$(sed -n 's/^BACKSIGHT_PG_PORT=//p' "$native/server.env")
   [ -n "$pgport" ] || fail "server.env names no BACKSIGHT_PG_PORT"
-  (exec env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$native/home" LD_LIBRARY_PATH="$pg/lib" \
+  (exec env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$native/home" \
     "$pg/bin/postgres" -D "$data" -p "$pgport" -c listen_addresses=127.0.0.1 -c unix_socket_directories= > "$work/stray.log" 2>&1 < /dev/null) &
   stray=$!
   for _ in $(seq 1 60); do
-    env -i LD_LIBRARY_PATH="$pg/lib" "$pg/bin/pg_isready" -q -h 127.0.0.1 -p "$pgport" && break
+    env -i "$pg/bin/pg_isready" -q -h 127.0.0.1 -p "$pgport" && break
     sleep 0.5
   done
-  env -i LD_LIBRARY_PATH="$pg/lib" "$pg/bin/pg_isready" -q -h 127.0.0.1 -p "$pgport" || { nc_show "$work/stray.log"; fail "the stray postgres never answered"; }
+  env -i "$pg/bin/pg_isready" -q -h 127.0.0.1 -p "$pgport" || { nc_show "$work/stray.log"; fail "the stray postgres never answered"; }
   [ "$(head -n 1 "$data/postmaster.pid")" = "$stray" ] || fail "postmaster.pid does not name the stray $stray"
   since=$(date +%s)
   sleep 1

@@ -103,7 +103,7 @@ func TestTaskXMLGolden(t *testing.T) {
 	if err := json.Unmarshal(f["supervise.json"], &cfg); err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Postgres[0] != `C:\Users\u\AppData\Local\backsight\server\native\pg\18.1.0\bin\postgres.exe` ||
+	if cfg.Postgres[0] != `C:\Users\u\AppData\Local\backsight\server\native\pg\18.7.0\bin\postgres.exe` ||
 		!slices.Contains(cfg.Postgres, "fsync=on") || !slices.Contains(cfg.Postgres, "listen_addresses=127.0.0.1") {
 		t.Errorf("postgres %q", cfg.Postgres)
 	}

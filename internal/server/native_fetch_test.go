@@ -113,7 +113,7 @@ func touch(t *testing.T, path string, mode fs.FileMode) {
 }
 
 // realEffects does to the disk what uv, hf and pg0 do: Python's binary,
-// the venv's interpreter and hf, a model file, pg0's Postgres.
+// the venv's interpreter and hf, a model file, pg0 (carrying its bundles).
 func realEffects(t *testing.T, n Native) func(toolCall) {
 	return func(c toolCall) {
 		switch {
@@ -125,11 +125,11 @@ func realEffects(t *testing.T, n Native) func(toolCall) {
 			touch(t, filepath.Join(v, "bin", "hf"), 0o755)
 		case len(c.Args) > 1 && c.Args[0] == "pip":
 			py := c.Args[slices.Index(c.Args, "--python")+1]
-			touch(t, filepath.Join(filepath.Dir(filepath.Dir(py)), "lib", "python3.11", "site-packages", "x.py"), 0o644)
+			sp := filepath.Join(filepath.Dir(filepath.Dir(py)), "lib", "python3.11", "site-packages")
+			touch(t, filepath.Join(sp, "x.py"), 0o644)
+			testtool.WritePG0(t, filepath.Join(sp, "pg0", "bin", "pg0"), nativelock.PGInstallation)
 		case len(c.Args) > 1 && c.Args[0] == "download":
 			touch(t, filepath.Join(n.HF(), "hub", "models--"+strings.ReplaceAll(c.Args[1], "/", "--"), "blobs", "x"), 0o644)
-		case isUnpack(c):
-			pg0Effects(c)
 		}
 	}
 }
@@ -337,8 +337,8 @@ func TestNativeFetchInstallsTheLockedVenv(t *testing.T) {
 	if err := n.Fetch(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(tools.Calls) != 6 {
-		t.Fatalf("%d calls, want 6 (python, venv, pip, pg0's unpack, two models): %+v", len(tools.Calls), tools.Calls)
+	if len(tools.Calls) != 5 {
+		t.Fatalf("%d calls, want 5 (python, venv, pip, two models; pg0's Postgres is unpacked without running anything): %+v", len(tools.Calls), tools.Calls)
 	}
 	c := tools.Calls
 	if c[0].Path != n.UV() || !slices.Equal(c[0].Args, []string{"python", "install", "--no-bin", nativelock.Python()}) {
@@ -363,7 +363,7 @@ func TestNativeFetchInstallsTheLockedVenv(t *testing.T) {
 		{"cross-encoder/mmarco-mMiniLMv2-L12-H384-v1", "1427fd652930e4ba29e8149678df786c240d8825"},
 		{"intfloat/multilingual-e5-small", "614241f622f53c4eeff9890bdc4f31cfecc418b3"},
 	} {
-		call := c[4+i]
+		call := c[3+i]
 		want := []string{"download", m[0], "--revision", m[1], "--include", "config.json", "--include", "onnx/model.onnx",
 			"--include", "sentencepiece.bpe.model", "--include", "special_tokens_map.json", "--include", "tokenizer_config.json",
 			"--include", "tokenizer.json"}
@@ -379,10 +379,10 @@ func TestNativeFetchInstallsTheLockedVenv(t *testing.T) {
 			t.Errorf("%s = %q, %v; want %s", ref, b, err, m[1])
 		}
 	}
-	if !isUnpack(c[3]) {
-		t.Errorf("call 4: %s %q, want pg0's unpack (TestNativeFetchUnpacksPostgres pins it)", c[3].Path, c[3].Args)
+	if m := n.pgMissing(); m != "" {
+		t.Errorf("%s missing: pg0's Postgres is not unpacked (TestNativeFetchUnpacksPostgres pins it)", m)
 	}
-	for _, call := range slices.Delete(slices.Clone(c), 3, 4) {
+	for _, call := range c {
 		if !filepath.IsAbs(call.Path) || !under(n.Root(), call.Path) {
 			t.Errorf("%s is not under %s", call.Path, n.Root())
 		}
@@ -647,7 +647,7 @@ func TestNativeDownloadsListsWhatIsMissing(t *testing.T) {
 	}
 	want := []string{"uv 0.13.6", "Python " + nativelock.Python(),
 		fmt.Sprintf("hindsight-api-slim %s (%d packages)", nativelock.Hindsight(), len(nativelock.Versions())),
-		"pg0's PostgreSQL 18.1, pgvector 0.8.5 (unpacked from the venv)",
+		"pg0's PostgreSQL 18.7, pgvector 0.8.7 (unpacked from the venv)",
 		"embedding and reranker models"}
 	if !slices.Equal(items, want) || !slices.Equal(want, []string{NativeUV, NativePython, NativeWheels, NativeUnpack, NativeModels}) {
 		t.Errorf("Downloads = %q, want %q", items, want)

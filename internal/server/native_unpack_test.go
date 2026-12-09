@@ -13,58 +13,17 @@ import (
 	"github.com/Barben360/backsight/internal/testtool"
 )
 
-// pgTools are the bundled programs the native runtime runs from pg0's
-// installation: the db unit, the identity check, VerifyDump and the
-// database tools.
-var pgTools = []string{"initdb", "postgres", "pg_ctl", "pg_controldata", "psql", "pg_dump", "pg_restore", "dropdb", "createdb"}
-
 // pg0Of is the pg0 a venv carries.
 func pg0Of(venv string) string {
 	return filepath.Join(venv, "lib", "python3.11", "site-packages", "pg0", "bin", "pg0")
 }
 
-// unitEnv is the -E KEY=value a systemd-run call sets, "" when none.
-func unitEnv(args []string, key string) string {
-	for i, a := range args {
-		if v, ok := strings.CutPrefix(a, key+"="); ok && i > 0 && args[i-1] == "-E" {
-			return v
-		}
+// runsPG0: the call runs pg0, directly or in a systemd-run script.
+func runsPG0(c toolCall) bool {
+	if filepath.Base(c.Path) == "pg0" {
+		return true
 	}
-	return ""
-}
-
-// isUnpack: the call is the systemd-run that has pg0 unpack its Postgres.
-func isUnpack(c toolCall) bool {
-	return c.Path == "systemd-run" && len(c.Args) > 0 && strings.Contains(c.Args[len(c.Args)-1], " start --name backsight-unpack ")
-}
-
-// pg0Effects does to the disk what the real pg0 does in the unpack unit:
-// the first start extracts the installation under HOME, creates the
-// throwaway instance and leaves a .tmp* in TMPDIR; drop removes the
-// instance.
-func pg0Effects(c toolCall) {
-	if !isUnpack(c) {
-		return
-	}
-	home, tmp := unitEnv(c.Args, "HOME"), unitEnv(c.Args, "TMPDIR")
-	for _, b := range pgTools {
-		p := filepath.Join(home, ".pg0", "installation", nativelock.PGInstallation, "bin", b)
-		_ = os.MkdirAll(filepath.Dir(p), 0o755)
-		_ = os.WriteFile(p, []byte("#!/bin/sh\n"), 0o755)
-	}
-	vc := filepath.Join(home, ".pg0", "installation", nativelock.PGInstallation, "share", "extension", "vector.control")
-	_ = os.MkdirAll(filepath.Dir(vc), 0o755)
-	_ = os.WriteFile(vc, []byte("default_version = '0.8.5'\n"), 0o644)
-	inst := filepath.Join(home, ".pg0", "instances", "backsight-unpack")
-	_ = os.MkdirAll(filepath.Join(inst, "data"), 0o700)
-	_ = os.WriteFile(filepath.Join(inst, "instance.json"), []byte("{}"), 0o600)
-	if tmp != "" {
-		_ = os.MkdirAll(filepath.Join(tmp, ".tmpAbCdEf"), 0o700)
-		_ = os.WriteFile(filepath.Join(tmp, ".tmpAbCdEf", ".pgpass"), []byte("x"), 0o600)
-	}
-	if strings.Contains(c.Args[len(c.Args)-1], " drop --force --name backsight-unpack") {
-		_ = os.RemoveAll(inst)
-	}
+	return c.Path == "systemd-run" && len(c.Args) > 0 && strings.Contains(c.Args[len(c.Args)-1], "/pg0 ")
 }
 
 // missingIs127 fails a call the way the shell does when the program is not
@@ -87,14 +46,15 @@ func missingIs127(c toolCall) error {
 }
 
 // fetchedButPG is a native root as a first switch to native finds it
-// after the venv was built: uv, Python, the venv (with its pg0) and the
-// models, and no .pg0 under home/.
-func fetchedButPG(t *testing.T, n Native) {
+// after the venv was built: uv, Python, the venv (with its pg0, carrying
+// bundles; none: the pinned PostgreSQL's and pgvector's) and the models,
+// and no .pg0 under home/.
+func fetchedButPG(t *testing.T, n Native, bundles ...[]byte) {
 	t.Helper()
 	installedUV(t, n)
 	touch(t, n.PythonBin(), 0o755)
 	completeVenv(t, n, n.Version())
-	touch(t, pg0Of(n.VenvDir(n.Version())), 0o755)
+	testtool.WritePG0(t, pg0Of(n.VenvDir(n.Version())), nativelock.PGInstallation, bundles...)
 	touch(t, filepath.Join(n.HF(), modelsDone), 0o644)
 	if err := os.WriteFile(filepath.Join(n.HF(), modelsDone), []byte(nativelock.Hash12()+"\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -107,13 +67,17 @@ func installation(n Native) string {
 
 // The bug a real round trip found: pg0 extracts its Postgres at its first
 // start only, and a switch to native verifies the archive with those
-// binaries before anything starts. Fetch now has pg0 unpack it, in a
-// throwaway instance it drops, never the hindsight one.
+// binaries before anything starts. Fetch unpacks it. Since issue 412 it
+// does so from the pg0 binary without running pg0, whose start puts the
+// bundle's libreadline on /bin/sh's loader path: the installation is what
+// pg0 0.18.1 extracts (bin/ executable, the system's libstdc++, links
+// kept, pgvector's files in lib/ and share/extension/), and no instance,
+// the server's included, is touched.
 func TestNativeFetchUnpacksPostgres(t *testing.T) {
-	tools := &fakeTools{Fail: missingIs127, Effect: pg0Effects}
+	testtool.SkipWindows(t, "linux-only: the extraction from pg0's binary (Windows: unpackPostgresWindows' tests)")
+	tools := &fakeTools{Fail: missingIs127}
 	n := newNative(t, tools)
 	fetchedButPG(t, n)
-	withFreePort(t, 28799)
 	if exists(filepath.Join(n.Home(), ".pg0")) {
 		t.Fatal("the fixture already has .pg0")
 	}
@@ -124,52 +88,56 @@ func TestNativeFetchUnpacksPostgres(t *testing.T) {
 	if err := n.Fetch(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	for _, b := range pgTools {
-		if p := filepath.Join(installation(n), "bin", b); !isRegular(p) {
+	inst := installation(n)
+	for _, b := range testtool.PG0Tools {
+		p := filepath.Join(inst, "bin", b)
+		st, err := os.Stat(p)
+		if err != nil {
 			t.Errorf("%s missing after Fetch", p)
+			continue
+		}
+		if st.Mode().Perm() != 0o755 {
+			t.Errorf("%s mode %v, want 0755 (pg0 makes bin/ executable)", p, st.Mode().Perm())
+		}
+		if raw, _ := os.ReadFile(p); string(raw) != "#!/bin/sh\n# "+b+" "+nativelock.PGInstallation+"\n" {
+			t.Errorf("%s holds %q, not the bundle's", p, raw)
 		}
 	}
-	if !isRegular(filepath.Join(installation(n), ".backsight-unpacked")) {
-		t.Error("no .backsight-unpacked marker after a successful unpack")
-	}
-	i := slices.IndexFunc(tools.Calls, isUnpack)
-	if i < 0 || len(tools.Calls) != 1 {
-		t.Fatalf("calls %+v, want the unpack alone (everything else present)", tools.Calls)
-	}
-	c := tools.Calls[i]
-	script := c.Args[len(c.Args)-1]
-	pg0 := shellWord(pg0Of(n.VenvDir(n.Version())))
-	for _, w := range []string{pg0 + " start --name backsight-unpack --port 28799 ", "-c listen_addresses=127.0.0.1",
-		pg0 + " drop --force --name backsight-unpack"} {
-		if !strings.Contains(script, w) {
-			t.Errorf("the unpack script lacks %q:\n%s", w, script)
+	for p, want := range map[string]string{
+		"lib/libpq.so.5":                    "libpq " + nativelock.PGInstallation, // through its symbolic link
+		"lib/vector.so":                     "vector 0.8.7",
+		"share/extension/vector.control":    "default_version = '0.8.7'\n",
+		"share/extension/vector--0.8.7.sql": "CREATE TYPE vector;\n",
+		"share/timezone/Europe/Skopje":      "TZif", // a hard link
+		"lib/libreadline.so.8":              "readline 8.2",
+		pgUnpacked:                          nativelock.PG0 + "\n",
+	} {
+		if raw, err := os.ReadFile(filepath.Join(inst, filepath.FromSlash(p))); err != nil || string(raw) != want {
+			t.Errorf("%s = %q, %v; want %q", p, raw, err, want)
 		}
 	}
-	if strings.Contains(script, "hindsight") {
-		t.Errorf("the unpack names the hindsight instance:\n%s", script)
+	if l, err := os.Readlink(filepath.Join(inst, "lib", "libpq.so.5")); err != nil || l != "libpq.so.5.18" {
+		t.Errorf("lib/libpq.so.5 links to %q (%v), want libpq.so.5.18", l, err)
 	}
-	for _, f := range []string{"--user", "--wait", "--collect", "--pipe"} {
-		if !slices.Contains(c.Args, f) {
-			t.Errorf("systemd-run lacks %s: %q", f, c.Args)
+	for _, p := range []string{"lib/libstdc++.so.6", "README.md", "lib/README.md"} {
+		if exists(filepath.Join(inst, filepath.FromSlash(p))) {
+			t.Errorf("%s extracted: pg0 leaves it out", p)
 		}
 	}
-	for _, p := range []string{"KillMode=control-group", "RuntimeMaxSec=600", "UnsetEnvironment=" + unsetKeys} {
-		if i := slices.Index(c.Args, p); i < 1 || c.Args[i-1] != "-p" {
-			t.Errorf("the unpack unit lacks -p %s: %q", p, c.Args)
-		}
+	if st, err := os.Stat(filepath.Join(inst, "lib", "vector.so")); err != nil || st.Mode().Perm() != 0o755 {
+		t.Errorf("lib/vector.so: %v %v, want 0755", st, err)
 	}
-	if unitEnv(c.Args, "HOME") != n.Home() {
-		t.Errorf("HOME %q, want %s", unitEnv(c.Args, "HOME"), n.Home())
+	if exists(inst + ".partial") {
+		t.Error("the partial extraction is left")
 	}
-	tmp := unitEnv(c.Args, "TMPDIR")
-	if !under(n.Home(), tmp) {
-		t.Errorf("TMPDIR %q is not under %s (ruling R21)", tmp, n.Home())
+	if slices.ContainsFunc(tools.Calls, runsPG0) {
+		t.Errorf("pg0 ran: %+v", tools.Calls)
 	}
-	if exists(tmp) {
-		t.Errorf("TMPDIR %s left after the unpack", tmp)
+	if len(tools.Calls) != 0 {
+		t.Errorf("calls %+v, want none (everything else present, the unpack runs nothing)", tools.Calls)
 	}
-	if exists(filepath.Join(n.Home(), ".pg0", "instances", "backsight-unpack")) {
-		t.Error("the throwaway instance is left")
+	if exists(filepath.Join(n.Home(), ".pg0", "instances", pgUnpackInstance)) {
+		t.Error("a throwaway instance exists")
 	}
 	if !exists(keep) {
 		t.Error("the hindsight instance was touched")
@@ -177,73 +145,144 @@ func TestNativeFetchUnpacksPostgres(t *testing.T) {
 	testtool.RequirePrivate(t, n.Home())
 
 	t.Run("present, nothing runs", func(t *testing.T) {
+		stray := filepath.Join(inst, "lib", "kept.so")
+		touch(t, stray, 0o644)
 		before := len(tools.Calls)
 		if err := n.Fetch(context.Background()); err != nil {
 			t.Fatal(err)
 		}
-		if len(tools.Calls) != before {
-			t.Errorf("ran %+v", tools.Calls[before:])
+		if len(tools.Calls) != before || !exists(stray) {
+			t.Errorf("ran %+v, or unpacked again (stray file gone: %v)", tools.Calls[before:], !exists(stray))
 		}
 	})
 
 	t.Run("one binary missing, unpacked again", func(t *testing.T) {
-		if err := os.Remove(filepath.Join(installation(n), "bin", "pg_controldata")); err != nil {
+		if err := os.Remove(filepath.Join(inst, "bin", "pg_controldata")); err != nil {
 			t.Fatal(err)
 		}
-		before := len(tools.Calls)
-		withFreePort(t, 28798)
+		stray := filepath.Join(inst, "lib", "half-written.so")
+		touch(t, stray, 0o644)
 		if err := n.Fetch(context.Background()); err != nil {
 			t.Fatal(err)
 		}
-		if len(tools.Calls) != before+1 || !isUnpack(tools.Calls[before]) {
-			t.Errorf("ran %+v, want the unpack", tools.Calls[before:])
+		if !isRegular(filepath.Join(inst, "bin", "pg_controldata")) || exists(stray) {
+			t.Errorf("not unpacked again from nothing: pg_controldata %v, the partial one's stray file %v",
+				isRegular(filepath.Join(inst, "bin", "pg_controldata")), exists(stray))
 		}
 	})
 }
 
-// A failed unpack is an error that says what is missing, and leaves no
-// throwaway instance and no TMPDIR.
+// A pg0 that does not carry what the native runtime runs, or a cancelled
+// unpack, is an error naming what is missing; it leaves neither an
+// installation nor a partial one, and the next Fetch starts over.
 func TestNativeFetchUnpackFailure(t *testing.T) {
-	for _, name := range []string{"pg0 fails", "pg0 extracts nothing"} {
-		t.Run(name, func(t *testing.T) {
+	testtool.SkipWindows(t, "linux-only: the extraction from pg0's binary")
+	pg := func() []byte { return testtool.PG0Bundle(nativelock.PGInstallation) }
+	for _, tc := range []struct {
+		name    string
+		bundles func() [][]byte
+		cancel  bool
+		want    []string
+	}{
+		{"another PostgreSQL", func() [][]byte {
+			return [][]byte{testtool.PG0Bundle("18.1.0"), testtool.VectorBundle()}
+		}, false, []string{"no PostgreSQL " + nativelock.PGInstallation + " bundle", "pg0"}},
+		{"no pgvector", func() [][]byte { return [][]byte{pg()} }, false, []string{"no pgvector bundle"}},
+		{"pgvector without its control file", func() [][]byte {
+			return [][]byte{pg(), testtool.TarGz([]testtool.TarEntry{{Name: "pgvector-x86_64-unknown-linux-gnu-pg18/lib/vector.so", Body: "v"}})}
+		}, false, []string{"vector.control"}},
+		{"no psql", func() [][]byte {
+			top := "postgresql-" + nativelock.PGInstallation + "-x86_64-unknown-linux-gnu/"
+			var es []testtool.TarEntry
+			for _, b := range testtool.PG0Tools {
+				if b != "psql" {
+					es = append(es, testtool.TarEntry{Name: top + "bin/" + b, Body: "x"})
+				}
+			}
+			return [][]byte{testtool.TarGz(es), testtool.VectorBundle()}
+		}, false, []string{"carries no " + filepath.Join("bin", "psql")}},
+		{"an entry outside the archive", func() [][]byte {
+			top := "postgresql-" + nativelock.PGInstallation + "-x86_64-unknown-linux-gnu/"
+			return [][]byte{testtool.TarGz([]testtool.TarEntry{{Name: top, Dir: true}, {Name: top + "../../escaped", Body: "x"}}), testtool.VectorBundle()}
+		}, false, []string{"leaves the archive"}},
+		{"a link outside the archive", func() [][]byte {
+			top := "postgresql-" + nativelock.PGInstallation + "-x86_64-unknown-linux-gnu/"
+			return [][]byte{testtool.TarGz([]testtool.TarEntry{{Name: top, Dir: true}, {Name: top + "lib/evil", Symlink: "../../../../escaped"}}), testtool.VectorBundle()}
+		}, false, []string{"outside the archive"}},
+		{"cancelled", func() [][]byte { return nil }, true, []string{"context canceled"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			tools := &fakeTools{}
 			n := newNative(t, tools)
-			fetchedButPG(t, n)
-			withFreePort(t, 28799)
-			var tmp string
-			// pg0 got as far as creating its instance, then failed (or
-			// extracted nothing).
-			tools.Fail = func(c toolCall) error {
-				if !isUnpack(c) {
-					return nil
-				}
-				tmp = unitEnv(c.Args, "TMPDIR")
-				_ = os.MkdirAll(filepath.Join(n.Home(), ".pg0", "instances", "backsight-unpack", "data"), 0o700)
-				if name == "pg0 fails" {
-					return errors.New("exit status 1: could not bind")
-				}
-				return nil
+			fetchedButPG(t, n, tc.bundles()...)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if tc.cancel {
+				cancel()
 			}
-			err := n.Fetch(context.Background())
+			err := n.unpackPostgres(ctx, &strings.Builder{}, n.Version())
 			if err == nil {
 				t.Fatal("no error")
 			}
-			if !strings.Contains(err.Error(), installation(n)) || !strings.Contains(err.Error(), "PostgreSQL") {
-				t.Errorf("the error does not name what is missing: %v", err)
+			for _, w := range append(tc.want, installation(n)) {
+				if !tc.cancel && !strings.Contains(err.Error(), w) {
+					t.Errorf("the error does not say %q: %v", w, err)
+				}
 			}
-			if name == "pg0 fails" && !strings.Contains(err.Error(), "could not bind") {
-				t.Errorf("pg0's error is lost: %v", err)
+			if tc.cancel && !errors.Is(err, context.Canceled) {
+				t.Errorf("err %v, want the cancel", err)
 			}
-			if name == "pg0 extracts nothing" && !strings.Contains(err.Error(), "initdb") {
-				t.Errorf("the missing binary is not named: %v", err)
+			for _, p := range []string{installation(n), installation(n) + ".partial", filepath.Join(n.Root(), "escaped"), filepath.Join(n.Home(), "escaped")} {
+				if exists(p) {
+					t.Errorf("%s left after the failure", p)
+				}
 			}
-			if tmp == "" || exists(tmp) {
-				t.Errorf("TMPDIR %q left (or never set)", tmp)
+			if slices.ContainsFunc(tools.Calls, runsPG0) {
+				t.Errorf("pg0 ran: %+v", tools.Calls)
 			}
-			if exists(filepath.Join(n.Home(), ".pg0", "instances", "backsight-unpack")) {
-				t.Error("the throwaway instance is left")
+			// The next Fetch, with the pinned pg0, starts over and passes.
+			fetchedButPG(t, n)
+			if err := n.unpackPostgres(context.Background(), &strings.Builder{}, n.Version()); err != nil || n.pgMissing() != "" {
+				t.Errorf("unpack after the failure: %v, missing %q", err, n.pgMissing())
 			}
 		})
+	}
+}
+
+// What an older backsight's unpack left when it was killed (its unit,
+// still running pg0, its throwaway instance and TMPDIR): the unit is
+// stopped before they are removed, and the server's instance is kept.
+func TestNativeFetchUnpackClearsAnOlderUnpack(t *testing.T) {
+	testtool.SkipWindows(t, "linux-only: the unpack unit")
+	tools := &fakeTools{}
+	n := newNative(t, tools)
+	sys := &orderSys{n: n}
+	n.Sys = sys
+	fetchedButPG(t, n)
+	for _, d := range []string{filepath.Join(n.Home(), "tmp-unpack", ".tmpXyZ"), filepath.Join(n.Home(), ".pg0", "instances", pgUnpackInstance, "data")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keep := filepath.Join(n.InstanceDir(), "data", "PG_VERSION")
+	touch(t, keep, 0o600)
+	if err := n.Fetch(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(sys.stopped) == 0 || !sys.stopped[0] {
+		t.Errorf("the older unpack unit was not stopped before its files were removed: %q", sys.calls)
+	}
+	if !slices.Contains(sys.calls, "systemctl --user reset-failed backsight-pg-unpack.service") {
+		t.Errorf("no reset-failed after the stop: %q", sys.calls)
+	}
+	if exists(filepath.Join(n.Home(), "tmp-unpack")) || exists(filepath.Join(n.Home(), ".pg0", "instances", pgUnpackInstance)) {
+		t.Error("the older unpack's TMPDIR or throwaway instance is left")
+	}
+	if !exists(keep) {
+		t.Error("the hindsight instance was touched")
+	}
+	if n.pgMissing() != "" {
+		t.Errorf("%s missing after the unpack", n.pgMissing())
 	}
 }
 
@@ -251,6 +290,7 @@ func TestNativeFetchUnpackFailure(t *testing.T) {
 // fix VerifyDump ran <installation>/bin/initdb, which was not there (exit
 // 127). After Fetch, the switch's download step, it runs.
 func TestNativeVerifyDumpAfterFetchOnAFreshRoot(t *testing.T) {
+	testtool.SkipWindows(t, "linux-only: the extraction from pg0's binary")
 	n, _, tools := nativeFixture(t, secrets)
 	n.Tools = tools
 	fetchedButPG(t, n)
@@ -258,7 +298,6 @@ func TestNativeVerifyDumpAfterFetchOnAFreshRoot(t *testing.T) {
 	sys := &ctxSys{}
 	n.Sys = sys
 	tools.Fail = missingIs127
-	tools.Effect = pg0Effects
 	tools.Out = func(c toolCall) []byte {
 		if filepath.Base(c.Path) == "psql" && slices.Contains(c.Args, "select count(*) from documents") {
 			return []byte("3\n")
@@ -283,9 +322,9 @@ func TestNativeVerifyDumpAfterFetchOnAFreshRoot(t *testing.T) {
 }
 
 // orderSys is the user manager: it records each call, whether its context
-// was live, and, at each stop of the unpack unit, whether the unit's
-// TMPDIR and throwaway instance were still there (a stop must come before
-// their removal).
+// was live, and, at each stop of the unpack unit, whether an older
+// unpack's TMPDIR and throwaway instance were still there (a stop must
+// come before their removal).
 type orderSys struct {
 	n       Native
 	calls   []string
@@ -304,89 +343,20 @@ func (s *orderSys) Run(ctx context.Context, name string, args ...string) ([]byte
 	return nil, nil
 }
 
-// A cancel (Ctrl-C, a timeout) only kills systemd-run's client: the
-// transient unit, pg0 and its postgres run on. The unit is stopped, on a
-// live context, before its TMPDIR and instance are removed; a leftover
-// unit of that name is stopped before a new unpack, which then succeeds.
-func TestNativeFetchUnpackCancelled(t *testing.T) {
-	tools := &fakeTools{}
-	n := newNative(t, tools)
-	sys := &orderSys{n: n}
-	n.Sys = sys
-	fetchedButPG(t, n)
-	withFreePort(t, 28799, 28798)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	tools.Fail = func(c toolCall) error {
-		if !isUnpack(c) {
-			return nil
-		}
-		if unit := argOf(c.Args, "--unit"); unit != "backsight-pg-unpack.service" {
-			t.Errorf("the unpack unit is %q", unit)
-		}
-		// pg0 is running in the unit: its instance and temporary files.
-		_ = os.MkdirAll(filepath.Join(n.Home(), ".pg0", "instances", "backsight-unpack", "data"), 0o700)
-		_ = os.MkdirAll(filepath.Join(unitEnv(c.Args, "TMPDIR"), ".tmpXyZ"), 0o700)
-		cancel()
-		return context.Canceled
-	}
-	if err := n.Fetch(ctx); err == nil {
-		t.Fatal("a cancelled unpack reported no error")
-	}
-	stop := slices.Index(sys.calls, "systemctl --user stop backsight-pg-unpack.service")
-	last := slices.Index(sys.calls[stop+1:], "systemctl --user stop backsight-pg-unpack.service")
-	if stop < 0 || last < 0 {
-		t.Fatalf("the unit was not stopped after the cancel (want one stop before the unpack, one after): %q", sys.calls)
-	}
-	last += stop + 1
-	if !sys.live[last] {
-		t.Error("the stop ran on the cancelled context: it would not run at all")
-	}
-	if !sys.stopped[len(sys.stopped)-1] {
-		t.Error("TMPDIR or the instance was removed before the unit was stopped")
-	}
-	if !slices.Contains(sys.calls[last:], "systemctl --user reset-failed backsight-pg-unpack.service") {
-		t.Errorf("no reset-failed after the stop: %q", sys.calls[last:])
-	}
-	if exists(filepath.Join(n.Home(), "tmp-unpack")) || exists(filepath.Join(n.Home(), ".pg0", "instances", "backsight-unpack")) {
-		t.Error("TMPDIR or the throwaway instance is left after the cancel")
-	}
-
-	// A rerun: the leftover unit is stopped before the new one starts.
-	sys.calls, sys.live = nil, nil
-	var before []string
-	tools.Fail = func(c toolCall) error {
-		if isUnpack(c) {
-			before = slices.Clone(sys.calls)
-		}
-		return nil
-	}
-	tools.Effect = pg0Effects
-	if err := n.Fetch(context.Background()); err != nil {
-		t.Fatalf("Fetch after a cancelled unpack: %v", err)
-	}
-	if !slices.Contains(before, "systemctl --user stop backsight-pg-unpack.service") {
-		t.Errorf("a leftover unit was not stopped before the new unpack: %q", before)
-	}
-	if missing := n.pgMissing(); missing != "" {
-		t.Errorf("%s missing after the rerun", missing)
-	}
-}
-
-// fullInstallation is pg0's Postgres as createInstance's first start
-// leaves it: every file the runtime runs, no backsight marker.
+// fullInstallation is pg0's Postgres as an older backsight's pg0 left it:
+// every file the runtime runs, no backsight marker.
 func fullInstallation(t *testing.T, n Native) {
 	t.Helper()
-	for _, b := range pgTools {
+	for _, b := range testtool.PG0Tools {
 		touch(t, filepath.Join(installation(n), "bin", b), 0o755)
 	}
 	touch(t, filepath.Join(installation(n), "share", "extension", "vector.control"), 0o644)
 }
 
 // An installation is complete when every file the runtime runs is there:
-// one extracted by createInstance (no marker) is accepted and marked; a
-// partial one (a cut extraction, marker or not) is removed and unpacked
-// again.
+// one an older backsight's pg0 extracted (no marker) is accepted and
+// marked; a partial one (a cut extraction, marker or not) is removed and
+// unpacked again.
 func TestNativeFetchUnpackCompleteness(t *testing.T) {
 	testtool.SkipWindows(t, "linux-only: Linux's uv and unpack; Windows' Fetch (uv.exe, copyPostgres) has its own tests")
 	for _, tc := range []struct {
@@ -408,31 +378,32 @@ func TestNativeFetchUnpackCompleteness(t *testing.T) {
 			touch(t, filepath.Join(installation(n), ".backsight-unpacked"), 0o644)
 			_ = os.Remove(filepath.Join(installation(n), "bin", "psql"))
 		}, true},
+		{"a cut extraction beside", func(t *testing.T, n Native) {
+			touch(t, filepath.Join(installation(n)+".partial", "bin", "initdb"), 0o755)
+		}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			tools := &fakeTools{Effect: pg0Effects}
+			tools := &fakeTools{}
 			n := newNative(t, tools)
 			fetchedButPG(t, n)
-			withFreePort(t, 28799)
 			tc.setup(t, n)
 			stray := filepath.Join(installation(n), "lib", "half-written.so")
-			touch(t, stray, 0o644)
-			// The unpack starts from no installation: pg0 extracts only
-			// where none is.
-			tools.Fail = func(c toolCall) error {
-				if isUnpack(c) && exists(installation(n)) {
-					return errors.New("pg0 found a partial installation and skipped the extraction")
-				}
-				return nil
+			if exists(installation(n)) {
+				touch(t, stray, 0o644)
 			}
 			if err := n.Fetch(context.Background()); err != nil {
 				t.Fatal(err)
 			}
-			if got := slices.ContainsFunc(tools.Calls, isUnpack); got != tc.unpack {
+			// Unpacked: the bundle's programs replace the fixture's empty ones.
+			raw, _ := os.ReadFile(filepath.Join(installation(n), "bin", "initdb"))
+			if got := strings.Contains(string(raw), "# initdb "+nativelock.PGInstallation); got != tc.unpack {
 				t.Errorf("unpacked %v, want %v", got, tc.unpack)
 			}
-			if exists(stray) == tc.unpack {
-				t.Errorf("the partial installation's stray file present %v, want %v", exists(stray), !tc.unpack)
+			if tc.unpack && exists(stray) {
+				t.Error("the partial installation's stray file is left")
+			}
+			if exists(installation(n) + ".partial") {
+				t.Error("a partial extraction is left")
 			}
 			if !isRegular(filepath.Join(installation(n), ".backsight-unpacked")) {
 				t.Error("the complete installation is not marked")

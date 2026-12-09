@@ -90,8 +90,7 @@ func (n Native) toolEnv() []string {
 	if n.goos() == "windows" {
 		return n.toolEnvFor(n.join(n.installation(), "bin"))
 	}
-	return []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8", "HOME=" + n.Home(),
-		"LD_LIBRARY_PATH=" + filepath.Join(n.installation(), "lib")}
+	return []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8", "HOME=" + n.Home()}
 }
 
 // ReadIdentity is the instance's "Database system identifier", as the

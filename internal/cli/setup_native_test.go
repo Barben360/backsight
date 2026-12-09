@@ -45,8 +45,9 @@ func nativeFresh(t *testing.T, home string) (n server.Native, sys *nativeSysFake
 	for path, content := range map[string]string{
 		n.UV():        "uv",
 		n.PythonBin(): "python",
-		filepath.Join(n.VenvDir(n.Version()), ".backsight-complete"): "",
-		filepath.Join(n.HF(), ".backsight-models"):                   nativelock.Hash12() + "\n",
+		filepath.Join(n.VenvDir(n.Version()), ".backsight-complete"):                                     "",
+		filepath.Join(n.VenvDir(n.Version()), "lib", "python3.11", "site-packages", "pg0", "bin", "pg0"): string(fakePG0),
+		filepath.Join(n.HF(), ".backsight-models"):                                                       nativelock.Hash12() + "\n",
 	} {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
