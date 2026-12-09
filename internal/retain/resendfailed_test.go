@@ -2,6 +2,7 @@ package retain
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"os"
 	"os/exec"
@@ -394,13 +395,15 @@ func (e *env) resendNamed(project string) (FailedPlan, map[string]string) {
 	if len(p.Resends) != 1 {
 		return p, nil
 	}
-	r := p.Resends[0]
-	if err := e.f.ApplyResend(context.Background(), r); err != nil {
+	if err := e.f.ApplyResendNamed(context.Background(), p.Resends[0]); err != nil {
 		e.t.Fatal(err)
 	}
-	if err := SetGoneProjects(e.f.Dirs.State, "s1", r.Named); err != nil {
-		e.t.Fatal(err)
-	}
+	return p, e.flushAgain()
+}
+
+// flushAgain flushes s1 as the next tick does: what went out, by project.
+func (e *env) flushAgain() map[string]string {
+	e.t.Helper()
 	e.clock = clockAt(13, 0)
 	sent := len(e.hs.retains)
 	if res := e.flush("s1", Options{}); res.Status != Sent {
@@ -414,7 +417,7 @@ func (e *env) resendNamed(project string) (FailedPlan, map[string]string) {
 			}
 		}
 	}
-	return p, where
+	return where
 }
 
 // A session held for a removed directory its records cannot be filed
@@ -463,17 +466,7 @@ func TestAHeldSessionGoesUnderTheProjectNamed(t *testing.T) {
 func TestAProjectNamedSendsNothingKeptOut(t *testing.T) {
 	cases := map[string]func(e *env) (secret []string){
 		"kept out when it ran": func(e *env) []string {
-			alpha, beta := e.ownRepo("alpha", ""), e.ownRepo("beta", "")
-			e.f.Exclude = []string{beta}
-			wt := filepath.Join(filepath.Dir(beta), "beta-secret")
-			addWorktree(e.t, beta, wt)
-			e.recordIn(alpha, "s1", "u1", "user", 0, "alpha one")
-			e.recordIn(wt, "s1", "u2", "user", 1, "the secret beta work")
-			e.recordIn(alpha, "s1", "u3", "user", 2, "alpha again")
-			if res := e.flush("s1", Options{}); res.Status != Sent {
-				e.t.Fatalf("first send: %+v", res)
-			}
-			e.removeWorktrees(wt)
+			e.keptOutWhenItRan()
 			return []string{"secret beta"}
 		},
 		"kept out part-way": func(e *env) []string {
@@ -701,4 +694,87 @@ func TestUnrecoveredCountsThisPCsSessionsLeft(t *testing.T) {
 	if got := ids(); !reflect.DeepEqual(got, []string{"s3@12:30", "s4@14:00"}) {
 		t.Errorf("unrecovered %v", got)
 	}
+}
+
+// keptOutWhenItRan: s1 worked in alpha, then in a worktree of beta, a
+// repository kept out of memory, removed since; only alpha's turns went.
+func (e *env) keptOutWhenItRan() {
+	e.t.Helper()
+	alpha, beta := e.ownRepo("alpha", ""), e.ownRepo("beta", "")
+	e.f.Exclude = []string{beta}
+	wt := filepath.Join(filepath.Dir(beta), "beta-secret")
+	addWorktree(e.t, beta, wt)
+	e.recordIn(alpha, "s1", "u1", "user", 0, "alpha one")
+	e.recordIn(wt, "s1", "u2", "user", 1, "the secret beta work")
+	e.recordIn(alpha, "s1", "u3", "user", 2, "alpha again")
+	if res := e.flush("s1", Options{}); res.Status != Sent {
+		e.t.Fatalf("first send: %+v", res)
+	}
+	e.removeWorktrees(wt)
+}
+
+// A named re-send that fails after its first change (a delete the server
+// refuses: keys, cursor and mark already gone) keeps its names, so the
+// next flush, which resyncs the session, still keeps out what was never
+// sent; one that fails having changed nothing (operations queued) leaves
+// the record as it was.
+func TestANamedResendFailingKeepsItsNamesOnceItChangedSomething(t *testing.T) {
+	plan := func(e *env) Resend {
+		e.t.Helper()
+		e.f.NameGone = map[string]string{"s1": "alpha"}
+		p := e.planFailed(map[string]time.Time{"s1": clockAt(12, 30)}, nil)
+		e.f.NameGone = nil
+		if len(p.Resends) != 1 || len(p.Resends[0].Named) != 1 || len(p.Resends[0].Documents) == 0 {
+			e.t.Fatalf("plan %+v", p)
+		}
+		return p.Resends[0]
+	}
+	t.Run("after a change", func(t *testing.T) {
+		e := newEnv(t)
+		e.attributed()
+		e.keptOutWhenItRan()
+		r := plan(e)
+		e.hs.mu.Lock()
+		e.hs.failDelete = map[string]bool{r.Documents[len(r.Documents)-1]: true}
+		e.hs.mu.Unlock()
+		err := e.f.ApplyResendNamed(context.Background(), r)
+		if err == nil || ChangedNothing(err) {
+			t.Fatalf("apply: %v", err)
+		}
+		if m, err := GoneProjects(e.f.Dirs.State); err != nil || !reflect.DeepEqual(m["s1"], r.Named) {
+			t.Errorf("names after a failure part-way: %v %v", m, err)
+		}
+		e.hs.mu.Lock()
+		e.hs.failDelete = nil
+		e.hs.mu.Unlock()
+		where := e.flushAgain()
+		for proj, text := range where {
+			if strings.Contains(text, "secret beta") {
+				t.Errorf("the kept-out turn went out under %s: %q", proj, text)
+			}
+		}
+	})
+	t.Run("before any change", func(t *testing.T) {
+		e := newEnv(t)
+		e.attributed()
+		e.keptOutWhenItRan()
+		r := plan(e)
+		earlier := map[string]string{"/w/earlier": "kept"}
+		if err := SetGoneProjects(e.f.Dirs.State, "s1", earlier); err != nil {
+			t.Fatal(err)
+		}
+		e.hs.mu.Lock()
+		e.hs.queued = 1
+		e.hs.mu.Unlock()
+		err := e.f.ApplyResendNamed(context.Background(), r)
+		if !errors.Is(err, ErrQueued) || !ChangedNothing(err) {
+			t.Fatalf("apply: %v", err)
+		}
+		if m, err := GoneProjects(e.f.Dirs.State); err != nil || !reflect.DeepEqual(m["s1"], earlier) {
+			t.Errorf("names after a failure that changed nothing: %v %v", m, err)
+		}
+		if len(e.hs.deleted) != 0 {
+			t.Errorf("deleted %v", e.hs.deleted)
+		}
+	})
 }

@@ -548,21 +548,21 @@ func (f *Flusher) ApplyResend(ctx context.Context, r Resend) error {
 	// no re-send while anything is queued (a re-tag's consolidation, a
 	// note), and nothing changes here before it is known.
 	if err := f.StartedOver(); err != nil {
-		return err
+		return unchangedError{err}
 	}
 	if n, err := f.Client.QueuedOperations(ctx, f.Bank); err != nil {
-		return errors.New(errSummary(err))
+		return unchangedError{errors.New(errSummary(err))}
 	} else if n > 0 {
-		return fmt.Errorf("%w (%d)", ErrQueued, n)
+		return unchangedError{fmt.Errorf("%w (%d)", ErrQueued, n)}
 	}
 	unlock, err := f.lockSession(r.Session)
 	if err != nil {
-		return err
+		return unchangedError{err}
 	}
 	defer unlock()
 	recs, _, err := readConversation(f.harnessFor(r.Transcript), r.Transcript)
 	if err != nil {
-		return err
+		return unchangedError{err}
 	}
 	// The generation salts the re-send's operation ids; it is kept for
 	// good, before anything changes, so no later re-send reuses one.
@@ -572,7 +572,7 @@ func (f *Flusher) ApplyResend(ctx context.Context, r Resend) error {
 	}
 	gen++
 	if err := f.saveGeneration(r.Session, gen); err != nil {
-		return err
+		return unchangedError{err} // a generation only: nothing is lost or sent from it
 	}
 	mark := dropped{Records: map[string]bool{}, Generation: gen}
 	var keys []string
@@ -607,6 +607,52 @@ func (f *Flusher) ApplyResend(ctx context.Context, r Resend) error {
 	}
 	_ = f.journal("resend", "done", map[string]any{"session": r.Session, "documents": r.Documents, "reason": r.Reason, "records": r.Records, "projects": r.Projects})
 	return nil
+}
+
+// unchangedError is ApplyResend's failure before its first change: the
+// session's keys, cursor, mark and documents are as they were.
+type unchangedError struct{ error }
+
+func (e unchangedError) Unwrap() error { return e.error }
+
+// ChangedNothing says err is ApplyResend's failure before it changed
+// anything (ErrQueued among them); any other failure may come after some
+// of its changes.
+func ChangedNothing(err error) bool {
+	var u unchangedError
+	return errors.As(err, &u)
+}
+
+// ApplyResendNamed applies r as ApplyResend does, recording first the
+// project names its plan gave removed directories (r.Named): the flush
+// that sends it again reads them, and without them would send by today's
+// rules records kept out of memory when they ran. When ApplyResend fails
+// having changed nothing, the record is put back as it was; failing after
+// a change, the names stay, as the next flush resyncs the session.
+func (f *Flusher) ApplyResendNamed(ctx context.Context, r Resend) error {
+	if len(r.Named) == 0 {
+		return f.ApplyResend(ctx, r)
+	}
+	all, err := GoneProjects(f.Dirs.State)
+	if err != nil {
+		return unchangedError{fmt.Errorf("the record of the projects named cannot be read: %w", err)}
+	}
+	before := all[r.Session]
+	if err := SetGoneProjects(f.Dirs.State, r.Session, r.Named); err != nil {
+		return unchangedError{fmt.Errorf("the projects named cannot be recorded: %w", err)}
+	}
+	err = f.ApplyResend(ctx, r)
+	if err == nil || !ChangedNothing(err) {
+		return err
+	}
+	undo := ForgetGoneProjects(f.Dirs.State, []string{r.Session})
+	if undo == nil && len(before) > 0 {
+		undo = SetGoneProjects(f.Dirs.State, r.Session, before)
+	}
+	if undo != nil {
+		return fmt.Errorf("%w (and the projects named for it could not be put back as they were: %w)", err, undo)
+	}
+	return err
 }
 
 // ErrQueued: a re-send waits for the server's queue to empty; nothing was

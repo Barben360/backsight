@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -25,13 +26,21 @@ type failedOp struct {
 // failedConsolidation in the stats.
 func outageServer(t *testing.T, failed []failedOp, completed []time.Time, failedConsolidation int) *httptest.Server {
 	t.Helper()
-	return stallingServer(t, failed, completed, failedConsolidation, -1)
+	return listingServer(t, failed, completed, failedConsolidation, listing{stallFrom: -1})
 }
 
-// stallingServer is outageServer whose listing of the failed operations
-// (all types) never answers a page from offset stallFrom on (-1: none),
-// until the request is given up.
-func stallingServer(t *testing.T, failed []failedOp, completed []time.Time, failedConsolidation, stallFrom int) *httptest.Server {
+// listing is how the fake lists the failed operations (all types): from
+// offset stallFrom on (-1: never) a page never answers until the request
+// is given up; each page answers after delay; pages counts the pages
+// asked (nil: not counted).
+type listing struct {
+	stallFrom int
+	delay     time.Duration
+	pages     *atomic.Int64
+}
+
+// listingServer is outageServer listing the failed operations as l says.
+func listingServer(t *testing.T, failed []failedOp, completed []time.Time, failedConsolidation int, l listing) *httptest.Server {
 	t.Helper()
 	failed = slices.Clone(failed)
 	slices.SortFunc(failed, func(a, b failedOp) int { return b.at.Compare(a.at) })
@@ -63,9 +72,15 @@ func stallingServer(t *testing.T, failed []failedOp, completed []time.Time, fail
 			}
 		}
 		off, _ := strconv.Atoi(q.Get("offset"))
-		if q.Get("status") == "failed" && q.Get("type") == "" && stallFrom >= 0 && off >= stallFrom {
-			<-r.Context().Done()
-			return
+		if q.Get("status") == "failed" && q.Get("type") == "" {
+			if l.pages != nil {
+				l.pages.Add(1)
+			}
+			if l.stallFrom >= 0 && off >= l.stallFrom {
+				<-r.Context().Done()
+				return
+			}
+			time.Sleep(l.delay) // a slow server: only ever makes fewer pages fit in the budget
 		}
 		lim, _ := strconv.Atoi(q.Get("limit"))
 		page := []string{}
@@ -248,7 +263,7 @@ func TestDoctorReadsFailedOperationsWithinABudget(t *testing.T) {
 	failed = append(failed, failedOp{"retain", "conversation:aaaaaaaa-1111", day(10, 29, 9)})
 	f := newFixture(t)
 	f.env.Now = func() time.Time { return day(12, 8, 12) }
-	f.reference(stallingServer(t, failed, afterOutage, 0, 100).URL)
+	f.reference(listingServer(t, failed, afterOutage, 0, listing{stallFrom: 100}).URL)
 	f.sentHere("aaaaaaaa-1111")
 	r := f.run()
 	if b := check(t, r, "bank"); !strings.Contains(b.Detail, "151 failed operations (read in part, the newest 100: 100 retain)") {
@@ -266,5 +281,51 @@ func TestReplaceUnconfirmedOkSaysWhatItCounted(t *testing.T) {
 	c := check(t, f.run(), "replace-unconfirmed")
 	if c.Status != OK || !strings.Contains(c.Summary, "the server's failed retains were not read") {
 		t.Errorf("%+v", c)
+	}
+}
+
+// manyFailed: n failed retains of sessions of other PCs, a minute apart.
+func manyFailed(n int) []failedOp {
+	out := make([]failedOp, 0, n)
+	for i := range n {
+		out = append(out, failedOp{"retain", "conversation:other-" + strconv.Itoa(i), day(10, 1, 0).Add(time.Duration(i) * time.Minute)})
+	}
+	return out
+}
+
+// The budget ends a read whose every page answers, slowly, within the
+// client's own timeout: fewer pages than the cap are asked for, and the
+// read is not taken as whole.
+func TestDoctorFailedOperationsBudgetEndsASlowRead(t *testing.T) {
+	old := failedReadBudget
+	failedReadBudget = 100 * time.Millisecond // 20 pages of 20 ms each would take 400 ms at least
+	t.Cleanup(func() { failedReadBudget = old })
+	var pages atomic.Int64
+	f := newFixture(t)
+	f.env.Timeout = time.Minute // only the budget can end the read
+	f.env.Now = func() time.Time { return day(12, 8, 12) }
+	f.reference(listingServer(t, manyFailed(3000), afterOutage, 0, listing{stallFrom: -1, delay: 20 * time.Millisecond, pages: &pages}).URL)
+	r := f.run()
+	if n := pages.Load(); n >= failedReadPages {
+		t.Errorf("%d pages asked for: the budget did not end the read", n)
+	}
+	if c := check(t, r, "replace-unconfirmed"); !strings.Contains(c.Summary, "read in part") && !strings.Contains(c.Summary, "were not read") {
+		t.Errorf("replace-unconfirmed takes the read as whole: %+v", c)
+	}
+}
+
+// At most 20 pages are read, however fast the server: the newest 2,000
+// failed operations, said to be a part.
+func TestDoctorFailedOperationsReadStopsAtTheCap(t *testing.T) {
+	var pages atomic.Int64
+	f := newFixture(t)
+	f.env.Now = func() time.Time { return day(12, 8, 12) }
+	f.reference(listingServer(t, manyFailed(3000), afterOutage, 0, listing{stallFrom: -1, pages: &pages}).URL)
+	r := f.run()
+	if n := pages.Load(); n != failedReadPages {
+		t.Errorf("%d pages asked for, want %d", n, failedReadPages)
+	}
+	if b := check(t, r, "bank"); !strings.Contains(b.Detail, "3000 failed operations (read in part, the newest 2000: 2000 retain)") {
+		t.Errorf("bank: %+v", b)
 	}
 }

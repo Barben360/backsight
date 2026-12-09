@@ -29,6 +29,9 @@ const (
 	// resendFailedSince: how far back a run looks by default, as doctor's
 	// replace-unconfirmed check.
 	resendFailedSince = 30 * 24 * time.Hour
+	// sessionPrefixMin: the shortest prefix --session takes for an id,
+	// what doctor shows of one.
+	sessionPrefixMin = 8
 	// failedPages: the failed operations read, 100 a page (the newest
 	// first); a longer list is cut and says so.
 	failedPages = retain.FailedPages
@@ -100,8 +103,8 @@ goes out once more, which costs extraction for the whole session. A
 verified backup comes first; it waits for --answer resend=yes, and refuses
 while the extraction LLM still fails. Running it again does nothing more.
 
---session limits it to the sessions named (a unique prefix of the id will
-do). A session left alone because a directory of its turns was removed
+--session limits it to the sessions named (a unique prefix of 8
+characters or more will do). A session left alone because a directory of its turns was removed
 goes with --project <name>: those of that directory's turns this PC sent
 before go under that project, the others stay out of memory;
 --forget-project removes such names. --dismiss stops naming a session,
@@ -292,7 +295,7 @@ func runResendFailed(ctx context.Context, f resendFailedFlags) (resendFailedResu
 		if !answered[r.Session] {
 			continue // planned after the answer: its cost was not shown
 		}
-		err := applyNamed(ctx, fl, d, r)
+		err := fl.ApplyResendNamed(ctx, r)
 		switch {
 		case errors.Is(err, retain.ErrQueued):
 			res.Waiting = append(res.Waiting, r.Session)
@@ -367,6 +370,8 @@ func failedSessions(ctx context.Context, fl *retain.Flusher, telemetryDir string
 		switch {
 		case slices.Contains(ids, s):
 			ids = []string{s}
+		case len(s) < sessionPrefixMin:
+			return nil, &output.Error{Code: output.Usage, Message: fmt.Sprintf("--session %s: give the whole id, or at least its first %d characters", s, sessionPrefixMin)}
 		case len(ids) > 1:
 			return nil, &output.Error{Code: output.Usage, Message: fmt.Sprintf("--session %s: several sessions start so (%s): give more of the id", s, strings.Join(slices.Sorted(slices.Values(ids)), ", "))}
 		case len(ids) == 0:
@@ -375,37 +380,6 @@ func failedSessions(ctx context.Context, fl *retain.Flusher, telemetryDir string
 		kept[ids[0]] = named[ids[0]]
 	}
 	return kept, nil
-}
-
-// applyNamed applies re-send r, recording first the project names its
-// plan gave removed directories (attribute reads them in the flush that
-// sends it again: without them, records kept out when they ran would go
-// by today's rules), and putting the record back as it was when the
-// re-send fails or waits.
-func applyNamed(ctx context.Context, fl *retain.Flusher, d paths.Dirs, r retain.Resend) error {
-	if len(r.Named) == 0 {
-		return fl.ApplyResend(ctx, r)
-	}
-	all, err := retain.GoneProjects(d.State)
-	if err != nil {
-		return fmt.Errorf("the record of the projects named cannot be read: %w", err)
-	}
-	before := all[r.Session]
-	if err := retain.SetGoneProjects(d.State, r.Session, r.Named); err != nil {
-		return fmt.Errorf("the projects named cannot be recorded: %w", err)
-	}
-	err = fl.ApplyResend(ctx, r)
-	if err == nil {
-		return nil
-	}
-	undo := retain.ForgetGoneProjects(d.State, []string{r.Session})
-	if undo == nil && len(before) > 0 {
-		undo = retain.SetGoneProjects(d.State, r.Session, before)
-	}
-	if undo != nil {
-		return fmt.Errorf("%w (and the projects named for it could not be put back as they were: %w)", err, undo)
-	}
-	return err
 }
 
 // recordOnly records the sessions of f as dismissed, or forgets the

@@ -217,9 +217,11 @@ func TestResendFailedSendsAHeldSessionUnderTheProjectNamed(t *testing.T) {
 	}
 }
 
-// A re-send that fails puts the record of the projects named back as it
-// was: the name given for it is not left behind, an earlier one stays.
-func TestResendFailedKeepsNoNameForAFailedResend(t *testing.T) {
+// A re-send that fails after its first change (a document the server
+// would not delete) keeps the projects named, on top of an earlier name:
+// the next flush resyncs the session and must still file and keep out
+// as planned.
+func TestResendFailedKeepsTheNamesOfAResendFailedPartWay(t *testing.T) {
 	home := heldGoneSession(t)
 	d := pathsOf(home)
 	earlier := map[string]string{"/w/earlier": "kept"}
@@ -232,23 +234,39 @@ func TestResendFailedKeepsNoNameForAFailedResend(t *testing.T) {
 	if code != output.Partial {
 		t.Fatalf("exit %d\n%s%s", code, out, errOut)
 	}
-	if m, err := retain.GoneProjects(d.State); err != nil || !reflect.DeepEqual(m["settled"], earlier) {
-		t.Errorf("record after a failed re-send: %v %v", m, err)
+	want := map[string]string{"/w/earlier": "kept", filepath.Join(home, "billing"): "ledger"}
+	if m, err := retain.GoneProjects(d.State); err != nil || !reflect.DeepEqual(m["settled"], want) {
+		t.Errorf("record after a re-send failed part-way: %v %v", m, err)
 	}
 }
 
-// --session takes a unique prefix of a session id, as doctor shows it; a
-// prefix several sessions share is refused, naming them.
+// --session takes a unique prefix of 8 characters or more of a session
+// id, as doctor shows it, or a whole id however short; a shorter prefix,
+// or one several sessions share, is refused, naming them.
 func TestResendFailedTakesASessionPrefix(t *testing.T) {
-	home := heldGoneSession(t)
-	if code, out, _ := run(t, "retain", "resend-failed", "--plan", "--session", "sett", "--dismiss"); code != output.OK || !strings.Contains(out, "dismiss session settled") {
-		t.Errorf("prefix: exit %d\n%s", code, out)
+	heldGoneSession(t)
+	at := time.Date(2026, 10, 24, 10, 6, 0, 0, time.UTC)
+	fakeOperations = append(fakeOperations, failedRetainOp("failed", "conversation:0123abcd-1111", at))
+	cases := []struct {
+		session string
+		code    int
+		says    string
+	}{
+		{"0123abcd", output.OK, "dismiss session 0123abcd-1111"},
+		{"settled", output.OK, "dismiss session settled"},
+		{"0123abc", output.Usage, "at least its first 8 characters"},
+		{"sett", output.Usage, "at least its first 8 characters"},
 	}
-	fakeOperations = append(fakeOperations, failedRetainOp("failed", "conversation:setter", time.Date(2026, 10, 24, 10, 6, 0, 0, time.UTC)))
-	if code, _, errOut := run(t, "retain", "resend-failed", "--plan", "--session", "sett", "--dismiss"); code != output.Usage || !strings.Contains(errOut, "setter, settled") {
+	for _, c := range cases {
+		code, out, errOut := run(t, "retain", "resend-failed", "--plan", "--session", c.session, "--dismiss")
+		if code != c.code || !strings.Contains(out+errOut, c.says) {
+			t.Errorf("--session %s: exit %d\n%s%s", c.session, code, out, errOut)
+		}
+	}
+	fakeOperations = append(fakeOperations, failedRetainOp("failed", "conversation:0123abcd-2222", at))
+	if code, _, errOut := run(t, "retain", "resend-failed", "--plan", "--session", "0123abcd", "--dismiss"); code != output.Usage || !strings.Contains(errOut, "0123abcd-1111, 0123abcd-2222") {
 		t.Errorf("ambiguous: exit %d\n%s", code, errOut)
 	}
-	_ = home
 }
 
 // --dismiss stops naming a session, sending nothing: --plan says what it
