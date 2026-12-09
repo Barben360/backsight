@@ -159,6 +159,8 @@ details.menu { position: relative; }
 .card-head { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .card-head h2, .card-head h3 { font-size: var(--fs-lg); font-weight: var(--fw-bold); line-height: var(--lh-tight); margin-right: 4px; }
 .card-head .spacer { flex: 1; }
+/* the ⓘ and CLI buttons wrap together and keep the right edge, so their popovers open leftwards inside the card */
+.card-tools { display: inline-flex; align-items: center; gap: var(--sp-2); margin-left: auto; }
 .card-foot { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; font-size: var(--fs-sm); }
 .sec-h { font-size: var(--fs-sm); font-weight: var(--fw-bold); color: var(--fg-2); display: flex; align-items: center; gap: 6px; }
 

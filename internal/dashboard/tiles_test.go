@@ -829,6 +829,10 @@ func TestPopoverRulesAnchorToTheButton(t *testing.T) {
 	if !has("", ".pop", [2]string{"position", "absolute"}, [2]string{"right", "0"}) || !has("", ".pop.left", [2]string{"left", "0"}, [2]string{"right", "auto"}) {
 		t.Error("dashboard.css: .pop is not absolute against its button's right edge, or .pop.left against its left edge")
 	}
+	// A card head that wraps takes its ⓘ and CLI buttons to the next line together, at the right edge.
+	if !has("", ".card-tools", [2]string{"display", "inline-flex"}, [2]string{"margin-left", "auto"}) {
+		t.Error("dashboard.css: no top-level .card-tools { display: inline-flex; margin-left: auto }")
+	}
 	for _, sel := range []string{".pop", ".pop.left"} {
 		if !has(narrow, sel, [2]string{"position", "fixed"}, [2]string{"left", "16px"}, [2]string{"right", "16px"}, [2]string{"bottom", "16px"}) {
 			t.Errorf("dashboard.css: under 900 px, %s does not dock at the window's foot", sel)
@@ -870,5 +874,46 @@ func TestLeftTilesOpenTheirPopoversRightwards(t *testing.T) {
 	}
 	if read != 24 {
 		t.Errorf("%d tile popovers read, want an ⓘ and a CLI on each of the six tiles, twice", read)
+	}
+}
+
+// A card's popovers open leftwards from its buttons, which keep the card's right edge (grouped in .card-tools,
+// they wrap together to the right); only where the card is
+// narrower than a popover at the window's left, the first of three columns (the System page's Server card), do
+// they open rightwards. On every page, on this PC and on all PCs.
+func TestCardPopoversOpenRightwardsOnlyInTheFirstNarrowColumn(t *testing.T) {
+	isLeft := func(pop *node) bool { return slices.Contains(strings.Fields(pop.attr("class")), "left") }
+	firsts := 0
+	for _, p := range allA11yPages(t) {
+		first := map[*node]bool{}
+		for _, g := range p.Doc.find("div.grid-3") {
+			for _, k := range g.Kids {
+				if k.Name == "section" && slices.Contains(strings.Fields(k.attr("class")), "card") {
+					first[k] = true
+					break
+				}
+			}
+		}
+		for _, d := range p.Doc.find("div.card-head details") {
+			if d.Parent == nil || d.Parent.Name != "span" || d.Parent.attr("class") != "card-tools" {
+				t.Errorf("%s: a card head's %s at line %d is not in its span.card-tools", p.Name, d.attr("class"), d.line)
+			}
+		}
+		for _, card := range p.Doc.find("section.card") {
+			for _, pop := range card.find("div.pop") {
+				if pop.Parent == nil || pop.Parent.Name != "details" {
+					continue // a popover of the card's content, not of its head
+				}
+				if first[card] {
+					firsts++
+				}
+				if isLeft(pop) != first[card] {
+					t.Errorf("%s: card %s: popover %q, want left %v", p.Name, card.attr("aria-labelledby"), pop.attr("class"), first[card])
+				}
+			}
+		}
+	}
+	if firsts == 0 {
+		t.Error("no popover read in the first card of three columns")
 	}
 }

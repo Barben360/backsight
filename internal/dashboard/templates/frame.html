@@ -226,7 +226,7 @@
 {{define "othersnf"}}<span class="chip chip-nf" title="The project filter applies to this PC only: the other PCs’ figures are counted whole.">other PCs not filtered</span>{{end}}
 {{define "card-head"}}<div class="card-head">{{if eq .Level 3}}<h3 id="{{.ID}}">{{.Title}}</h3>{{else}}<h2 id="{{.ID}}">{{.Title}}</h2>{{end}}
 {{if .PCs}}{{template "pcschip" .PCs}}{{else if or (eq .Scope "machine") (eq .Scope "both")}}<span class="chip" title="Activity recorded on this PC"><span class="i i-sm i-pc"></span>this PC</span>{{end}}{{if or (eq .Scope "server") (eq .Scope "both")}}<span class="chip" title="From the memory server: all PCs"><span class="i i-sm i-server"></span>server</span>{{end}}{{if .NotFiltered}}<span class="chip chip-nf" title="Not filtered: this shows the whole memory.">not filtered</span>{{end}}{{if .OthersNF}}{{template "othersnf"}}{{end}}{{with .Chip}}<span class="chip chip-dev">{{.}}</span>{{end}}<span class="spacer"></span>
-{{with .Aside}}<span class="muted small">{{.}}</span>{{end}}{{if .Pill.Word}}<span class="pill st {{.Pill.Class}}">{{.Pill.Word}}</span>{{end}}{{template "info" .}}{{template "cli" .}}</div>
+{{with .Aside}}<span class="muted small">{{.}}</span>{{end}}{{if .Pill.Word}}<span class="pill st {{.Pill.Class}}">{{.Pill.Word}}</span>{{end}}{{if or .Info.Label .CLI}}<span class="card-tools">{{template "info" .}}{{template "cli" .}}</span>{{end}}</div>
 {{end}}
 
 {{/* calendarcard: dot is a CalendarCard (Head, Colour, Chart); the Overview and the Days page draw it alike. */}}

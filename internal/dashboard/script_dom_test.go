@@ -227,7 +227,8 @@ func TestScriptBehaviourInChrome(t *testing.T) {
 	})
 	t.Run("calendar arrow keys", func(t *testing.T) {
 		cal := apiPath(t, d.h, "/api/v1/days").Tables.Calendar
-		day := func(i int) string { return "/days/" + cal[i].Day }
+		// Every link keeps the page's window (keepScope), the day links too: d.run opens /?days=14.
+		day := func(i int) string { return "/days/" + cal[i].Day + "?days=14" }
 		_, res := d.run(t, chrome, "cal")
 		// From the first day: a week forward (right), then a day forward
 		// (down), the last day (End), the first (Home). The tab stop moves
@@ -368,9 +369,10 @@ func TestTileHeadsFitInChrome(t *testing.T) {
 	}
 }
 
-// A CLI popover opens under its button like the ⓘ one, on every page, in cards as in tiles: the
-// button's details is its positioned ancestor, and a tile at the grid's left edge opens it rightwards so
-// it stays in the window. Without that, the popover went to a fixed spot of the page, often off-screen.
+// A CLI popover opens under its button like the ⓘ one, on every page, in cards as in tiles, inside the
+// window: the button's details is its positioned ancestor; a card head that wraps keeps its buttons at the
+// right edge; the tiles of the row's left half and the first of three narrow columns open it rightwards.
+// Without that, the popover went to a fixed spot of the page, often off-screen.
 // Under 900 px every popover docks at the window's foot (500 px is the narrowest window headless Chrome draws).
 func TestPopoversAnchorInChrome(t *testing.T) {
 	if os.Getenv("BACKSIGHT_CHROME_TESTS") != "1" {

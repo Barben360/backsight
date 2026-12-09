@@ -1336,8 +1336,8 @@ func TestCostThisPCIsUnchanged(t *testing.T) {
 			t.Errorf("the main of this PC's page changed: sha256 %s, want %s", sum, want)
 		}
 	}
-	pin(plain, "4c061de2b1bac51a3be80c1447572485fd3531729546f289860d457793d1e20d")
-	pin(render(false, nil), "8dd2e6a2bbb79997c04f006b3c11f65b98bd03131f2f678bf484a380696ed1be")
+	pin(plain, "bd08062278c2d1c5a5c25919a9136b44f35690ed1b819ede196437abc54120ae")
+	pin(render(false, nil), "7185e3f47603c4880dfabd71bf88985ee8d6e0a5c4b03077512e69d07cb58b42")
 	// The latency card of this PC's page is still two lines and the limit.
 	n := parseHTML(t, plain)
 	if got := len(cardOf(t, n, "w-recall-latency").find("polyline")); got != 2 {

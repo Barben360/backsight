@@ -193,9 +193,8 @@
       out(bad.length ? bad.join(',') : 'ok');
     },
     // Every popover, CLI and ⓘ, opened one at a time. From 900 px it opens just under its button, its right or
-    // left edge on the button's, and a tile's stays inside the window (a card's button sits at the card's right,
-    // bar a head that wraps it to a new line); under 900 px it docks at the window's foot, 16 px from three
-    // edges. Either way nothing covers it. The ones that do not, with where they opened ("ok;cli=N;info=N" when
+    // left edge on the button's, inside the window (a card head that wraps keeps its buttons at the right); under
+    // 900 px it docks at the window's foot, 16 px from three edges. Either way nothing covers it. The ones that do not, with where they opened ("ok;cli=N;info=N" when
     // none, N the popovers checked).
     popanchor: function () {
       var bad = [], n = { cli: 0, info: 0 };
@@ -226,7 +225,7 @@
           if (Math.abs(pr.right - sr.right) > 1 && Math.abs(pr.left - sr.left) > 1) {
             where.push('edge=' + px(pr.left) + '..' + px(pr.right) + '~' + px(sr.left) + '..' + px(sr.right));
           }
-          if (d.closest('article.tile') && (pr.left < -0.5 || pr.right > vw + 0.5)) {
+          if (pr.left < -0.5 || pr.right > vw + 0.5) {
             where.push('x=' + px(pr.left) + '..' + px(pr.right) + '/' + vw);
           }
         }
