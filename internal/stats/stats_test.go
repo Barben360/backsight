@@ -316,3 +316,31 @@ func TestComputeCountsWhatThePromptLimitsLeftOut(t *testing.T) {
 		t.Errorf("cut by count %d, by size %d, shortened %d", p.CutCount, p.CutSize, p.Shortened)
 	}
 }
+
+// LoadEvent reads one event from every month file kept, the oldest month
+// too, before to: a line that only mentions the name is not that event,
+// and other files in the folder are not month files.
+func TestLoadEventReadsEveryMonthKept(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "2025-11", `{"ts":"2025-11-03T10:00:00.000Z","event":"replace_unconfirmed","session":"old","document":"conversation:old"}
+{"ts":"2025-11-03T11:00:00.000Z","event":"prompt","session":"replace_unconfirmed"}
+`)
+	write(t, dir, "2026-12", `{"ts":"2026-12-01T10:00:00.000Z","event":"gate"}
+{"ts":"2026-12-02T10:00:00.000Z","event":"replace_unconfirmed","session":"new","document":"conversation:new"}
+{"ts":"2026-12-09T10:00:00.000Z","event":"replace_unconfirmed","session":"late","document":"conversation:late"}
+`)
+	if err := os.WriteFile(filepath.Join(dir, "events-notes.txt"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ev, err := LoadEvent(dir, "replace_unconfirmed", time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC))
+	var got []string
+	for _, e := range ev {
+		got = append(got, e.Event+":"+e.Session)
+	}
+	if err != nil || strings.Join(got, ",") != "replace_unconfirmed:old,replace_unconfirmed:new" {
+		t.Errorf("%v %v", got, err)
+	}
+	if ev, err := LoadEvent(t.TempDir(), "replace_unconfirmed", time.Now()); err != nil || len(ev) != 0 {
+		t.Errorf("no telemetry: %v %v", ev, err)
+	}
+}

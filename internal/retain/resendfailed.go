@@ -14,6 +14,8 @@ import (
 	"github.com/Barben360/backsight/internal/attribution"
 	"github.com/Barben360/backsight/internal/fsutil"
 	"github.com/Barben360/backsight/internal/hindsight"
+	"github.com/Barben360/backsight/internal/paths"
+	"github.com/Barben360/backsight/internal/stats"
 	"github.com/Barben360/backsight/internal/transcript"
 )
 
@@ -29,6 +31,10 @@ import (
 // ResendFailed is the reason of such a re-send.
 const ResendFailed = "failed"
 
+// FailedPages: the pages of failed operations read (100 each, the newest
+// first) to name the sessions to send again; a longer list is cut.
+const FailedPages = 100
+
 // FailedPlan is what retain resend-failed would send again.
 type FailedPlan struct {
 	// Named: the sessions a failed retain or a given-up part names.
@@ -37,22 +43,26 @@ type FailedPlan struct {
 	// or gone): nothing to send them again from.
 	NotHere int `json:"not_here"`
 	// Done: those sent again since their last failure.
-	Done    int           `json:"done"`
-	Held    []HeldSession `json:"held"`
-	Resends []Resend      `json:"resends"`
-	Cost    Estimate      `json:"cost"`
+	Done int `json:"done"`
+	// Dismissed: those the user dismissed since their last failure.
+	Dismissed int           `json:"dismissed"`
+	Held      []HeldSession `json:"held"`
+	Resends   []Resend      `json:"resends"`
+	Cost      Estimate      `json:"cost"`
 }
 
 // PlanFailedResends plans a whole re-send of each session named (session
 // id → its latest failure, as the server or this PC dated it) whose
-// transcript is on this PC, unless it was sent again since (resent) or its
-// own state holds it: quarantined, queued for backfill, a first part still
-// pending, or continued on another PC, as a re-attribution holds it; or
-// a directory of its records gone whose records cannot be filed as they
-// were (goneFiledAsBefore: a re-attribution holds any). docs is
-// the bank's listing: every conversation document of a session planned is
-// deleted before its records go again. It writes nothing.
-func (f *Flusher) PlanFailedResends(named map[string]time.Time, resent map[string]time.Time, docs []hindsight.DocumentItem, transcripts []string, prices Prices) FailedPlan {
+// transcript is on this PC, unless it was sent again (resent) or dismissed
+// since, or its own state holds it: quarantined, queued for backfill, a
+// first part still pending, or continued on another PC, as a
+// re-attribution holds it; or a directory of its records gone whose
+// records cannot be filed as they were (goneFiledAsBefore: a
+// re-attribution holds any) and whose project the user did not name
+// (goneProject). docs is the bank's listing: every conversation document
+// of a session planned is deleted before its records go again. It writes
+// nothing.
+func (f *Flusher) PlanFailedResends(named, resent, dismissed map[string]time.Time, docs []hindsight.DocumentItem, transcripts []string, prices Prices) FailedPlan {
 	plan := FailedPlan{Named: len(named), Held: []HeldSession{}, Resends: []Resend{}}
 	paths := f.sessionPaths(transcripts)
 	byDoc := map[string][]hindsight.DocumentItem{}
@@ -70,6 +80,9 @@ func (f *Flusher) PlanFailedResends(named map[string]time.Time, resent map[strin
 			continue
 		case resent[sid].After(named[sid]):
 			plan.Done++
+			continue
+		case dismissed[sid].After(named[sid]):
+			plan.Dismissed++
 			continue
 		case splitErr != nil:
 			plan.Held = append(plan.Held, HeldSession{Session: sid, Reason: "this PC's " + SplitSessionsFile(f.Dirs.State) + " cannot be read (" + splitErr.Error() + ")"})
@@ -183,6 +196,16 @@ func (f *Flusher) goneFiledAsBefore(sid string, recs []transcript.Record, attrs 
 	if len(order) == 0 {
 		return 0, ""
 	}
+	if f.goneProject(sid) != "" {
+		// the user named their project: attribute filed them there
+		n := 0
+		for _, r := range recs {
+			if a := attrs[r.End]; dirs[r.CWD] != nil && !a.out && !f.headless(r.Entrypoint) {
+				n++
+			}
+		}
+		return n, ""
+	}
 	filed := f.Attribution.filedTurns(sid)
 	turn := make([]int, len(recs)) // the index of each record's prompt, -1 before the first
 	size := map[int]int{}
@@ -264,13 +287,73 @@ func SessionOfDocument(id string) (string, bool) {
 }
 
 // failedResendsFile records, per session, when retain resend-failed last
-// sent it again: a failure older than that is repaired.
+// sent it again: a failure older than that is repaired. Entries are kept
+// for good: doctor counts the sessions not recovered with no window.
 func failedResendsFile(stateDir string) string { return filepath.Join(stateDir, "resent-failed.json") }
 
 // FailedResends reads that record; absent: none.
 func FailedResends(stateDir string) (map[string]time.Time, error) {
-	out := map[string]time.Time{}
-	raw, err := os.ReadFile(failedResendsFile(stateDir))
+	return loadMap[time.Time](failedResendsFile(stateDir))
+}
+
+// RecordFailedResend records that session sid was sent again at at.
+func RecordFailedResend(stateDir, sid string, at time.Time) error {
+	return updateMap(failedResendsFile(stateDir), func(m map[string]time.Time) { m[sid] = at.UTC() })
+}
+
+// dismissedFailedFile records, per session, when the user dismissed its
+// failures (retain resend-failed --dismiss): a failure older than that is
+// neither planned nor counted as not recovered; a later one is.
+func dismissedFailedFile(stateDir string) string {
+	return filepath.Join(stateDir, "dismissed-failed.json")
+}
+
+// DismissedFailures reads that record; absent: none.
+func DismissedFailures(stateDir string) (map[string]time.Time, error) {
+	return loadMap[time.Time](dismissedFailedFile(stateDir))
+}
+
+// DismissFailed records sessions sids as dismissed at at.
+func DismissFailed(stateDir string, sids []string, at time.Time) error {
+	return updateMap(dismissedFailedFile(stateDir), func(m map[string]time.Time) {
+		for _, sid := range sids {
+			m[sid] = at.UTC()
+		}
+	})
+}
+
+// goneProjectsFile records, per session, the project the user named for
+// the records of its removed directories (retain resend-failed --project):
+// attribute files them there, where today's disk names such a directory
+// by its basename at best.
+func goneProjectsFile(stateDir string) string { return filepath.Join(stateDir, "gone-projects.json") }
+
+// GoneProjects reads that record; absent: none.
+func GoneProjects(stateDir string) (map[string]string, error) {
+	return loadMap[string](goneProjectsFile(stateDir))
+}
+
+// SetGoneProject records project as the one of session sid's removed
+// directories.
+func SetGoneProject(stateDir, sid, project string) error {
+	return updateMap(goneProjectsFile(stateDir), func(m map[string]string) { m[sid] = project })
+}
+
+// goneProject is the project named for session sid's removed directories:
+// f.GoneProjects' (a plan's, before anything is recorded), else the
+// record's; "" for none.
+func (f *Flusher) goneProject(sid string) string {
+	if p := f.GoneProjects[sid]; p != "" {
+		return p
+	}
+	m, _ := GoneProjects(f.Dirs.State)
+	return m[sid]
+}
+
+// loadMap reads a JSON object file; absent: empty.
+func loadMap[V any](path string) (map[string]V, error) {
+	out := map[string]V{}
+	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return out, nil
 	}
@@ -280,22 +363,89 @@ func FailedResends(stateDir string) (map[string]time.Time, error) {
 	return out, json.Unmarshal(raw, &out)
 }
 
-// RecordFailedResend records that session sid was sent again at at.
-// Entries older than keep go.
-func RecordFailedResend(stateDir, sid string, at time.Time, keep time.Duration) error {
-	m, err := FailedResends(stateDir)
+// updateMap applies change to the JSON object file at path (one that
+// cannot be read is rebuilt) and writes it back.
+func updateMap[V any](path string, change func(map[string]V)) error {
+	m, err := loadMap[V](path)
 	if err != nil {
-		m = map[string]time.Time{} // unreadable: rebuilt; a session may be planned again
+		m = map[string]V{}
 	}
-	for k, t := range m {
-		if at.Sub(t) > keep {
-			delete(m, k)
-		}
-	}
-	m[sid] = at.UTC()
+	change(m)
 	raw, err := json.Marshal(m)
 	if err != nil {
 		return err
 	}
-	return fsutil.WriteAtomic(failedResendsFile(stateDir), raw, 0o600)
+	return fsutil.WriteAtomic(path, raw, 0o600)
+}
+
+// NamedFailures names the sessions a failed send names, each with its
+// latest failure: the conversation documents of the failed retains among
+// ops finished since since, and those of the parts this PC gave up
+// unconfirmed (replace_unconfirmed events) since then. retains and givenUp
+// count what was read.
+func NamedFailures(ops []hindsight.Operation, events []stats.Event, since time.Time) (named map[string]time.Time, retains, givenUp int) {
+	named = map[string]time.Time{}
+	note := func(doc string, at time.Time) {
+		if sid, ok := SessionOfDocument(doc); ok && at.After(named[sid]) {
+			named[sid] = at
+		}
+	}
+	for _, op := range ops {
+		if !strings.Contains(op.Type, "retain") || op.FinishedAt().Before(since) {
+			continue
+		}
+		retains++
+		note(op.DocumentID, op.FinishedAt())
+	}
+	for _, e := range events {
+		if e.Event == "replace_unconfirmed" && !e.TS.Before(since) {
+			givenUp++
+			note(e.Document, e.TS)
+		}
+	}
+	return named, retains, givenUp
+}
+
+// Failure is a session not recovered, and its latest failure.
+type Failure struct {
+	Session string
+	At      time.Time
+}
+
+// Unrecovered lists, the oldest failure first, the sessions of named
+// (session → its latest failure) that this PC sent and can still send
+// again (its cursor names a transcript still here), neither sent again
+// nor dismissed since that failure: what retain resend-failed has left to
+// do, held sessions included. A session sent again has no cursor until
+// the next flush: the record of it counts first.
+func Unrecovered(d paths.Dirs, named map[string]time.Time) ([]Failure, error) {
+	resent, err := FailedResends(d.State)
+	if err != nil {
+		return nil, err
+	}
+	dismissed, err := DismissedFailures(d.State)
+	if err != nil {
+		return nil, err
+	}
+	var out []Failure
+	for sid, at := range named {
+		if resent[sid].After(at) || dismissed[sid].After(at) {
+			continue
+		}
+		cur, ok, _ := LoadCursor(d.CursorsDir(), sid)
+		if !ok || cur.Transcript == "" {
+			continue
+		}
+		if _, err := os.Stat(cur.Transcript); err != nil {
+			continue
+		}
+		out = append(out, Failure{Session: sid, At: at})
+	}
+	slices.SortFunc(out, func(a, b Failure) int {
+		if c := a.At.Compare(b.At); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Session, b.Session)
+	})
+	return out, nil
 }

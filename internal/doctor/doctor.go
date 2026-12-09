@@ -37,7 +37,6 @@ import (
 	"github.com/Barben360/backsight/internal/retain"
 	"github.com/Barben360/backsight/internal/server"
 	"github.com/Barben360/backsight/internal/state"
-	"github.com/Barben360/backsight/internal/stats"
 	"github.com/Barben360/backsight/internal/target"
 )
 
@@ -69,6 +68,9 @@ type Check struct {
 	// answered: the server replied to the check (any status but a failure
 	// to reply; Info alone also means no server configured).
 	answered bool
+	// failed: the bank's failed operations as the bank check read them,
+	// for replace-unconfirmed; nil when not read.
+	failed *failedOps
 }
 
 type Report struct {
@@ -253,7 +255,7 @@ func Run(ctx context.Context, env Env) Report {
 	add(checkPrice(cfg.LLM, env.Dirs.ConfigFile(), cfgErr))
 	now := nowFn
 	add(checkSplit(env.Dirs))
-	add(checkReplaceUnconfirmed(env.Dirs.TelemetryDir(), now()))
+	add(checkReplaceUnconfirmed(env.Dirs, bank.failed, now()))
 	add(checkDisk(env))
 	add(checkReference(ref, refErr))
 	add(checkRetention(loc, env.ManagedDir))
@@ -520,13 +522,9 @@ func checkBank(ctx context.Context, cl *hindsight.Client, t *target.Target, d pa
 		c.Detail = "bank " + t.Bank + " has the name of installs before v0.1.4-m5"
 		c.Fix = "backsight bank rename (tonight's jobs maintain does it too): it becomes " + config.DefaultBank + ", keeping every memory"
 	}
+	c.failed = &failedOps{complete: true}
 	if st.FailedOperations > 0 || st.FailedConsolidation > 0 {
-		c.Status = Warn
-		c.Detail = fmt.Sprintf("%d failed operations, %d failed consolidations", st.FailedOperations, st.FailedConsolidation)
-		c.Fix = "open the Hindsight UI operations page to see the provider errors"
-		if st.FailedOperations > 0 {
-			failedRetains(ctx, cl, t.Bank, now, &c)
-		}
+		failedBank(ctx, cl, t.Bank, st, now, &c)
 	}
 	// jobs tick holds this PC's sends while the provider fails (issue 149):
 	// the cause, and that nothing is lost meanwhile.
@@ -536,43 +534,6 @@ func checkBank(ctx context.Context, cl *hindsight.Client, t *target.Target, d pa
 		c.Fix = e.Fix()
 	}
 	return c
-}
-
-// failedRetains says whether the bank's failed operations are retains
-// failing now (the latest finished retain failed: what is sent meanwhile
-// is lost unless jobs tick holds it) or past ones (a retain completed
-// since). Two small reads; their failure keeps c as it is.
-func failedRetains(ctx context.Context, cl *hindsight.Client, bank string, now time.Time, c *Check) {
-	at := func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04 UTC") }
-	failed, anyFailed, err := cl.LatestOperation(ctx, bank, "failed", "retain")
-	if err != nil || !anyFailed {
-		return
-	}
-	completed, anyCompleted, err := cl.LatestOperation(ctx, bank, "completed", "retain")
-	if err != nil {
-		return
-	}
-	if !anyCompleted || failed.FinishedAt().After(completed.FinishedAt()) {
-		c.Detail += "; the latest extraction failed (" + at(failed.FinishedAt()) + "), none succeeded since"
-		c.Fix = "on the server's host, backsight server llm check names the cause; a rejected key: backsight secret set llm_api_key, then backsight server render and backsight server start"
-		return
-	}
-	// The first success after the failure, not the latest one (which moves
-	// with every run); the latest stands when that read fails.
-	since := completed
-	if first, ok, err := cl.FirstOperationAfter(ctx, bank, "completed", "retain", failed.FinishedAt()); err == nil && ok {
-		since = first
-	}
-	c.Detail += "; the last extraction failed " + at(failed.FinishedAt()) + ", they succeed again since " + at(since.FinishedAt())
-	c.Fix = "the sessions sent while extraction failed may be missing from memory: backsight retain resend-failed --plan lists those of this PC to send again whole"
-	// Past the 7 days stats' server.queue counts, the outage is history:
-	// the count stays on the server, but nothing is wrong now.
-	if end := failed.FinishedAt().Add(7 * 24 * time.Hour); now.Before(end) {
-		c.Detail += "; this warning ends on " + at(end)
-	} else {
-		c.Status = Info
-		c.Detail += " (more than 7 days ago)"
-	}
 }
 
 // checkBankConfig compares the bank's settings with backsight's template
@@ -1056,51 +1017,6 @@ func checkSplit(d paths.Dirs) Check {
 		c.Status, c.Summary = Info, fmt.Sprintf("%d session(s) continued on two PCs: their shared part may be stored twice", len(splits))
 		c.Detail = strings.Join(slices.Sorted(maps.Keys(splits)), ", ")
 	}
-	return c
-}
-
-// unconfirmedListed: the session parts checkReplaceUnconfirmed names.
-const unconfirmedListed = 5
-
-// checkReplaceUnconfirmed reports the session parts this PC gave up
-// unconfirmed in the last 30 days (replace_unconfirmed telemetry events): a
-// part replacing a document was never confirmed on the server within 24 h
-// of its send, so some of this PC's turns may be missing there. It warns,
-// naming the newest few; retain resend-failed sends their sessions again.
-func checkReplaceUnconfirmed(dir string, now time.Time) Check {
-	c := Check{ID: "replace-unconfirmed", Status: OK, Summary: "no session part given up unconfirmed in the last 30 days"}
-	ev, err := stats.Load(dir, now.Add(-30*24*time.Hour), now)
-	if err != nil {
-		c.Status, c.Summary, c.Detail = Warn, "telemetry unreadable", err.Error()
-		return c
-	}
-	var parts []stats.Event
-	for _, e := range ev {
-		if e.Event == "replace_unconfirmed" {
-			parts = append(parts, e)
-		}
-	}
-	if len(parts) == 0 {
-		return c
-	}
-	slices.SortStableFunc(parts, func(a, b stats.Event) int { return b.TS.Compare(a.TS) })
-	names := make([]string, 0, unconfirmedListed+1)
-	for i, e := range parts {
-		if i == unconfirmedListed {
-			names = append(names, "…")
-			break
-		}
-		session := e.Session
-		if len(session) > 8 {
-			session = session[:8]
-		}
-		names = append(names, session+"/"+e.Document)
-	}
-	c.Status = Warn
-	c.Summary = fmt.Sprintf("%d session part(s) given up unconfirmed in the last 30 days: some of this PC's turns may be missing on the server", len(parts))
-	c.Detail = fmt.Sprintf("%d session part(s) never confirmed on the server since %s: %s",
-		len(parts), parts[len(parts)-1].TS.UTC().Format("2006-01-02"), strings.Join(names, ", "))
-	c.Fix = "backsight retain resend-failed --plan lists the sessions to send again whole (backsight guide troubleshooting#doctor-a-session-part-was-never-confirmed)"
 	return c
 }
 

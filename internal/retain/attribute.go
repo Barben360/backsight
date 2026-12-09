@@ -3,6 +3,7 @@ package retain
 import (
 	"context"
 	"errors"
+	"os"
 	"strconv"
 	"strings"
 
@@ -56,6 +57,7 @@ func (f *Flusher) attribute(sid string, recs []transcript.Record, prev attr) map
 		why    string
 	}
 	pauses := f.pauses(sid)
+	gone := f.goneProject(sid) // the user named the project of its removed directories
 	dirs := map[string]dir{}
 	out := make(map[int64]attr, len(recs))
 	for _, r := range recs {
@@ -64,6 +66,11 @@ func (f *Flusher) attribute(sid string, recs []transcript.Record, prev attr) map
 			d.out, d.why = f.Resolver.OptedOut(r.CWD, f.Exclude)
 			if strings.TrimSpace(r.CWD) != "" {
 				d.name, d.strong = f.Resolver.Named(r.CWD)
+				if gone != "" {
+					if fi, err := os.Stat(r.CWD); err != nil || !fi.IsDir() {
+						d.name, d.strong = gone, true
+					}
+				}
 			}
 			dirs[r.CWD] = d
 		}

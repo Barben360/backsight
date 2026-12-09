@@ -106,6 +106,10 @@ type Flusher struct {
 	// ReportProject names a rebuilt report's project from its directory as
 	// SubagentStop does; nil: Resolver.Project.
 	ReportProject func(cwd string) string
+	// GoneProjects names, by session, the project of its removed
+	// directories' records ahead of the record of it (retain resend-failed
+	// --project's plan); nil: the record alone (goneProject).
+	GoneProjects map[string]string
 	// Attribution records each main turn's path-rule answer beside the
 	// applied one, and decides rebuilt reports' projects as SubagentStop
 	// does (decision 0072); a zero Dir records nothing.

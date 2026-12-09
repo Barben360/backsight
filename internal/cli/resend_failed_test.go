@@ -10,6 +10,7 @@ import (
 
 	"github.com/Barben360/backsight/internal/output"
 	"github.com/Barben360/backsight/internal/retain"
+	"github.com/Barben360/backsight/internal/testtool"
 )
 
 // failedRetainOp is a retain the fake lists with status at time at.
@@ -139,5 +140,137 @@ func TestResendFailedRefusesBadInput(t *testing.T) {
 		if code, out, _ := run(t, append([]string{"retain", "resend-failed"}, args...)...); code != output.Usage {
 			t.Errorf("%v: exit %d\n%s", args, code, out)
 		}
+	}
+}
+
+// heldGoneSession: session "settled" sent from home/billing, a directory
+// removed since with this PC's record of where its turns went, then its
+// retain failed on the server and extraction works again: resend-failed
+// leaves it alone, the directory gone.
+func heldGoneSession(t *testing.T) (home string) {
+	t.Helper()
+	home = devInstall(t, true)
+	pointAt(t, home, fakeHindsight(t))
+	withBackupDocker(t)
+	_ = os.MkdirAll(filepath.Join(home, "billing"), 0o700)
+	withClock(t, time.Date(2026, 10, 24, 8, 0, 0, 0, time.UTC))
+	run(t, "jobs", "tick")
+	writeTranscript(t, home, "settled", time.Date(2026, 10, 24, 9, 0, 0, 0, time.UTC))
+	withClock(t, time.Date(2026, 10, 24, 10, 0, 0, 0, time.UTC))
+	if code, out, _ := run(t, "jobs", "tick"); code != output.OK || !strings.Contains(out, "sent:1") {
+		t.Fatalf("first send: exit %d\n%s", code, out)
+	}
+	for _, dir := range []string{filepath.Join(home, "billing"), pathsOf(home).AttributionDir()} {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := fakeOperations
+	t.Cleanup(func() { fakeOperations = old })
+	failedAt := time.Date(2026, 10, 24, 10, 5, 0, 0, time.UTC)
+	fakeOperations = []string{failedRetainOp("failed", "conversation:settled", failedAt), failedRetainOp("completed", "note:x", failedAt.Add(10*time.Minute))}
+	withClock(t, time.Date(2026, 10, 24, 10, 30, 0, 0, time.UTC))
+	return home
+}
+
+// A session left alone for a removed directory goes with --project, its
+// turns under the project named (issue 403): the plan says so and records
+// nothing; applied, the name is recorded for the flush that sends it
+// again, and the session counts as sent again.
+func TestResendFailedSendsAHeldSessionUnderTheProjectNamed(t *testing.T) {
+	home := heldGoneSession(t)
+	d := pathsOf(home)
+	code, out, _ := run(t, "retain", "resend-failed", "--plan")
+	if code != output.OK || !strings.Contains(out, "left alone: session settled (directory gone") || !strings.Contains(out, "--session <id> --project <name>") {
+		t.Fatalf("held: exit %d\n%s", code, out)
+	}
+	code, out, errOut := run(t, "retain", "resend-failed", "--plan", "--session", "settled", "--project", "ledger")
+	if code != output.OK || !strings.Contains(out, "send again session settled: 1 record(s) to ledger") || strings.Contains(out, "left alone") {
+		t.Fatalf("plan with --project: exit %d\n%s%s", code, out, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(d.State, "gone-projects.json")); !os.IsNotExist(err) || len(deletedDocs()) != 0 {
+		t.Fatalf("--plan changed something: %v, deleted %v", err, deletedDocs())
+	}
+	code, out, errOut = run(t, "retain", "resend-failed", "--session", "settled", "--project", "ledger", "--answer", "resend=yes")
+	if code != output.OK || !strings.Contains(out, "sent again session settled: 1 record(s) to ledger") || len(deletedDocs()) != 1 {
+		t.Fatalf("applied: exit %d, deleted %v\n%s%s", code, deletedDocs(), out, errOut)
+	}
+	if m, err := retain.GoneProjects(d.State); err != nil || m["settled"] != "ledger" {
+		t.Errorf("name recorded: %v %v", m, err)
+	}
+	if m, err := retain.FailedResends(d.State); err != nil || m["settled"].IsZero() {
+		t.Errorf("not recorded as sent again: %v %v", m, err)
+	}
+}
+
+// --dismiss stops naming a session, sending nothing: --plan says what it
+// would dismiss and records nothing; run, the session is no longer
+// planned, until a later failure names it again.
+func TestResendFailedDismissesASession(t *testing.T) {
+	home := heldGoneSession(t)
+	d := pathsOf(home)
+	code, out, _ := run(t, "retain", "resend-failed", "--plan", "--session", "settled", "--dismiss")
+	if code != output.OK || !strings.Contains(out, "dismiss session settled") {
+		t.Fatalf("plan: exit %d\n%s", code, out)
+	}
+	if m, err := retain.DismissedFailures(d.State); err != nil || len(m) != 0 {
+		t.Fatalf("--plan recorded %v %v", m, err)
+	}
+	code, out, _ = run(t, "retain", "resend-failed", "--session", "settled", "--dismiss", "--json")
+	var env struct {
+		Data resendFailedResult `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(out), &env); code != output.OK || err != nil || env.Data.Action != "dismissed" || len(env.Data.Dismissed) != 1 || len(deletedDocs()) != 0 {
+		t.Fatalf("dismiss: exit %d %v, deleted %v\n%s", code, err, deletedDocs(), out)
+	}
+	code, out, _ = run(t, "retain", "resend-failed", "--plan")
+	if code != output.OK || !strings.Contains(out, "1 dismissed") || strings.Contains(out, "left alone") {
+		t.Errorf("after: exit %d\n%s", code, out)
+	}
+	fakeOperations = append(fakeOperations, failedRetainOp("failed", "conversation:settled", time.Date(2026, 10, 24, 11, 0, 0, 0, time.UTC)))
+	withClock(t, time.Date(2026, 10, 24, 11, 30, 0, 0, time.UTC))
+	if code, out, _ := run(t, "retain", "resend-failed", "--plan"); code != output.OK || !strings.Contains(out, "left alone: session settled") {
+		t.Errorf("failed again: exit %d\n%s", code, out)
+	}
+}
+
+// --project and --dismiss need --session, which must name a session a
+// failure names; a project kept out of memory is refused; nothing changes.
+func TestResendFailedRefusesBadSessionFlags(t *testing.T) {
+	home := heldGoneSession(t)
+	put := func(p, s string) {
+		if err := os.WriteFile(p, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cases := map[string]struct {
+		args []string
+		code int
+	}{
+		"project alone":       {[]string{"--project", "ledger"}, output.Usage},
+		"dismiss alone":       {[]string{"--dismiss"}, output.Usage},
+		"both":                {[]string{"--session", "settled", "--project", "ledger", "--dismiss"}, output.Usage},
+		"dismiss and answer":  {[]string{"--session", "settled", "--dismiss", "--answer", "resend=yes"}, output.Usage},
+		"control in project":  {[]string{"--session", "settled", "--project", "led\x1bger"}, output.Usage},
+		"not a session":       {[]string{"--session", "../x", "--dismiss"}, output.Usage},
+		"a session not named": {[]string{"--session", "other", "--dismiss"}, output.Usage},
+		"kept-out project":    {[]string{"--session", "settled", "--project", "secret", "--answer", "resend=yes"}, output.Blocked},
+	}
+	cfg := pathsOf(home).ConfigFile()
+	raw, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret := filepath.Join(home, "secret")
+	_ = os.MkdirAll(secret, 0o700)
+	put(cfg, string(raw)+"\n[privacy]\nexclude_paths = ["+testtool.TOMLStr(secret)+"]\n")
+	for name, c := range cases {
+		code, out, errOut := run(t, append([]string{"retain", "resend-failed"}, c.args...)...)
+		if code != c.code {
+			t.Errorf("%s: exit %d, want %d\n%s%s", name, code, c.code, out, errOut)
+		}
+	}
+	if m, _ := retain.DismissedFailures(pathsOf(home).State); len(m) != 0 || len(deletedDocs()) != 0 {
+		t.Errorf("changed: dismissed %v, deleted %v", m, deletedDocs())
 	}
 }
