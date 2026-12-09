@@ -1,6 +1,7 @@
 package feedback
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
 	"io"
@@ -22,10 +23,10 @@ type Supersession struct {
 }
 
 // Supersessions reads every month file of dir for the retire lines that
-// name id, or whose note is doc (empty: none). Only lines holding id or
-// doc are decoded: memory_read pays a scan, not a decode, of the journal.
-// A missing dir is nothing; a file that cannot be read stops the scan
-// with what was found.
+// name id, or whose note is doc (empty: none). The files are read line by
+// line, and only lines holding id or doc are decoded: memory_read pays a
+// scan, not a decode nor a copy, of the journal. A missing dir is
+// nothing; a file that cannot be read stops the scan with what was found.
 func Supersessions(dir, id, doc string) (Supersession, error) {
 	var out Supersession
 	files, err := MonthFiles(dir)
@@ -33,18 +34,14 @@ func Supersessions(dir, id, doc string) (Supersession, error) {
 		return out, err
 	}
 	for _, name := range files {
-		data, err := readShared(filepath.Join(dir, name))
-		if err != nil {
-			return out, err
-		}
-		for _, line := range bytes.Split(data, []byte{'\n'}) {
+		if err := eachLine(filepath.Join(dir, name), func(line []byte) {
 			hasID := bytes.Contains(line, []byte(id))
 			if !hasID && (doc == "" || !bytes.Contains(line, []byte(doc))) {
-				continue
+				return
 			}
 			e, ok, _ := decodeLine(line)
 			if !ok || e.Kind != KindRetire || e.Note == "" {
-				continue
+				return
 			}
 			for _, x := range e.IDs {
 				if x == id {
@@ -58,21 +55,36 @@ func Supersessions(dir, id, doc string) (Supersession, error) {
 					}
 				}
 			}
+		}); err != nil {
+			return out, err
 		}
 	}
 	return out, nil
 }
 
-// readShared reads file whole, opened as the journal's readers open it;
-// a missing file is empty.
-func readShared(file string) ([]byte, error) {
+// eachLine calls fn with each line of file (its newline kept, a last line
+// without one included), opened as the journal's readers open it, one
+// line in memory at a time, whatever its length; a missing file has none.
+func eachLine(file string, fn func([]byte)) error {
 	f, err := fsutil.OpenShared(file)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return nil
 	}
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer func() { _ = f.Close() }()
-	return io.ReadAll(f)
+	r := bufio.NewReader(f)
+	for {
+		line, err := r.ReadBytes('\n')
+		if len(line) > 0 {
+			fn(line)
+		}
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
 }
