@@ -18,11 +18,16 @@ func stateOnlyRecall() {
 
 const stateOnlyText = "PR 412 merged as commit abc123."
 
-// A state-only memory never reaches a prompt, its place going to the
-// next memory; a memory mixing state with another kind is kept. The
-// prompt event and the shows line count it.
+// skipStates turns the rule on: off by default, the replay on real
+// prompts having graded the left-out states useful.
+const skipStates = "[recall]\nprompt_skip_kinds = [\"state\"]"
+
+// With the rule on, a state-only memory never reaches a prompt, its place
+// going to the next memory; a memory mixing state with another kind is
+// kept. The prompt event and the shows line count it.
 func TestPromptRecallSkipsStateOnlyMemories(t *testing.T) {
 	home := hookHome(t)
+	appendConfig(t, home, skipStates)
 	stateOnlyRecall()
 	c := prompt(t, home, "s1", longPrompt).Specific.Context
 	if strings.Contains(c, stateOnlyText) || !strings.Contains(c, "kept stale text") || !strings.Contains(c, "PostgreSQL 16") {
@@ -42,11 +47,10 @@ func TestPromptRecallSkipsStateOnlyMemories(t *testing.T) {
 	}
 }
 
-// recall.prompt_skip_kinds = [] brings the state-only memory back, and
-// nothing is counted.
-func TestPromptSkipKindsOff(t *testing.T) {
+// By default (recall.prompt_skip_kinds = []) the state-only memory
+// reaches the prompt, and nothing is counted.
+func TestPromptKeepsStateOnlyMemoriesByDefault(t *testing.T) {
 	home := hookHome(t)
-	appendConfig(t, home, "[recall]\nprompt_skip_kinds = []")
 	stateOnlyRecall()
 	if c := prompt(t, home, "s1", longPrompt).Specific.Context; !strings.Contains(c, stateOnlyText) {
 		t.Fatalf("context:\n%s", c)
@@ -59,6 +63,7 @@ func TestPromptSkipKindsOff(t *testing.T) {
 // The gate's answer leaves the state-only memory out too.
 func TestGateSkipsStateOnlyMemories(t *testing.T) {
 	home := hookHome(t)
+	appendConfig(t, home, skipStates)
 	stateOnlyRecall()
 	_ = sessions(home).Update("s1", func(st *session.State) error { st.Prompts = 2; return nil })
 	g := gate(t, home)
@@ -70,7 +75,7 @@ func TestGateSkipsStateOnlyMemories(t *testing.T) {
 // So does the recall on a failed tool call.
 func TestFailureRecallSkipsStateOnlyMemories(t *testing.T) {
 	home := hookHome(t)
-	failureOn(t, home)
+	appendConfig(t, home, skipStates+"\nfailure_pitfalls = true")
 	stateOnlyRecall()
 	c := failure(t, home, "s1", "Bash", npmError, nil).Specific.Context
 	if strings.Contains(c, stateOnlyText) || !strings.Contains(c, "kept stale text") {
