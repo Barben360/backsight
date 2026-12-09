@@ -159,6 +159,8 @@ details.menu { position: relative; }
 .card-head { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .card-head h2, .card-head h3 { font-size: var(--fs-lg); font-weight: var(--fw-bold); line-height: var(--lh-tight); margin-right: 4px; }
 .card-head .spacer { flex: 1; }
+/* the ⓘ and CLI buttons wrap together and keep the right edge, so their popovers open leftwards inside the card */
+.card-tools { display: inline-flex; align-items: center; gap: var(--sp-2); margin-left: auto; }
 .card-foot { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; font-size: var(--fs-sm); }
 .sec-h { font-size: var(--fs-sm); font-weight: var(--fw-bold); color: var(--fg-2); display: flex; align-items: center; gap: 6px; }
 
@@ -186,7 +188,8 @@ details.info > summary:hover, details.info[open] > summary { color: var(--fg); b
 .pop dd { margin: 0; }
 .pop .term { font-family: var(--mono); font-size: var(--fs-xs); color: var(--fg-3); }
 
-/* CLI disclosure */
+/* CLI disclosure: its popover opens under the button, as the ⓘ one */
+details.cli { position: relative; }
 details.cli > summary { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--r-md); font-size: var(--fs-xs); color: var(--fg-2); cursor: pointer; font-family: var(--mono); }
 details.cli[open] > summary { background: var(--surface-2); color: var(--fg); }
 details.cli > .cmd { margin-top: 8px; }
@@ -462,7 +465,7 @@ details.tblfb > summary { font-size: var(--fs-xs); color: var(--link); cursor: p
   .turn-line .k { min-width: 0; width: 100%; }
   .btn, .copy, details.cli > summary, .seg a, details.info > summary, .badge, .mchip, .tabs a, details.why > summary { min-height: var(--touch); }
   details.info > summary { width: var(--touch); }
-  .pop { position: fixed; left: 16px; right: 16px; top: auto; bottom: 16px; width: auto; }
+  .pop, .pop.left { position: fixed; left: 16px; right: 16px; top: auto; bottom: 16px; width: auto; }
 }
 
 /* ---------- forced colors (Windows contrast themes) ----------

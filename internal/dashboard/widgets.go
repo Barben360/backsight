@@ -35,6 +35,7 @@ type Head struct {
 	Note        string   // a muted line under the card's content (what stays this PC's); "" none
 	FootNote    string   // a muted word beside the drill link, in the card's foot; "" none
 	Anchor      string   // the id of the card's section, a link target; "" none
+	PopLeft     bool     // the ⓘ and CLI popovers open rightwards from their button: a tile in the left half of the row
 }
 
 // PCsChip is the chip "all PCs (N)" a widget carries when its figure adds up

@@ -227,7 +227,8 @@ func TestScriptBehaviourInChrome(t *testing.T) {
 	})
 	t.Run("calendar arrow keys", func(t *testing.T) {
 		cal := apiPath(t, d.h, "/api/v1/days").Tables.Calendar
-		day := func(i int) string { return "/days/" + cal[i].Day }
+		// Every link keeps the page's window (keepScope), the day links too: d.run opens /?days=14.
+		day := func(i int) string { return "/days/" + cal[i].Day + "?days=14" }
 		_, res := d.run(t, chrome, "cal")
 		// From the first day: a week forward (right), then a day forward
 		// (down), the last day (End), the first (Home). The tab stop moves
@@ -364,6 +365,43 @@ func TestTileHeadsFitInChrome(t *testing.T) {
 			if _, res := d.runSized(t, chrome, path, "tilefit", width); res != "ok" {
 				t.Errorf("%s at %d px: %s", path, width, res)
 			}
+		}
+	}
+}
+
+// A CLI popover opens under its button like the ⓘ one, on every page, in cards as in tiles, inside the
+// window: the button's details is its positioned ancestor; a card head that wraps keeps its buttons at the
+// right edge; the tiles of the row's left half and the first of three narrow columns open it rightwards.
+// Without that, the popover went to a fixed spot of the page, often off-screen.
+// Under 900 px every popover docks at the window's foot (500 px is the narrowest window headless Chrome draws).
+func TestPopoversAnchorInChrome(t *testing.T) {
+	if os.Getenv("BACKSIGHT_CHROME_TESTS") != "1" {
+		t.Skip("BACKSIGHT_CHROME_TESTS is not 1")
+	}
+	chrome := chromePath()
+	if chrome == "" {
+		t.Fatal("BACKSIGHT_CHROME_TESTS=1 but no Chrome or Chromium on PATH")
+	}
+	d := newDOMHarness(t)
+	counted := regexp.MustCompile(`^ok;cli=(\d+);info=(\d+)$`)
+	for _, width := range []int{500, 950, 1280, 1440} {
+		clis := 0
+		for _, r := range routes {
+			if r.Kind != "page" {
+				continue
+			}
+			_, res := d.runSized(t, chrome, r.Sample+"?days=7", "popanchor", width)
+			m := counted.FindStringSubmatch(res)
+			if m == nil {
+				t.Errorf("%s at %d px: %s", r.Sample, width, res)
+				continue
+			}
+			n, _ := strconv.Atoi(m[1])
+			clis += n
+		}
+		// The pages hold dozens of CLI buttons: a check that found few did not run.
+		if clis < 20 {
+			t.Errorf("at %d px only %d CLI popovers checked", width, clis)
 		}
 	}
 }

@@ -85,6 +85,9 @@ func systemOf(d PageData) SystemPage {
 	}
 	var p SystemPage
 	p.Server = d.serverCard(r, reach, *info)
+	// The first of three columns is narrower than a popover from 900 px: its popovers open rightwards from the
+	// button, or they would run off the window.
+	p.Server.Head.PopLeft = true
 	switch d.Frame.HindsightUI {
 	case uiHere:
 		p.Server.Head.Drill, p.Server.Head.DrillText, p.Server.Head.DrillOut = uiPath, "Open the Hindsight UI ↗", true
