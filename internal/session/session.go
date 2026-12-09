@@ -201,6 +201,10 @@ type Store struct {
 // busy; tests fake them.
 var lockNow, lockSleep = time.Now, time.Sleep
 
+// OnLockWait, when set (tests of other packages), runs each time Update
+// finds the lock held and is about to try again.
+var OnLockWait func()
+
 // ErrBusy: another hook holds this session's lock.
 var ErrBusy = errors.New("session state busy")
 
@@ -295,8 +299,11 @@ func (s Store) Update(id string, fn func(*State) error) error {
 		if !errors.As(err, &held) {
 			break
 		}
-		if lockNow().After(deadline) {
+		if s.Retry <= 0 || lockNow().After(deadline) {
 			return ErrBusy
+		}
+		if OnLockWait != nil {
+			OnLockWait()
 		}
 		lockSleep(5 * time.Millisecond)
 	}

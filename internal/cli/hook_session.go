@@ -547,7 +547,7 @@ func (h *hookEnv) compactPage(st session.State) (briefingPage, bool) {
 // Every subagent, skipped or not, is recorded as running until its
 // SubagentStop: its memory calls reach the session's memory server too.
 func (h *hookEnv) subagentStart() []byte {
-	h.subagentRunning(true)
+	h.subagentStarted()
 	if slices.Contains(h.cfg.Hooks.SubagentSkip, h.in.AgentType) {
 		return nil
 	}
@@ -581,52 +581,72 @@ func (h *hookEnv) subagentStart() []byte {
 // taken as gone (its SubagentStop never came: a crash, a kill).
 const subagentRunningFor = 12 * time.Hour
 
-// subagentRunning records the hook's subagent as running (SubagentStart)
-// or stopped (SubagentStop) in the session state, waiting for the lock as
-// PostToolUse does: a start lost to a busy lock would let memory_search
-// take the subagent's calls for the main agent's. A start also records
-// where the feedback journal stands, for the subagent's end-of-turn check
-// (issue 398); a stop drops that mark and returns it (zero when none).
-func (h *hookEnv) subagentRunning(running bool) (from session.JournalMark) {
+// subagentStarted records the hook's subagent as running (SubagentStart)
+// in the session state, waiting for the lock as PostToolUse does: a start
+// lost to a busy lock would let memory_search take the subagent's calls
+// for the main agent's. It also records where the feedback journal
+// stands, for the subagent's end-of-turn check (issue 398).
+func (h *hookEnv) subagentStarted() {
 	if h.in.AgentID == "" {
-		return from
+		return
 	}
 	h.store.Retry = postToolUseLockWait
 	at := now()
 	var mark session.JournalMark
-	if running && h.feedbackEnabled() {
+	if h.feedbackEnabled() {
 		mark.File, mark.Offset = h.journal.Position()
 		mark.At = at
 	}
 	h.updateSession(func(s *session.State) error {
-		if running {
-			if s.Subagents == nil {
-				s.Subagents = map[string]time.Time{}
-			}
-			s.Subagents[h.in.AgentID] = at
-		} else {
-			delete(s.Subagents, h.in.AgentID)
+		if s.Subagents == nil {
+			s.Subagents = map[string]time.Time{}
 		}
-		from = s.SubagentFrom[h.in.AgentID]
-		setSubagentFrom(s, h.in.AgentID, mark)
-		maps.DeleteFunc(s.Subagents, func(_ string, started time.Time) bool { return at.Sub(started) > subagentRunningFor })
-		maps.DeleteFunc(s.SubagentFrom, func(_ string, m session.JournalMark) bool { return at.Sub(m.At) > subagentRunningFor })
+		s.Subagents[h.in.AgentID] = at
+		if mark.File != "" {
+			if s.SubagentFrom == nil {
+				s.SubagentFrom = map[string]session.JournalMark{}
+			}
+			s.SubagentFrom[h.in.AgentID] = mark
+		} else {
+			delete(s.SubagentFrom, h.in.AgentID)
+		}
+		pruneSubagents(s, at)
 		return nil
 	})
-	return from
 }
 
-// setSubagentFrom records mark as agent's start in s, or drops it when
-// mark is zero.
-func setSubagentFrom(s *session.State, agent string, mark session.JournalMark) {
-	if mark.File == "" {
-		delete(s.SubagentFrom, agent)
+// subagentStopped drops the hook's subagent from the session state
+// (SubagentStop): no longer running, its journal mark gone. Its answer is
+// decided by then, so it waits for a busy lock only while lockDeadline
+// leaves time, at most postToolUseLockWait; what a busy lock leaves, the
+// next start or stop prunes after subagentRunningFor.
+func (h *hookEnv) subagentStopped(lockDeadline time.Time) {
+	if h.in.AgentID == "" {
 		return
 	}
-	if s.SubagentFrom == nil {
-		s.SubagentFrom = map[string]session.JournalMark{}
-	}
-	s.SubagentFrom[agent] = mark
+	h.store.Retry = max(0, min(postToolUseLockWait, time.Until(lockDeadline)))
+	at := now()
+	h.updateSession(func(s *session.State) error {
+		delete(s.Subagents, h.in.AgentID)
+		delete(s.SubagentFrom, h.in.AgentID)
+		pruneSubagents(s, at)
+		return nil
+	})
+}
+
+// subagentFrom is the journal mark SubagentStart recorded for the hook's
+// subagent, read without the lock; zero when there is none.
+func (h *hookEnv) subagentFrom() session.JournalMark {
+	st, _ := h.store.Load(h.in.SessionID)
+	return st.SubagentFrom[h.in.AgentID]
+}
+
+// pruneSubagents drops from s the subagents, and their journal marks,
+// that started more than subagentRunningFor before at: their SubagentStop
+// never came (a crash, a kill) or could not write.
+func pruneSubagents(s *session.State, at time.Time) {
+	maps.DeleteFunc(s.Subagents, func(_ string, started time.Time) bool { return at.Sub(started) > subagentRunningFor })
+	maps.DeleteFunc(s.SubagentFrom, func(_ string, m session.JournalMark) bool { return at.Sub(m.At) > subagentRunningFor })
 }
 
 // subagentsRunning: a subagent of the session in st started less than

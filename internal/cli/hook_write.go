@@ -179,20 +179,26 @@ func (h *hookEnv) stop() []byte {
 
 // subagentStop queues the subagent's final report (waiting for the outbox
 // lock until lockDeadline at most), then runs the end-of-turn check for
-// the subagent, whose block is its answer.
+// the subagent, whose block is its answer. Only then does the subagent
+// leave the session state, and only when the check did not block: a
+// blocked subagent goes on, still running for memory_search, and its next
+// stop is checked from its start again.
 func (h *hookEnv) subagentStop(lockDeadline time.Time) []byte {
-	from := h.subagentRunning(false) // a helper agent too: its start was recorded
 	if !subagentRan(h.in) {
-		return nil // an internal helper agent (a tool-call summary): no transcript, no result, no report
-	}
-	h.updateSession(func(s *session.State) error { s.SubagentDone = true; return nil }) // the approval detector (read side)
-	h.queueSubagentReport(lockDeadline)
-	if paused, _ := session.Paused(h.dirs.SessionsDir(), h.in.SessionID); paused || h.in.AgentID == "" {
+		// An internal helper agent (a tool-call summary): no transcript, no
+		// result, no report; but its start was recorded.
+		h.subagentStopped(lockDeadline)
 		return nil
 	}
-	out := h.creditCheck(h.in.AgentID, from)
-	if out != nil && from.File != "" { // blocked: it goes on and stops again, checked from its start
-		h.updateSession(func(s *session.State) error { setSubagentFrom(s, h.in.AgentID, from); return nil })
+	h.store.Retry = postToolUseLockWait
+	h.updateSession(func(s *session.State) error { s.SubagentDone = true; return nil }) // the approval detector (read side)
+	h.queueSubagentReport(lockDeadline)
+	var out []byte
+	if paused, _ := session.Paused(h.dirs.SessionsDir(), h.in.SessionID); !paused && h.in.AgentID != "" {
+		out = h.creditCheck(h.in.AgentID, h.subagentFrom())
+	}
+	if out == nil {
+		h.subagentStopped(lockDeadline)
 	}
 	return out
 }

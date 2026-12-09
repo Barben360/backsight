@@ -160,6 +160,9 @@ func Decide(events []Event, p Params, now time.Time) (settled []Settled, late in
 				}
 			}
 		case "stop":
+			if e.Agent != "" && e.Outcome == "blocked" {
+				continue // a subagent goes on from a block: its credit may come seconds later
+			}
 			mark(marks.stopped, marks.stoppedAt, e)
 		case "forget":
 			for _, id := range e.IDs {
@@ -264,7 +267,10 @@ func mark(byTurn map[string]bool, at map[string]time.Time, e Event) {
 
 // declaredFor: s's agent declared it. The main agent declares its turn
 // with a credit in that turn; a subagent declares the shows before a
-// credit of its own, whatever turn either is filed under.
+// credit of its own, whatever turn either is filed under. A subagent's
+// credit is not bounded below by its start: an agent id used again in its
+// session would declare its earlier run's shows too (none was on a real
+// journal of 198 subagents).
 func (m *agentMarks) declaredFor(s *pendingShow, turn string) bool {
 	if s.Agent == "" {
 		return m.declared[s.session+"|"+turn]
@@ -276,8 +282,9 @@ func (m *agentMarks) declaredFor(s *pendingShow, turn string) bool {
 // overFor: s's turn is over. A main agent's show: a later turn of the
 // session began, or the main agent stopped in turn (a subagent's stop
 // does not end the main turn). A subagent's show: the subagent stopped at
-// or after it (a stop before it was a block it went on from); its
-// parent's next turn or stop does not end a subagent that runs on.
+// or after it, other than blocked (Decide leaves its blocked stops out:
+// it goes on from a block, as from a stop before the show); its parent's
+// next turn or stop does not end a subagent that runs on.
 func (m *agentMarks) overFor(s *pendingShow, turn string, turns []Event) bool {
 	if s.Agent != "" {
 		at, ok := m.stoppedAt[s.session+"|"+s.Agent]

@@ -11,10 +11,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Barben360/backsight/internal/feedback"
 	"github.com/Barben360/backsight/internal/recall"
 	"github.com/Barben360/backsight/internal/session"
+	"github.com/Barben360/backsight/internal/state"
 	"github.com/Barben360/backsight/internal/telemetry"
 	"github.com/Barben360/backsight/internal/testtool"
 )
@@ -679,8 +681,10 @@ func subagentStop(t *testing.T, home, sess, agent, parent string, active bool) (
 
 // A background subagent searches in its parent's turn t-1; the pointer
 // moves on to t-2 before it stops. Its check finds its shows from its
-// start all the same (issue 398) and blocks; once it declared (filed under
-// t-2), its next stop is declared, and its start is forgotten.
+// start all the same (issue 398) and blocks: the subagent stays running
+// (memory_search shows it whole hits) with its start kept. Once it
+// declared (filed under t-2), its next stop is declared, and it leaves the
+// session state.
 func TestSubagentStopFindsItsShowsAfterThePointerMoved(t *testing.T) {
 	home := hookHome(t)
 	showTurn(t, home, "s1", "t-1", 2, false)
@@ -696,6 +700,9 @@ func TestSubagentStopFindsItsShowsAfterThePointerMoved(t *testing.T) {
 	if d != "block" || !strings.Contains(reason, "\n- 0b4c2a52 ") {
 		t.Fatalf("subagent stop: %q %q", d, reason)
 	}
+	if st, _ := sessions(home).Load("s1"); st.SubagentFrom["a1"].File == "" || st.Subagents["a1"].IsZero() || !subagentsRunning(st, now()) {
+		t.Errorf("after a block: from %+v, subagents %v; want both kept", st.SubagentFrom, st.Subagents)
+	}
 	if err := j.Append(feedback.Event{Kind: "credit", Turn: "t-2", Agent: "a1", Verdict: "none"}); err != nil {
 		t.Fatal(err)
 	}
@@ -705,8 +712,38 @@ func TestSubagentStopFindsItsShowsAfterThePointerMoved(t *testing.T) {
 	if got := stopOutcomes(stopsOf(t, home, "s1")); got != "a1:blocked,a1:declared" {
 		t.Errorf("stops %s", got)
 	}
-	if st, _ := sessions(home).Load("s1"); len(st.SubagentFrom) != 0 {
-		t.Errorf("start kept after the last stop: %+v", st.SubagentFrom)
+	if st, _ := sessions(home).Load("s1"); len(st.SubagentFrom) != 0 || len(st.Subagents) != 0 {
+		t.Errorf("kept after the last stop: from %+v, subagents %v", st.SubagentFrom, st.Subagents)
+	}
+}
+
+// Once SubagentStop's answer is decided, dropping the subagent from the
+// session state never waits for a busy lock past the hook's budget: the
+// entries stay for the prune. With the lock free, both go.
+func TestSubagentStoppedNeverWaitsPastItsBudget(t *testing.T) {
+	home := hookHome(t)
+	showTurn(t, home, "s1", "t-1", 2, false)
+	fire(t, "subagent-start", map[string]any{"session_id": "s1", "agent_id": "a1", "agent_type": "general-purpose", "cwd": filepath.Join(home, "billing")})
+	in, _ := json.Marshal(map[string]any{"session_id": "s1", "agent_id": "a1", "cwd": filepath.Join(home, "billing")})
+	h, ok := newHookEnv(context.Background(), in, "")
+	if !ok {
+		t.Fatal("no hook env")
+	}
+	l, err := state.TryAcquire(filepath.Join(pathsOf(home).LocksDir(), "state-s1.lock"), "another hook")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waits := 0
+	session.OnLockWait = func() { waits++ }
+	t.Cleanup(func() { session.OnLockWait = nil })
+	h.subagentStopped(now().Add(-time.Second)) // the budget is spent
+	if st, _ := sessions(home).Load("s1"); waits != 0 || st.SubagentFrom["a1"].File == "" || st.Subagents["a1"].IsZero() {
+		t.Errorf("busy lock: %d waits, from %+v, subagents %v; want none and both kept", waits, st.SubagentFrom, st.Subagents)
+	}
+	_ = l.Release()
+	h.subagentStopped(now().Add(-time.Second))
+	if st, _ := sessions(home).Load("s1"); len(st.SubagentFrom) != 0 || len(st.Subagents) != 0 {
+		t.Errorf("free lock: from %+v, subagents %v; want both gone", st.SubagentFrom, st.Subagents)
 	}
 }
 

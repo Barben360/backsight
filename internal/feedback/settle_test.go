@@ -966,8 +966,9 @@ func TestASubagentsDeclarationIsItsOwnAndComesAfter(t *testing.T) {
 
 // A subagent's show waits for its own stop, after it, whatever turns its
 // parent begins meanwhile: a stop before the show (a block it went on
-// from), the main agent's stop or a later turn do not end it. With no stop
-// it settles once OpenTurnLimit old.
+// from), a blocked stop after it (its credit may follow seconds later),
+// the main agent's stop or a later turn do not end it. With no stop it
+// settles once OpenTurnLimit old.
 func TestASubagentsShowWaitsForItsOwnStop(t *testing.T) {
 	events := []Event{
 		evTurn("s1", "p1", 0),
@@ -977,6 +978,8 @@ func TestASubagentsShowWaitsForItsOwnStop(t *testing.T) {
 		evShows("s1", "p1", "a2", "search", 2, Item{ID: "done", Rank: 1}),
 		evTurn("s1", "p2", 5),
 		evStop("s1", "p2", "a2", "undeclared", 8),
+		evShows("s1", "p2", "a3", "search", 6, Item{ID: "held", Rank: 1}),
+		evStop("s1", "p2", "a3", "blocked", 7),
 	}
 	decided := func(m int) []string {
 		got, _ := Decide(events, testParams, at(m))
@@ -990,7 +993,22 @@ func TestASubagentsShowWaitsForItsOwnStop(t *testing.T) {
 	if got := decided(40); !slices.Equal(got, []string{"done"}) {
 		t.Errorf("40 min: decided %v, want done only", got)
 	}
-	if got := decided(125); !slices.Equal(got, []string{"done", "open"}) {
-		t.Errorf("2 h: decided %v, want both", got)
+	if got := decided(127); !slices.Equal(got, []string{"done", "held", "open"}) {
+		t.Errorf("2 h: decided %v, want all three", got)
+	}
+}
+
+// A subagent's credit and stop at its show's very instant declare it and
+// end its turn: "at or after" holds at equal times.
+func TestASubagentsCreditAndStopAtTheShowsInstant(t *testing.T) {
+	events := []Event{
+		evTurn("s1", "p1", 0),
+		evShows("s1", "p1", "a1", "search", 2, Item{ID: "m1", Rank: 1}),
+		evCredit("s1", "p1", "a1", "none", 2),
+		evStop("s1", "p1", "a1", "declared", 2),
+	}
+	got, _ := Decide(events, testParams, at(40))
+	if o := outcomes(got); len(got) != 1 || o[key("s1", "p1", 2, "m1")] != OutcomeMiss {
+		t.Errorf("got %+v, want m1 settled a confident miss", got)
 	}
 }
