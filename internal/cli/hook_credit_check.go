@@ -7,6 +7,7 @@ import (
 	"github.com/Barben360/backsight/internal/feedback"
 	"github.com/Barben360/backsight/internal/harness"
 	"github.com/Barben360/backsight/internal/instructions"
+	"github.com/Barben360/backsight/internal/session"
 	"github.com/Barben360/backsight/internal/telemetry"
 )
 
@@ -17,10 +18,18 @@ import (
 
 const stopReasonChars = 60 // a memory's text in the reason
 
+// stopNoShows: a subagent's stop whose check found nothing shown to it,
+// journaled (never in telemetry) so that a subagent never asked can be
+// told from one never recorded.
+const stopNoShows = "no_shows"
+
 // creditCheck is the answer that ends agent's turn ("" is the main agent):
 // a block asking for the declaration, or nothing. It journals the outcome
-// of every turn that showed memories.
-func (h *hookEnv) creditCheck(agent string) []byte {
+// of every turn that showed memories, and a subagent's stop that found
+// none. The main agent's turn is the pointer's; a subagent's runs from
+// from, where the journal stood at its SubagentStart (issue 398: its
+// parent's turn may have moved on since), else from the pointer's turn.
+func (h *hookEnv) creditCheck(agent string, from session.JournalMark) []byte {
 	if !h.feedbackOn() {
 		return nil
 	}
@@ -28,27 +37,39 @@ func (h *hookEnv) creditCheck(agent string) []byte {
 	if !ok {
 		return nil // no turn began under the journal: nothing it showed is known
 	}
+	file, offset := t.File, t.Offset
+	if agent != "" && from.File != "" {
+		file, offset = from.File, from.Offset
+	}
 	mode := h.cfg.Feedback.StopCheck
-	events, _, err := feedback.ReadSince(t.File, t.Offset)
+	events, _, err := feedback.ReadSince(file, offset)
 	if err != nil {
 		h.feedbackError(telemetry.FeedbackReasonJournalRead, err)
 		h.journalStop(t.ID, agent, "check_skipped", mode, 0, nil, false)
 		return nil
 	}
-	// The briefing is shown before the first prompt: the first turn's.
-	c := feedback.CheckTurn(events, h.in.SessionID, t.ID, agent, agent == "" && t.N == 1 && !t.Machine)
+	var c feedback.Check
+	if agent == "" {
+		// The briefing is shown before the first prompt: the first turn's.
+		c = feedback.CheckTurn(events, h.in.SessionID, t.ID, agent, t.N == 1 && !t.Machine)
+	} else {
+		c = feedback.CheckAgent(events, h.in.SessionID, agent)
+	}
 	ids := shownIDs(c.Shown)
 	// A briefing page alone asks for nothing: it can be credited, but it
 	// holds no turn (decision 0083 C8).
 	if !slices.ContainsFunc(ids, func(id string) bool { return !feedback.IsBriefingPage(id) }) {
+		if agent != "" { // for diagnosis: a subagent's stop is always journaled
+			h.feedbackError(telemetry.FeedbackReasonJournalWrite, h.journal.Append(feedback.Event{Kind: "stop", Turn: t.ID, Agent: agent, Outcome: stopNoShows, StopCheck: mode}))
+		}
 		return nil
 	}
 	reply := h.in.LastAssistantMessage
 	texts := h.shownTexts()
 	var outcome string
 	switch {
-	case mode == "off" || t.Machine || h.cfg.Privacy.SkipsEntrypoint(parentEntrypoint(h.in.TranscriptPath)):
-		outcome = "check_skipped" // a machine message's turn, or a headless or SDK session: no one to ask
+	case mode == "off" || (agent == "" && t.Machine) || h.cfg.Privacy.SkipsEntrypoint(parentEntrypoint(h.in.TranscriptPath)):
+		outcome = "check_skipped" // a machine message's turn (a subagent's is its own), or a headless or SDK session: no one to ask
 	case c.Declared:
 		outcome = "declared"
 	case h.in.StopHookActive || c.Blocked:

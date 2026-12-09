@@ -174,14 +174,14 @@ func (h *hookEnv) stop() []byte {
 	if ev.N > 0 {
 		h.tw.Emit(ev)
 	}
-	return h.creditCheck("")
+	return h.creditCheck("", session.JournalMark{})
 }
 
 // subagentStop queues the subagent's final report (waiting for the outbox
 // lock until lockDeadline at most), then runs the end-of-turn check for
 // the subagent, whose block is its answer.
 func (h *hookEnv) subagentStop(lockDeadline time.Time) []byte {
-	h.subagentRunning(false) // a helper agent too: its start was recorded
+	from := h.subagentRunning(false) // a helper agent too: its start was recorded
 	if !subagentRan(h.in) {
 		return nil // an internal helper agent (a tool-call summary): no transcript, no result, no report
 	}
@@ -190,7 +190,11 @@ func (h *hookEnv) subagentStop(lockDeadline time.Time) []byte {
 	if paused, _ := session.Paused(h.dirs.SessionsDir(), h.in.SessionID); paused || h.in.AgentID == "" {
 		return nil
 	}
-	return h.creditCheck(h.in.AgentID) // a subagent runs inside its parent's turn
+	out := h.creditCheck(h.in.AgentID, from)
+	if out != nil && from.File != "" { // blocked: it goes on and stops again, checked from its start
+		h.updateSession(func(s *session.State) error { setSubagentFrom(s, h.in.AgentID, from); return nil })
+	}
+	return out
 }
 
 // queueSubagentReport queues the subagent's final report as a document

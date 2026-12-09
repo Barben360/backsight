@@ -892,3 +892,105 @@ func TestUsedLaterKeepsUnknownAndCountsTheShowsInstant(t *testing.T) {
 		t.Errorf("credit at the show's instant: got %v, want %v", o, want)
 	}
 }
+
+// A background subagent searches in its parent's turn p1; the pointer
+// moves on (a task notification's machine turn p2) before it declares, so
+// its credit and its stop are filed under p2. The subagent declared its
+// shows all the same (issue 398): a none makes its top-ranked shows
+// confident misses, a used credit credits its memory.
+func TestASubagentDeclaresAcrossItsParentsTurns(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		credit Event
+		want   map[string]string
+	}{
+		{"none", evCredit("s1", "p2", "a1", "none", 6), map[string]string{
+			key("s1", "p1", 1, "r1"): OutcomeMiss, key("s1", "p1", 1, "r2"): OutcomeMiss, key("s1", "p1", 1, "r3"): OutcomeShown}},
+		{"used", evCredit("s1", "p2", "a1", "used", 6, "r2"), map[string]string{
+			key("s1", "p1", 1, "r1"): OutcomeMiss, key("s1", "p1", 1, "r2"): OutcomeCredit, key("s1", "p1", 1, "r3"): OutcomeShown}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			events := []Event{
+				evTurn("s1", "p1", 0),
+				evShows("s1", "p1", "a1", "search", 1, Item{ID: "r1", Rank: 1}, Item{ID: "r2", Rank: 2}, Item{ID: "r3", Rank: 3}),
+				{Kind: "turn", Session: "s1", Turn: "p2", Machine: true, TS: at(5)},
+				c.credit,
+				evStop("s1", "p2", "a1", "declared", 7),
+			}
+			got, _ := Decide(events, testParams, at(40))
+			if o := outcomes(got); !maps.Equal(o, c.want) {
+				t.Errorf("got %v, want %v", o, c.want)
+			}
+		})
+	}
+}
+
+// A subagent's declaration covers only its own shows made before it: a
+// credit before a show, another subagent's credit, or the main agent's
+// leave the show unknown. The main agent still declares per turn: its
+// credit in a later turn does not declare an earlier turn's show.
+func TestASubagentsDeclarationIsItsOwnAndComesAfter(t *testing.T) {
+	events := []Event{
+		evTurn("s1", "p1", 0),
+		// a1 credits, then searches again and stops without declaring.
+		evCredit("s1", "p1", "a1", "none", 1),
+		evShows("s1", "p1", "a1", "search", 2, Item{ID: "after", Rank: 1}),
+		evStop("s1", "p1", "a1", "undeclared", 3),
+		// a2 and a3 search side by side; only a3 declares.
+		evShows("s1", "p1", "a2", "search", 2, Item{ID: "a2top", Rank: 1}),
+		evShows("s1", "p1", "a3", "search", 2, Item{ID: "a3top", Rank: 1}),
+		{Kind: "turn", Session: "s1", Turn: "p2", Machine: true, TS: at(5)},
+		evCredit("s1", "p2", "a3", "none", 6),
+		evStop("s1", "p2", "a2", "undeclared", 7),
+		evStop("s1", "p2", "a3", "declared", 7),
+		// The main agent's show of p1, declared only in p2.
+		evShows("s1", "p1", "", "prompt", 1, Item{ID: "main", Rank: 1}),
+		evCredit("s1", "p2", "", "none", 8),
+		// The main agent's declaration declares no subagent's show.
+		evShows("s1", "p2", "a4", "search", 6, Item{ID: "a4top", Rank: 1}),
+		evStop("s1", "p2", "a4", "undeclared", 9),
+		evTurn("s1", "p3", 10),
+	}
+	got, _ := Decide(events, testParams, at(60))
+	want := map[string]string{
+		key("s1", "p1", 2, "after"): OutcomeUnknown,
+		key("s1", "p1", 2, "a2top"): OutcomeUnknown,
+		key("s1", "p1", 2, "a3top"): OutcomeMiss,
+		key("s1", "p1", 1, "main"):  OutcomeUnknown,
+		key("s1", "p2", 6, "a4top"): OutcomeUnknown,
+	}
+	if o := outcomes(got); !maps.Equal(o, want) {
+		t.Errorf("got %v, want %v", o, want)
+	}
+}
+
+// A subagent's show waits for its own stop, after it, whatever turns its
+// parent begins meanwhile: a stop before the show (a block it went on
+// from), the main agent's stop or a later turn do not end it. With no stop
+// it settles once OpenTurnLimit old.
+func TestASubagentsShowWaitsForItsOwnStop(t *testing.T) {
+	events := []Event{
+		evTurn("s1", "p1", 0),
+		evStop("s1", "p1", "a1", "blocked", 1),
+		evShows("s1", "p1", "a1", "search", 2, Item{ID: "open", Rank: 1}),
+		evStop("s1", "p1", "", "declared", 3),
+		evShows("s1", "p1", "a2", "search", 2, Item{ID: "done", Rank: 1}),
+		evTurn("s1", "p2", 5),
+		evStop("s1", "p2", "a2", "undeclared", 8),
+	}
+	decided := func(m int) []string {
+		got, _ := Decide(events, testParams, at(m))
+		var ids []string
+		for _, s := range got {
+			ids = append(ids, s.ID)
+		}
+		slices.Sort(ids)
+		return ids
+	}
+	if got := decided(40); !slices.Equal(got, []string{"done"}) {
+		t.Errorf("40 min: decided %v, want done only", got)
+	}
+	if got := decided(125); !slices.Equal(got, []string{"done", "open"}) {
+		t.Errorf("2 h: decided %v, want both", got)
+	}
+}

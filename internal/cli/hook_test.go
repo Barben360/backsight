@@ -347,6 +347,12 @@ func TestMainStopIgnoresSubagentShows(t *testing.T) {
 		"transcript_path": subagentTranscript(t, "s1", "a2"), "last_assistant_message": "report"}); out != nil {
 		t.Errorf("a2 answered %s", out)
 	}
+	// journaled all the same, for diagnosis (issue 398); the main agent's
+	// stop that found nothing still journals nothing
+	stopHook(t, "stop", map[string]any{"session_id": "s1", "cwd": home, "last_assistant_message": "done"})
+	if got := stopOutcomes(stopsOf(t, home, "s1")); got != "a1:blocked,a2:no_shows" {
+		t.Errorf("stops %s", got)
+	}
 }
 
 // The briefing, shown before the first prompt, is asked about at the end
@@ -656,6 +662,110 @@ func TestSubagentStopBlocksOnlyAnUndeclaredSubagentOnce(t *testing.T) {
 		t.Errorf("declared subagent answered %s", out)
 	}
 	if got := stopOutcomes(stopsOf(t, home, "s1")); got != "a1:undeclared,a2:declared" {
+		t.Errorf("stops %s", got)
+	}
+}
+
+// subagentStop runs SubagentStop for agent of sess, its parent's
+// transcript at parent ("" for one of an interactive session).
+func subagentStop(t *testing.T, home, sess, agent, parent string, active bool) (decision, reason string, out []byte) {
+	t.Helper()
+	if parent == "" {
+		parent = subagentTranscript(t, sess, agent)
+	}
+	return stopHook(t, "subagent-stop", map[string]any{"session_id": sess, "agent_id": agent, "cwd": filepath.Join(home, "billing"),
+		"transcript_path": parent, "stop_hook_active": active, "last_assistant_message": "report"})
+}
+
+// A background subagent searches in its parent's turn t-1; the pointer
+// moves on to t-2 before it stops. Its check finds its shows from its
+// start all the same (issue 398) and blocks; once it declared (filed under
+// t-2), its next stop is declared, and its start is forgotten.
+func TestSubagentStopFindsItsShowsAfterThePointerMoved(t *testing.T) {
+	home := hookHome(t)
+	showTurn(t, home, "s1", "t-1", 2, false)
+	fire(t, "subagent-start", map[string]any{"session_id": "s1", "agent_id": "a1", "agent_type": "general-purpose", "cwd": filepath.Join(home, "billing")})
+	st, _ := sessions(home).Load("s1")
+	if m := st.SubagentFrom["a1"]; m.File == "" {
+		t.Fatalf("no journal mark at SubagentStart: %+v", st.SubagentFrom)
+	}
+	j := feedback.NewJournal(pathsOf(home).FeedbackDir(), feedback.Common{Session: "s1", Project: "billing"})
+	journalShow(t, j, "t-1", "a1", "search", stopIDA)
+	showTurn(t, home, "s1", "t-2", 2, false)
+	d, reason, _ := subagentStop(t, home, "s1", "a1", "", false)
+	if d != "block" || !strings.Contains(reason, "\n- 0b4c2a52 ") {
+		t.Fatalf("subagent stop: %q %q", d, reason)
+	}
+	if err := j.Append(feedback.Event{Kind: "credit", Turn: "t-2", Agent: "a1", Verdict: "none"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, out := subagentStop(t, home, "s1", "a1", "", true); out != nil {
+		t.Errorf("declared subagent answered %s", out)
+	}
+	if got := stopOutcomes(stopsOf(t, home, "s1")); got != "a1:blocked,a1:declared" {
+		t.Errorf("stops %s", got)
+	}
+	if st, _ := sessions(home).Load("s1"); len(st.SubagentFrom) != 0 {
+		t.Errorf("start kept after the last stop: %+v", st.SubagentFrom)
+	}
+}
+
+// A subagent that started during a machine turn of its parent is asked
+// all the same: the parent's machine message is no one's turn to skip.
+// A subagent of a headless or SDK session still is not.
+func TestSubagentStopIgnoresItsParentsMachineTurn(t *testing.T) {
+	home := hookHome(t)
+	showTurn(t, home, "s1", "t-m", 2, true)
+	fire(t, "subagent-start", map[string]any{"session_id": "s1", "agent_id": "a1", "agent_type": "general-purpose", "cwd": filepath.Join(home, "billing")})
+	j := feedback.NewJournal(pathsOf(home).FeedbackDir(), feedback.Common{Session: "s1", Project: "billing"})
+	journalShow(t, j, "t-m", "a1", "search", stopIDA)
+	if d, _, _ := subagentStop(t, home, "s1", "a1", "", false); d != "block" {
+		t.Errorf("subagent of a machine turn: %q", d)
+	}
+	if got := stopOutcomes(stopsOf(t, home, "s1")); got != "a1:blocked" {
+		t.Errorf("s1 stops %s", got)
+	}
+
+	dir := t.TempDir()
+	parent := filepath.Join(dir, "s2.jsonl")
+	_ = os.WriteFile(parent, []byte(`{"type":"user","uuid":"u1","sessionId":"s2","cwd":"/w","entrypoint":"sdk-cli","message":{"role":"user","content":"cron"}}`+"\n"), 0o600)
+	_ = os.MkdirAll(filepath.Join(dir, "s2", "subagents"), 0o700)
+	_ = os.WriteFile(filepath.Join(dir, "s2", "subagents", "agent-a2.jsonl"), []byte(`{"type":"assistant"}`+"\n"), 0o600)
+	showTurn(t, home, "s2", "u-2", 2, false)
+	fire(t, "subagent-start", map[string]any{"session_id": "s2", "agent_id": "a2", "agent_type": "general-purpose", "cwd": filepath.Join(home, "billing")})
+	j2 := feedback.NewJournal(pathsOf(home).FeedbackDir(), feedback.Common{Session: "s2", Project: "billing"})
+	journalShow(t, j2, "u-2", "a2", "search", stopIDA)
+	if _, _, out := subagentStop(t, home, "s2", "a2", parent, false); out != nil {
+		t.Errorf("subagent of a headless session answered %s", out)
+	}
+	if got := stopOutcomes(stopsOf(t, home, "s2")); got != "a2:check_skipped" {
+		t.Errorf("s2 stops %s", got)
+	}
+}
+
+// Two subagents of one session, side by side: each is checked on its own
+// shows and its own declaration, never the other's.
+func TestSubagentChecksDoNotMix(t *testing.T) {
+	home := hookHome(t)
+	showTurn(t, home, "s1", "t-1", 2, false)
+	for _, a := range []string{"a1", "a2"} {
+		fire(t, "subagent-start", map[string]any{"session_id": "s1", "agent_id": a, "agent_type": "general-purpose", "cwd": filepath.Join(home, "billing")})
+	}
+	j := feedback.NewJournal(pathsOf(home).FeedbackDir(), feedback.Common{Session: "s1", Project: "billing"})
+	journalShow(t, j, "t-1", "a1", "search", stopIDA)
+	journalShow(t, j, "t-1", "a2", "search", stopIDB)
+	showTurn(t, home, "s1", "t-2", 2, true)
+	if err := j.Append(feedback.Event{Kind: "credit", Turn: "t-2", Agent: "a2", Verdict: "none"}); err != nil {
+		t.Fatal(err)
+	}
+	d, reason, _ := subagentStop(t, home, "s1", "a1", "", false)
+	if d != "block" || !strings.Contains(reason, "0b4c2a52") || strings.Contains(reason, shortID(stopIDB)) {
+		t.Errorf("a1: %q %q", d, reason)
+	}
+	if _, _, out := subagentStop(t, home, "s1", "a2", "", false); out != nil {
+		t.Errorf("declared a2 answered %s", out)
+	}
+	if got := stopOutcomes(stopsOf(t, home, "s1")); got != "a1:blocked,a2:declared" {
 		t.Errorf("stops %s", got)
 	}
 }

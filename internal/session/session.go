@@ -83,6 +83,20 @@ type State struct {
 	// memory server cannot tell a subagent's call from the main agent's:
 	// while one runs, memory_search shows every hit whole.
 	Subagents map[string]time.Time `json:"subagents,omitempty"`
+	// SubagentFrom: where the feedback journal stood when each subagent
+	// of this session started, by agent id: its SubagentStop check reads
+	// its shows from there, whatever turn its parent has moved to (issue
+	// 398). Kept past a stop that blocks, since the subagent goes on and
+	// stops again; dropped at its last stop, or 12 hours after it began.
+	SubagentFrom map[string]JournalMark `json:"subagent_from,omitempty"`
+}
+
+// JournalMark is a position in the feedback journal (a month file and a
+// byte offset in it) and when it was taken.
+type JournalMark struct {
+	File   string    `json:"file"`
+	Offset int64     `json:"offset"`
+	At     time.Time `json:"at"`
 }
 
 // maxShownTexts bounds ShownTexts: a turn shows a dozen memories at most.
