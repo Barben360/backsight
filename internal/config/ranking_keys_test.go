@@ -6,13 +6,14 @@ import (
 	"testing"
 )
 
-// recall.date_tiebreak and recall.prompt_skip_kinds: on by default, each
+// recall.date_tiebreak and recall.prompt_skip_kinds: the tie-break on and
+// the skip off by default (an empty list, not unset), each
 // switched off by its zero value, out of range or unknown values refused
 // with their key.
 func TestRankingKeys(t *testing.T) {
 	def := Default(dirs, "/home/u").Recall
-	if def.DateTiebreak != 0.01 || !slices.Equal(def.PromptSkipKinds, []string{"state"}) {
-		t.Errorf("defaults %v %v, want 0.01 [state]", def.DateTiebreak, def.PromptSkipKinds)
+	if def.DateTiebreak != 0.01 || def.PromptSkipKinds == nil || len(def.PromptSkipKinds) != 0 {
+		t.Errorf("defaults %v %#v, want 0.01 []", def.DateTiebreak, def.PromptSkipKinds)
 	}
 	cfg, err := Load(write(t, "schema_version = 1\n[recall]\ndate_tiebreak = 0\nprompt_skip_kinds = []\n"), dirs, "/home/u")
 	if err != nil || cfg.Recall.DateTiebreak != 0 || len(cfg.Recall.PromptSkipKinds) != 0 {

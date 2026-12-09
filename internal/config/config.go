@@ -261,7 +261,9 @@ type Recall struct {
 	DateTiebreak float64 `toml:"date_tiebreak" json:"date_tiebreak"`
 	// PromptSkipKinds: a memory whose every known kind is listed is left
 	// out of the recalls injected unasked (prompt, gate, failure), never
-	// out of searches or the briefing (decision 0096 §3); [] is off.
+	// out of searches or the briefing (decision 0096 §3); [] is off, the
+	// default: on the nDCG@3 replay the states it left out were mostly
+	// current and useful (issue 391).
 	PromptSkipKinds []string `toml:"prompt_skip_kinds" json:"prompt_skip_kinds"`
 }
 
@@ -425,7 +427,7 @@ func Default(d paths.Dirs, home string) Config {
 		Recall: Recall{MinScore: 0.5, GlobalMinScore: 0.6, StoreSimilarMinScore: 0.8, StoreCorrectionMinScore: 0.6, PromptHits: 3, PromptHitsMax: 5, PromptConfidentScore: 0.8, QueryChars: 300, PromptChars: 1500, MinGap: 3,
 			RecallMinChars: 60, ReminderMinChars: 40, QuietPrompts: 3, StickyMax: 3, StickyBypass: 0.97,
 			StickyWindowH: 24, ProjectBoost: 0.05, SessionBudgetChars: 6000, Briefing: "model", BriefingRefreshInterval: Hours(6),
-			DateTiebreak: 0.01, PromptSkipKinds: []string{"state"}},
+			DateTiebreak: 0.01, PromptSkipKinds: []string{}},
 		LLM:        LLM{Provider: "deepseek", Model: "deepseek-flash", Currency: "USD"},
 		Embeddings: Embeddings{Preset: "multilingual"},
 		Network:    Network{Exposure: "loopback", BreakerFailures: 3, BreakerPauseMin: 5},
