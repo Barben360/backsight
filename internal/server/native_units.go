@@ -530,6 +530,9 @@ func (n Native) start(ctx context.Context, restart bool) error {
 	if err := n.fsyncOrStop(ctx); err != nil {
 		return err
 	}
+	if err := n.maintainPostgres(ctx); err != nil {
+		return err
+	}
 	if err := h.StartAPI(ctx, apiRestart); err != nil {
 		return err
 	}

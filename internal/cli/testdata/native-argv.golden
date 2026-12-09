@@ -102,6 +102,8 @@
 "systemctl" "--user" "enable" "--now" "backsight-db.service"
 "<home>/backsight/data/server/native/home/.pg0/installation/18.7.0/bin/psql" "-h" "127.0.0.1" "-p" "<pgport>" "-U" "hindsight" "-d" "hindsight" "-At" "-v" "ON_ERROR_STOP=1" "-c" "select 1"
 "<home>/backsight/data/server/native/home/.pg0/installation/18.7.0/bin/psql" "-h" "127.0.0.1" "-p" "<pgport>" "-U" "hindsight" "-d" "hindsight" "-At" "-v" "ON_ERROR_STOP=1" "-c" "SHOW fsync"
+"<home>/backsight/data/server/native/home/.pg0/installation/18.7.0/bin/psql" "-d" "hindsight" "-At" "-v" "ON_ERROR_STOP=1" "-c" "SELECT e.extversion || ' ' || a.default_version FROM pg_extension e\nJOIN pg_available_extensions a ON a.name = e.extname WHERE e.extname = 'vector'"
+"<home>/backsight/data/server/native/home/.pg0/installation/18.7.0/bin/psql" "-d" "hindsight" "-At" "-v" "ON_ERROR_STOP=1" "-c" "SET statement_timeout = '1800s'" "-c" "ALTER EXTENSION vector UPDATE"
 "systemctl" "--user" "enable" "backsight-server.service"
 "systemctl" "--user" "restart" "backsight-server.service"
 # uninstall --delete-data --answer confirm_bank=backsight

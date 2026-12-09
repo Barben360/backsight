@@ -50,6 +50,10 @@ type nativeDBTools struct {
 	restores   []int // rows of each dump restored into the server's database
 	lose       int   // the next restores into the server's database lose one row each
 	failLoad   int   // the next pg_restore into the server's database fail (after dropdb)
+	// vector is pgvector's installed and default versions ("": 0.8.5,
+	// pg0 0.15.2's, behind 0.8.7); failReindex fails a REINDEX.
+	vector      string
+	failReindex bool
 }
 
 func (f *nativeDBTools) Run(_ context.Context, env []string, _ io.Reader, path string, args ...string) ([]byte, error) {
@@ -95,7 +99,20 @@ func (f *nativeDBTools) Run(_ context.Context, env []string, _ io.Reader, path s
 		if live && !f.up {
 			return nil, errors.New("psql: error: connection to server at \"127.0.0.1\" failed: Connection refused")
 		}
+		if slices.Contains(args, "ALTER EXTENSION vector UPDATE") {
+			f.vector = "0.8.7 0.8.7"
+		}
+		if f.failReindex && slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "REINDEX") }) {
+			return nil, errors.New("exit status 1: ERROR:  could not create unique index")
+		}
 		switch {
+		case strings.Contains(last, "FROM pg_index"):
+			return []byte("public.idx_memory_units_text_trgm\n"), nil
+		case strings.Contains(last, "pg_available_extensions"):
+			if f.vector == "" {
+				f.vector = "0.8.5 0.8.7"
+			}
+			return []byte(f.vector + "\n"), nil
 		case last == "select 1":
 			return []byte("1\n"), nil
 		case last == "SHOW fsync":

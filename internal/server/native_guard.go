@@ -223,7 +223,9 @@ func (n Native) ensureInstance(ctx context.Context) error {
 		}
 		return fmt.Errorf("recording the new native database's identity: %w", err)
 	}
-	return nil
+	// Created on this binary's PostgreSQL: nothing to bring up to it
+	// (maintainPostgres).
+	return n.markMaintained()
 }
 
 // guardStart is what Start and StartDatabase do before the db unit: the

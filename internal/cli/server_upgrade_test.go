@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"github.com/Barben360/backsight/internal/config"
 	"github.com/Barben360/backsight/internal/output"
 	"github.com/Barben360/backsight/internal/server"
+	"github.com/Barben360/backsight/internal/server/nativelock"
 	"github.com/Barben360/backsight/internal/state"
 	"github.com/Barben360/backsight/internal/testtool"
 )
@@ -67,7 +69,9 @@ type upgradeEnvelope struct {
 		Epoch      *struct {
 			Epoch int `json:"epoch"`
 		} `json:"epoch"`
-		Steps []step `json:"steps"`
+		Steps    []step                `json:"steps"`
+		Postgres *server.PGMaintenance `json:"postgres"`
+		Removed  []string              `json:"removed_postgres"`
 	} `json:"data"`
 }
 
@@ -449,6 +453,12 @@ func nativeUpgradeSetup(t *testing.T) nativeUpgradeHost {
 	for _, v := range []string{nativeOld, nativeOlder} {
 		completeVenv(t, n, v)
 	}
+	// The PostgreSQL the older backsight ran (pg0 0.15.2's), beside the
+	// pinned one the upgrade unpacks; the database was last run on it
+	// (no maintenance mark).
+	if err := os.MkdirAll(filepath.Join(oldPostgres(n), "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.RemoveAll(n.VenvDir(n.Version())); err != nil { // the pin's: the upgrade fetches it
 		t.Fatal(err)
 	}
@@ -475,6 +485,30 @@ func nativeUpgradeSetup(t *testing.T) nativeUpgradeHost {
 	}
 	h.sys.calls, h.sys.restarts, h.tools.calls = nil, nil, nil
 	return h
+}
+
+// oldPostgres is the installation an older backsight's pg0 unpacked.
+func oldPostgres(n server.Native) string {
+	return filepath.Join(n.Home(), ".pg0", "installation", "18.1.0")
+}
+
+// maintStatements are the statements of the psql calls that brought the
+// database up to the new PostgreSQL.
+func (h nativeUpgradeHost) maintStatements() []string {
+	h.tools.mu.Lock()
+	defer h.tools.mu.Unlock()
+	var out []string
+	for _, c := range h.tools.calls {
+		if !strings.Contains(c, "/psql ") {
+			continue
+		}
+		for _, s := range []string{"REINDEX INDEX public.idx_memory_units_text_trgm", "ANALYZE", "ALTER EXTENSION vector UPDATE"} {
+			if strings.Contains(c, "-c "+s) {
+				out = append(out, s)
+			}
+		}
+	}
+	return out
 }
 
 func (h nativeUpgradeHost) deployed(t *testing.T) string {
@@ -534,6 +568,51 @@ func TestNativeUpgradeInstallsBesideAndSwitches(t *testing.T) {
 	if state.RestoreIncomplete(pathsOf(h.home)) {
 		t.Error("marker left")
 	}
+	// Issue 412: the database, last run on PostgreSQL 18.1, is brought up
+	// to the new one once (its GIN indexes rebuilt, analyzed, pgvector
+	// updated), and the old installation goes once the upgrade passed.
+	want := []string{"REINDEX INDEX public.idx_memory_units_text_trgm", "ANALYZE", "ALTER EXTENSION vector UPDATE"}
+	if got := h.maintStatements(); !slices.Equal(got, want) {
+		t.Errorf("maintenance %q, want %q", got, want)
+	}
+	if p := env.Data.Postgres; p == nil || p.To != nativelock.PGInstallation || !slices.Equal(p.Reindexed, []string{"public.idx_memory_units_text_trgm"}) ||
+		!p.Analyzed || p.Vector != "0.8.5 → 0.8.7" {
+		t.Errorf("postgres %+v", env.Data.Postgres)
+	}
+	if !slices.ContainsFunc(env.Data.Steps, func(s step) bool {
+		return s.Name == "postgres" && s.Status == "done" && strings.Contains(s.Detail, "1 indexes rebuilt")
+	}) {
+		t.Errorf("no postgres step: %+v", env.Data.Steps)
+	}
+	if _, err := os.Stat(oldPostgres(h.n)); !errors.Is(err, fs.ErrNotExist) || !slices.Equal(env.Data.Removed, []string{oldPostgres(h.n)}) {
+		t.Errorf("the old installation: %v, removed %q", err, env.Data.Removed)
+	}
+	if _, err := os.Stat(filepath.Join(h.n.Home(), ".pg0", "installation", nativelock.PGInstallation, "bin", "postgres")); err != nil {
+		t.Errorf("the current installation: %v", err)
+	}
+
+	// Once: another upgrade (the server put back on the old venv) runs on
+	// a database already brought up to it.
+	sec, err := config.LoadSecrets(pathsOf(h.home).SecretsFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := renderOn(h.n.WithVersion(nativeOld), sec, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.n.WithVersion(nativeOld).Write(files); err != nil {
+		t.Fatal(err)
+	}
+	h.tools.calls = nil
+	code, out, errOut = run(t, "server", "upgrade", "--allow-unordered", "--json")
+	env = decodeUpgrade(t, out)
+	if code != output.OK || !env.OK {
+		t.Fatalf("second upgrade: exit %d\n%s%s", code, out, errOut)
+	}
+	if got := h.maintStatements(); len(got) != 0 || env.Data.Postgres != nil {
+		t.Errorf("the second upgrade ran %q, reported %+v", got, env.Data.Postgres)
+	}
 }
 
 // A new version whose smoke fails: the unit is pointed back at the old
@@ -572,6 +651,47 @@ func TestNativeUpgradeRollsBackToTheOldVenv(t *testing.T) {
 	}
 	if state.RestoreIncomplete(pathsOf(h.home)) {
 		t.Error("marker left after a finished rollback")
+	}
+	// The previous backsight (update apply puts it back) runs the old
+	// PostgreSQL: it stays.
+	if _, err := os.Stat(oldPostgres(h.n)); err != nil || len(env.Data.Removed) != 0 {
+		t.Errorf("the old installation after a rollback: %v, removed %q", err, env.Data.Removed)
+	}
+}
+
+// Issue 412: a rebuild that fails fails the start: the upgrade rolls
+// back as any start failure does (the verified safety dump restored, the
+// old venv running, exit 30), the old PostgreSQL kept, and the database
+// not marked, so the next upgrade rebuilds it again; the rollback's own
+// start rebuilds nothing.
+func TestNativeUpgradeMaintenanceFailureRollsBack(t *testing.T) {
+	testtool.SkipWindows(t, "linux-only: fakes the Linux native runtime (systemd units, its layout and tools); Windows' upgrade orchestration is covered by Task 14's chain")
+	h := nativeUpgradeSetup(t)
+	h.tools.failReindex = true
+	code, out, errOut := run(t, "server", "upgrade", "--allow-unordered", "--json")
+	env := decodeUpgrade(t, out)
+	if code != output.RolledBack || !env.Data.RolledBack || env.Error == nil || !strings.Contains(env.Error.Message, "PostgreSQL "+nativelock.PGInstallation) {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+	if !slices.ContainsFunc(env.Data.Steps, func(s step) bool { return s.Name == "postgres" && s.Status == "failed" }) {
+		t.Errorf("no failed postgres step: %+v", env.Data.Steps)
+	}
+	if got := h.deployed(t); got != nativeOld {
+		t.Errorf("the unit runs %s, want %s again", got, nativeOld)
+	}
+	if !slices.Equal(h.tools.restores, []int{10}) {
+		t.Errorf("restores %v: the safety dump goes back", h.tools.restores)
+	}
+	// One attempt (its statements run in one psql session), none in the
+	// rollback.
+	if got, want := h.maintStatements(), []string{"REINDEX INDEX public.idx_memory_units_text_trgm", "ANALYZE", "ALTER EXTENSION vector UPDATE"}; !slices.Equal(got, want) {
+		t.Errorf("maintenance %q: want the one failed attempt %q, none in the rollback", got, want)
+	}
+	if _, err := os.Stat(oldPostgres(h.n)); err != nil || len(env.Data.Removed) != 0 {
+		t.Errorf("the old installation: %v, removed %q", err, env.Data.Removed)
+	}
+	if _, err := os.Stat(filepath.Join(h.n.Root(), "postgres-maintained")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the database is marked maintained after a failed rebuild: %v", err)
 	}
 }
 

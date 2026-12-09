@@ -36,8 +36,13 @@ type serverUpgradeResult struct {
 	RolledBack bool          `json:"rolled_back,omitempty"`
 	Epoch      *retain.Epoch `json:"epoch,omitempty"`  // the rollback's
 	Pruned     []string      `json:"pruned,omitempty"` // backups beyond the retention, once the upgrade passed
-	Warnings   []string      `json:"warnings,omitempty"`
-	MS         int           `json:"ms"`
+	// Native: what the start did to bring the database up to the new
+	// PostgreSQL (issue 412), and the PostgreSQL installations removed
+	// once the upgrade passed.
+	Postgres        *server.PGMaintenance `json:"postgres,omitempty"`
+	RemovedPostgres []string              `json:"removed_postgres,omitempty"`
+	Warnings        []string              `json:"warnings,omitempty"`
+	MS              int                   `json:"ms"`
 }
 
 func newServerUpgradeCmd(e *env) *cobra.Command {
@@ -119,7 +124,8 @@ func runServerUpgrade(ctx context.Context, res *serverUpgradeResult, plan, allow
 			{fetchStep, fetchPlan + " (a failure changes nothing)"},
 			{"safety backup", "would back the server up and verify the archive in a throwaway database"},
 			{"deploy", "would mark an upgrade in progress (clients hold their sends) and deploy " + res.Target},
-			{"start", "would start it (Hindsight migrates its database on start)"},
+			{"start", "would start it (Hindsight migrates its database on start)" + map[bool]string{true: "; on native, a database last run on a " +
+				"PostgreSQL before the new one is brought up to it first (its affected indexes rebuilt, ANALYZE, pgvector's update)"}[fetchStep == "install"]},
 			{"health", "would wait for health"},
 			{"smoke", "would run a recall"},
 		} {
@@ -235,7 +241,22 @@ func runServerUpgrade(ctx context.Context, res *serverUpgradeResult, plan, allow
 	}
 	add("deploy", "done", res.Target)
 	rb.dropped = true // a started server may have migrated the database
-	if err := rt.Start(ctx); err != nil {
+	// Native: once the database answers on the new PostgreSQL and before
+	// the API starts, a database last run on an older one is brought up
+	// to it (issue 412); a failure fails the start, which rolls back.
+	starter := rt
+	if n, ok := rt.(server.Native); ok {
+		n.Maintain = func(m server.PGMaintenance, err error) {
+			if err != nil {
+				add("postgres", "failed", server.Redact(err.Error(), sec))
+				return
+			}
+			res.Postgres = &m
+			add("postgres", "done", m.String())
+		}
+		starter = n
+	}
+	if err := starter.Start(ctx); err != nil {
 		return failed("start", err)
 	}
 	add("start", "done", "project "+cfg.Server.Project)
@@ -273,6 +294,20 @@ func runServerUpgrade(ctx context.Context, res *serverUpgradeResult, plan, allow
 	if p, ok := rt.(server.Pruner); ok {
 		if err := p.PruneVersions(res.Target, res.Current); err != nil {
 			res.Warnings = append(res.Warnings, "removing the server versions older than "+res.Current+": "+err.Error())
+		}
+	}
+	// Native: the PostgreSQL installations beside the one the server now
+	// runs go. Only here, once it passed: a rollback restores with the new
+	// one, but update apply then puts the previous backsight back, which
+	// runs its own.
+	if n, ok := rt.(server.Native); ok {
+		removed, err := n.PrunePostgres()
+		res.RemovedPostgres = removed
+		if len(removed) > 0 {
+			add("cleanup", "done", "removed "+strings.Join(removed, ", "))
+		}
+		if err != nil {
+			res.Warnings = append(res.Warnings, "removing the PostgreSQL installations the server no longer runs: "+err.Error())
 		}
 	}
 	return nil
