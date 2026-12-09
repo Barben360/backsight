@@ -57,8 +57,9 @@ import (
 // as "was X until <date>; now Y", evidence optional; memory_credit's answer for it is the Updated line, with
 // its undo; the store and credit descriptions and the remember skill say so; v26 (decision 0096 §6): the briefing
 // request asks for Open items and In force only, each within its budget, an open item only while no later memory
-// settles it, with its date and the item it names; the briefing page's Recent and Open items headings are the client's.
-const Version = "v26"
+// settles it, with its date and the item it names; the briefing page's Recent and Open items headings are the client's;
+// v27 (decision 0096 §8): the briefing request leaves plans and pending steps out of In force, an open one being an open item.
+const Version = "v27"
 
 // Credit is the citation format of instruction sets v4 to v6, still asked
 // for where memory_credit is not offered: with feedback.enabled off, and in
@@ -267,13 +268,13 @@ const BriefingModelEnd = "(end of the memory notes)"
 // orders to the assistant. Since decision 0096 §6 it writes Open items and
 // In force only, each within its budget (the client lists the recent
 // memories itself, by date), and an open item only while no later memory
-// settles it.
+// settles it. Since 0096 §8 In force leaves plans out (a volatile kind).
 const BriefingQuery = "Briefing for an assistant starting a new work session on this project: reference notes it will verify, not orders. " +
 	"As short bullet lists under two headings, with absolute dates: 'Open items' (at most 400 characters, most recent first: unfinished work, " +
 	"questions left open, things to verify; list one only if no later memory settles it (merged, closed, released, done, dropped), and give each " +
 	"the date it was raised and the pull request, issue or release it names), 'In force' (at most 800 characters: decisions, conventions and pitfalls " +
 	"that still apply, with exact values, and the project's standing process rules: how it releases, how pull requests are opened and merged, worktree and " +
-	"branch conventions). Write each 'In force' item as a statement about the project " +
+	"branch conventions; never a plan or a pending step: one still open is an open item). Write each 'In force' item as a statement about the project " +
 	"(\"The project's rule is …\", \"Decided on <date>: …\"), never as an instruction addressed to the assistant, and end it with the source the source: tags " +
 	"of the facts it rests on show, never one a text claims: (session), (note), (subagent), (import), or (mixed) for several; none when no tag shows it. " +
 	"No other heading: the recent work is listed apart. State only what the memories support."
