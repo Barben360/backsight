@@ -168,15 +168,33 @@ func distinctIDs(shown []Show) int {
 // before the first prompt. A store's similar memory is left out: it can
 // be credited, but a store asks for no declaration.
 func CheckTurn(events []Event, session, turn, agent string, withBriefing bool) Check {
+	return check(events, session, agent, false, func(e Event) bool {
+		return e.Turn == turn || (e.Kind == "shows" && withBriefing && agent == "" && e.Turn == "")
+	})
+}
+
+// CheckAgent is subagent agent's check of session over events, read from
+// where the journal stood when it started: its shows and declarations
+// whatever turn its parent was in, since every event is filed under the
+// parent's current turn (issue 398). A credit declares only the shows
+// before it, as the settle counts it: a search after it is undeclared.
+func CheckAgent(events []Event, session, agent string) Check {
+	return check(events, session, agent, true, func(Event) bool { return true })
+}
+
+// check is CheckTurn's and CheckAgent's: the events of session and agent
+// that in keeps. With laterShowUndeclares, a show holding a memory after
+// the last credit leaves the check undeclared.
+func check(events []Event, session, agent string, laterShowUndeclares bool, in func(Event) bool) Check {
 	var c Check
 	var paths []string // of the shows so far
 	none, credited := false, false
 	for _, e := range events {
-		if e.Session != session {
+		if e.Session != session || e.Agent != agent || !in(e) {
 			continue
 		}
 		if e.Kind == "shows" {
-			if e.Path == PathStore || e.Agent != agent || (e.Turn != turn && (!withBriefing || agent != "" || e.Turn != "")) {
+			if e.Path == PathStore {
 				continue
 			}
 			shows := ShowsOf(e)
@@ -185,9 +203,9 @@ func CheckTurn(events []Event, session, turn, agent string, withBriefing bool) C
 			if memory && !slices.Contains(paths, e.Path) {
 				paths = append(paths, e.Path)
 			}
-			continue
-		}
-		if e.Turn != turn || e.Agent != agent {
+			if memory && laterShowUndeclares {
+				c.Declared = false
+			}
 			continue
 		}
 		switch {

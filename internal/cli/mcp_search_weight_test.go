@@ -392,12 +392,30 @@ func TestStaleSubagentsAreDroppedFromTheState(t *testing.T) {
 	_ = cs
 	_ = sessions(home).Update("S", func(st *session.State) error {
 		st.Subagents = map[string]time.Time{"stuck": time.Now().Add(-subagentRunningFor - time.Minute), "recent": time.Now()}
+		st.SubagentFrom = map[string]session.JournalMark{"stuck": {File: "f", At: time.Now().Add(-subagentRunningFor - time.Minute)}, "recent": {File: "f", At: time.Now()}}
 		return nil
 	})
 	fire(t, "subagent-start", map[string]any{"session_id": "S", "agent_id": "a2", "agent_type": "general-purpose", "cwd": filepath.Join(home, "proj")})
 	st, _ := sessions(home).Load("S")
 	if _, ok := st.Subagents["stuck"]; ok || len(st.Subagents) != 2 {
 		t.Errorf("subagents %v: want recent and a2, stuck dropped", st.Subagents)
+	}
+	if _, ok := st.SubagentFrom["stuck"]; ok || len(st.SubagentFrom) != 2 {
+		t.Errorf("journal marks %v: want recent and a2, stuck dropped", st.SubagentFrom)
+	}
+	// a stop prunes too
+	_ = sessions(home).Update("S", func(st *session.State) error {
+		st.Subagents["stuck"] = time.Now().Add(-subagentRunningFor - time.Minute)
+		st.SubagentFrom["stuck"] = session.JournalMark{File: "f", At: time.Now().Add(-subagentRunningFor - time.Minute)}
+		return nil
+	})
+	fire(t, "subagent-stop", map[string]any{"session_id": "S", "agent_id": "helper", "cwd": filepath.Join(home, "proj")})
+	st, _ = sessions(home).Load("S")
+	if _, ok := st.Subagents["stuck"]; ok {
+		t.Errorf("subagents %v after a stop: stuck kept", st.Subagents)
+	}
+	if _, ok := st.SubagentFrom["stuck"]; ok {
+		t.Errorf("journal marks %v after a stop: stuck kept", st.SubagentFrom)
 	}
 }
 

@@ -11,9 +11,9 @@ import (
 // Outcomes a settle gives a show.
 const (
 	OutcomeCredit  = "credit"         // a used credit of its session attached to it
-	OutcomeMiss    = "confident_miss" // shown near the top, its agent declared the turn, and its session did not use it then or later
+	OutcomeMiss    = "confident_miss" // shown near the top, its agent declared it, and its session did not use it then or later
 	OutcomeShown   = "shown"
-	OutcomeUnknown = "unknown" // its agent never declared the turn: undeclared, interrupted or compacted
+	OutcomeUnknown = "unknown" // its agent never declared it: undeclared, interrupted or compacted
 	// OutcomeForgotten: its memory was forgotten at or after the show,
 	// before it settled. Settled so that it is never decided again, and
 	// counted nowhere.
@@ -96,15 +96,15 @@ type pendingShow struct {
 
 // Decide is the outcome of every show of events (PathSources ones aside)
 // not yet in a settle event that can settle at now: at least TurnTimeout
-// old, and its turn over (a later turn of its session, or a stop of its
-// turn by its agent or the main agent) or the show OpenTurnLimit old. Events after now are not
-// seen. Each used credit, in time order, attaches to its id's latest
-// earlier show of its session neither credited nor settled; late counts
-// the used credits since the last settle event that found none. A show
-// whose memory a used credit of its session names at or after it, though
-// that credit attached to a later show, is never a confident miss: it
-// settles as shown (issue 399). A show whose memory was forgotten at or
-// after it settles as forgotten.
+// old, and its turn over (overFor) or the show OpenTurnLimit old. Events
+// after now are not seen. Each used credit, in time order, attaches to its
+// id's latest earlier show of its session neither credited nor settled;
+// late counts the used credits since the last settle event that found
+// none. A show is declared when its agent said what it used (declaredFor);
+// one never declared settles as unknown. A show whose memory a used credit
+// of its session names at or after it, though that credit attached to a
+// later show, is never a confident miss: it settles as shown (issue 399).
+// A show whose memory was forgotten at or after it settles as forgotten.
 func Decide(events []Event, p Params, now time.Time) (settled []Settled, late int) {
 	var seen []Event
 	var lastSettle time.Time
@@ -121,8 +121,7 @@ func Decide(events []Event, p Params, now time.Time) (settled []Settled, late in
 	byKey := map[string]*pendingShow{}
 	byID := map[string][]*pendingShow{} // session|id, in time order
 	done := map[string]bool{}           // keys of settle events
-	declared := map[string]bool{}       // session|turn|agent with a credit
-	stopped := map[string]bool{}        // session|turn|agent with a stop
+	marks := agentMarks{declared: map[string]bool{}, stopped: map[string]bool{}, declaredAt: map[string]time.Time{}, stoppedAt: map[string]time.Time{}}
 	turns := map[string][]Event{}       // session's turn events, in time order
 	forgotten := map[string]time.Time{} // id: its latest forget
 	usedAt := map[string]time.Time{}    // session|id: its latest used credit
@@ -150,7 +149,7 @@ func Decide(events []Event, p Params, now time.Time) (settled []Settled, late in
 				}
 			}
 		case "credit":
-			declared[e.Session+"|"+e.Turn+"|"+e.Agent] = true
+			mark(marks.declared, marks.declaredAt, e)
 			if e.Verdict != "used" && e.Verdict != "confirmed" {
 				continue // confirmed credits like used: the session checked the memory
 			}
@@ -161,7 +160,10 @@ func Decide(events []Event, p Params, now time.Time) (settled []Settled, late in
 				}
 			}
 		case "stop":
-			stopped[e.Session+"|"+e.Turn+"|"+e.Agent] = true
+			if e.Agent != "" && e.Outcome == "blocked" {
+				continue // a subagent goes on from a block: its credit may come seconds later
+			}
+			mark(marks.stopped, marks.stoppedAt, e)
 		case "forget":
 			for _, id := range e.IDs {
 				forgotten[id] = laterOf(forgotten[id], e.TS)
@@ -174,7 +176,7 @@ func Decide(events []Event, p Params, now time.Time) (settled []Settled, late in
 			continue
 		}
 		turn := ownTurn(s.Show, turns[s.session])
-		if age < OpenTurnLimit && !turnOver(s, turn, turns[s.session], stopped) {
+		if age < OpenTurnLimit && !marks.overFor(s, turn, turns[s.session]) {
 			continue
 		}
 		forgot, wasForgotten := forgotten[s.ID]
@@ -185,7 +187,7 @@ func Decide(events []Event, p Params, now time.Time) (settled []Settled, late in
 			outcome = OutcomeForgotten
 		case s.credited:
 			outcome = OutcomeCredit
-		case !declared[s.session+"|"+turn+"|"+s.Agent]:
+		case !marks.declaredFor(s, turn):
 			outcome = OutcomeUnknown
 		case wasUsed && !used.Before(s.At):
 			// used later in its session: shown, never a miss
@@ -243,10 +245,52 @@ func ownTurn(s Show, turns []Event) string {
 	return ""
 }
 
-// turnOver: a later turn of the session began, or turn stopped for s's
-// agent or the main agent (a subagent's stop does not end the main turn).
-func turnOver(s *pendingShow, turn string, turns []Event, stopped map[string]bool) bool {
-	if stopped[s.session+"|"+turn+"|"+s.Agent] || stopped[s.session+"|"+turn+"|"] {
+// agentMarks are the credits and stops of a session's agents. The main
+// agent's count per turn (session|turn); a subagent's per subagent
+// (session|agent), at their latest time: every event is filed under its
+// parent's current turn, which moves on while a background subagent runs
+// (issue 398).
+type agentMarks struct {
+	declared, stopped     map[string]bool      // session|turn, the main agent's
+	declaredAt, stoppedAt map[string]time.Time // session|agent, a subagent's latest
+}
+
+// mark records e in byTurn (the main agent's) or at (a subagent's).
+func mark(byTurn map[string]bool, at map[string]time.Time, e Event) {
+	if e.Agent == "" {
+		byTurn[e.Session+"|"+e.Turn] = true
+		return
+	}
+	k := e.Session + "|" + e.Agent
+	at[k] = laterOf(at[k], e.TS)
+}
+
+// declaredFor: s's agent declared it. The main agent declares its turn
+// with a credit in that turn; a subagent declares the shows before a
+// credit of its own, whatever turn either is filed under. A subagent's
+// credit is not bounded below by its start: an agent id used again in its
+// session would declare its earlier run's shows too (none was on a real
+// journal of 198 subagents).
+func (m *agentMarks) declaredFor(s *pendingShow, turn string) bool {
+	if s.Agent == "" {
+		return m.declared[s.session+"|"+turn]
+	}
+	at, ok := m.declaredAt[s.session+"|"+s.Agent]
+	return ok && !at.Before(s.At)
+}
+
+// overFor: s's turn is over. A main agent's show: a later turn of the
+// session began, or the main agent stopped in turn (a subagent's stop
+// does not end the main turn). A subagent's show: the subagent stopped at
+// or after it, other than blocked (Decide leaves its blocked stops out:
+// it goes on from a block, as from a stop before the show); its parent's
+// next turn or stop does not end a subagent that runs on.
+func (m *agentMarks) overFor(s *pendingShow, turn string, turns []Event) bool {
+	if s.Agent != "" {
+		at, ok := m.stoppedAt[s.session+"|"+s.Agent]
+		return ok && !at.Before(s.At)
+	}
+	if m.stopped[s.session+"|"+turn] {
 		return true
 	}
 	for _, t := range turns {

@@ -63,7 +63,7 @@ var (
 	storeResults    = []string{"saved", "updated", "refused"}
 	dashActions     = []string{"start", "stop"}
 	verdicts        = []string{"used", "confirmed", "none", "wrong", "outdated", "invalid"}
-	checkOutcomes   = []string{"declared", "blocked", "undeclared", "check_skipped"}
+	checkOutcomes   = []string{"declared", "blocked", "undeclared", "check_skipped", "no_shows"}
 	blockOutcomes   = []string{"used", "confirmed", "corrected", "none", "refused"}
 	retireActions   = []string{"retired", "partly", "hidden", "sources"}
 	replyKinds      = []string{"exact", "free", "empty"}

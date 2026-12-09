@@ -329,6 +329,17 @@ func TestJournalLineErrors(t *testing.T) {
 	}
 }
 
+// A subagent's stop whose check found nothing shown to it keeps its
+// outcome (issue 398), not other.
+func TestJournalKeepsANoShowsStop(t *testing.T) {
+	e := newEnv(t)
+	e.appendJ(feedback.Event{TS: jT0, Kind: "stop", Session: "s1", Turn: "t1", Agent: "a1", Outcome: "no_shows"})
+	e.ingest()
+	if got := e.rowsOf(`SELECT outcome FROM stops`); len(got) != 1 || got[0]["outcome"] != "no_shows" {
+		t.Errorf("stops %v", got)
+	}
+}
+
 // TestJournalGuards: closed sets, shapes, names and the note id.
 func TestJournalGuards(t *testing.T) {
 	e := newEnv(t)

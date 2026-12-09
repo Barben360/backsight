@@ -3,6 +3,7 @@ package feedback
 import (
 	"errors"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -129,6 +130,50 @@ func TestCheckTurn(t *testing.T) {
 	other := CheckTurn(events, "s2", "t1", "", false) // s2's credit and block are of another turn
 	if ids(other) != "other" || other.Declared || other.Blocked {
 		t.Errorf("s2 %s %+v", ids(other), other)
+	}
+}
+
+// CheckAgent keeps one subagent's shows and declarations of the events
+// read since it started, whatever turn its parent was in (issue 398); a
+// credit declares only the shows before it.
+func TestCheckAgent(t *testing.T) {
+	events := []Event{
+		{Kind: "shows", Session: "s1", Turn: "t1", Agent: "a1", Path: "search", Items: []Item{{ID: idA, Rank: 1}}},
+		{Kind: "shows", Session: "s1", Turn: "t1", Agent: "a1", Path: PathStore, Items: []Item{{ID: "similar", Rank: 1}}},
+		{Kind: "shows", Session: "s1", Turn: "t1", Agent: "a2", Path: "search", Items: []Item{{ID: "a2", Rank: 1}}},
+		{Kind: "shows", Session: "s1", Turn: "t1", Path: "prompt", Items: []Item{{ID: "main", Rank: 1}}},
+		{Kind: "shows", Session: "s2", Turn: "t1", Agent: "a1", Path: "search", Items: []Item{{ID: "other", Rank: 1}}},
+		{Kind: "stop", Session: "s1", Turn: "t2", Agent: "a1", Outcome: "blocked"},
+		{Kind: "credit", Session: "s1", Turn: "t2", Agent: "a1", Verdict: "used", IDs: []string{idA}},
+		{Kind: "credit", Session: "s1", Turn: "t2", Agent: "a2", Verdict: "none"},
+		{Kind: "credit", Session: "s1", Turn: "t2", Verdict: "none"},
+	}
+	ids := func(c Check) string {
+		var out []string
+		for _, s := range c.Shown {
+			out = append(out, s.ID)
+		}
+		return strings.Join(out, ",")
+	}
+	a1 := CheckAgent(events, "s1", "a1")
+	if ids(a1) != idA || !a1.Declared || !a1.Blocked || a1.LastStop != "blocked" || strings.Join(a1.Credited, ",") != idA {
+		t.Errorf("a1 %s %+v", ids(a1), a1)
+	}
+	if a2 := CheckAgent(events, "s1", "a2"); ids(a2) != "a2" || !a2.Declared || a2.Blocked || !a2.None {
+		t.Errorf("a2 %s %+v", ids(a2), a2)
+	}
+	if a3 := CheckAgent(events, "s1", "a3"); len(a3.Shown) != 0 || a3.Declared {
+		t.Errorf("a3 %+v", a3)
+	}
+	// a search after its credit: a1 has not declared it
+	later := append(slices.Clone(events), Event{Kind: "shows", Session: "s1", Turn: "t3", Agent: "a1", Path: "search", Items: []Item{{ID: idB, Rank: 1}}})
+	if c := CheckAgent(later, "s1", "a1"); ids(c) != idA+","+idB || c.Declared {
+		t.Errorf("a1 after a later search %s %+v", ids(c), c)
+	}
+	// a briefing page alone after it changes nothing
+	page := append(slices.Clone(events), Event{Kind: "shows", Session: "s1", Turn: "t3", Agent: "a1", Path: "briefing", Items: []Item{{ID: BriefingPagePrefix + "x", Rank: 1}}})
+	if c := CheckAgent(page, "s1", "a1"); !c.Declared {
+		t.Errorf("a1 after a briefing page %+v", c)
 	}
 }
 
