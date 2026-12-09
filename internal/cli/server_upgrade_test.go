@@ -545,8 +545,17 @@ func (h nativeUpgradeHost) venvs(t *testing.T) []string {
 // --allow-unordered.
 func TestNativeUpgradeMovesFromAnEarlierLockWithoutTheFlag(t *testing.T) {
 	testtool.SkipWindows(t, "linux-only: fakes the Linux native runtime (systemd units, its layout and tools)")
-	h := nativelock.History("linux")
-	earlier := h[len(h)-2] // the lock before the pin's
+	// The latest lock before the pin's of the pin's own Hindsight release.
+	h, release := nativelock.History("linux"), nativelock.Hindsight()
+	earlier := ""
+	for i := len(h) - 2; i >= 0 && earlier == ""; i-- {
+		if server.HindsightVersionOf(h[i]) == release {
+			earlier = h[i]
+		}
+	}
+	if earlier == "" {
+		t.Fatalf("the lock history %q holds no earlier lock of Hindsight %s: this test needs one", h, release)
+	}
 	u := nativeUpgradeSetupAt(t, earlier)
 	pin := u.n.Version()
 	code, out, errOut := run(t, "server", "upgrade", "--json")

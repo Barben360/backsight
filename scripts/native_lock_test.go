@@ -196,14 +196,17 @@ func TestNativeLockScriptChecksThePin(t *testing.T) {
 	})
 
 	t.Run("a lock of its own leaves the committed history alone", func(t *testing.T) {
+		// A lock no other subtest writes: its line cannot be there already.
+		body := strings.ReplaceAll(lockBody, "1111", "7e57")
+		own := tag + "-" + sha12(lockHeader+body)
 		committed := filepath.Join("..", "internal", "server", "nativelock", "history.txt")
 		before := fileText(t, committed)
 		lock := filepath.Join(t.TempDir(), "lock.txt")
-		if _, out, err := runNativeLock(t, imageListing(tag), lockBody, lock); err != nil {
+		if _, out, err := runNativeLock(t, imageListing(tag), body, lock); err != nil {
 			t.Fatalf("%v:\n%s", err, out)
 		}
-		if fileText(t, committed) != before {
-			t.Error("a run with NATIVE_LOCK appended to the committed history.txt")
+		if after := fileText(t, committed); after != before || strings.Contains(after, own) {
+			t.Errorf("a run with NATIVE_LOCK changed the committed history.txt (its lock %s)", own)
 		}
 	})
 
