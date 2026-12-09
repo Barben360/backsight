@@ -72,24 +72,25 @@ func TestComputationOutlivesTheRequestAndFillsTheCache(t *testing.T) {
 	r, m := apiGet(t, h, ck, "/api/v1/overview")
 	served()
 	wantError(t, r, m, http.StatusServiceUnavailable, "stats overview", 20, "the page took too long: try again")
-	cu, _, _ := h.ix.counts()
+	// The computation the request left, still in flight: it may not have
+	// started yet on a loaded runner, so nothing is counted before it ends.
+	h.s.data.results.mu.Lock()
+	var left []*resultCall
+	for _, call := range h.s.data.results.calls {
+		left = append(left, call)
+	}
+	h.s.data.results.mu.Unlock()
+	if len(left) == 0 {
+		t.Fatal("the request that gave up left no computation running")
+	}
 
 	// The user waits, then tries again: the computation ends in between.
 	h.clock.add(40 * time.Second)
 	close(block)
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		h.s.data.results.mu.Lock()
-		n := len(h.s.data.results.calls)
-		h.s.data.results.mu.Unlock()
-		if n == 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the overview's computation never ended")
-		}
-		time.Sleep(5 * time.Millisecond)
+	for _, call := range left {
+		<-call.done
 	}
+	cu, _, _ := h.ix.counts()
 
 	r, _ = apiGet(t, h, ck, "/api/v1/overview")
 	if r.StatusCode != http.StatusOK {

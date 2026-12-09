@@ -68,9 +68,10 @@ func cacheKey(view, id string, p views.Params) string {
 
 // resultCache keeps each view's result resultTTL and shares a computation
 // among the callers of one key. The computation runs detached under base,
-// bounded by renderTimeout plus computeGrace: a caller that leaves (a closed
-// tab, its own timeout) does not cancel it for the others, and its result
-// is kept for the next. Errors are never kept.
+// bounded by renderTimeout plus computeGrace as they stand when it is asked
+// for: a caller that leaves (a closed tab, its own timeout) does not cancel
+// it for the others, and its result is kept for the next. Errors are never
+// kept.
 type resultCache struct {
 	now   func() time.Time
 	base  context.Context
@@ -108,7 +109,11 @@ func (c *resultCache) get(ctx context.Context, key string, compute func(context.
 	call, joined := c.calls[key]
 	if !joined {
 		call = &resultCall{done: make(chan struct{})}
-		if !c.spawn(func() { c.run(key, call, compute) }) {
+		// The bound is read here, on the caller's goroutine, not in run's:
+		// a bound changed while the computation starts (a test restoring
+		// SetRenderTimeout) would otherwise race with it (issue 419).
+		bound := renderTimeout + computeGrace
+		if !c.spawn(func() { c.run(key, call, bound, compute) }) {
 			c.mu.Unlock()
 			return metrics.Result{}, context.Canceled
 		}
@@ -129,11 +134,11 @@ func (c *resultCache) get(ctx context.Context, key string, compute func(context.
 	}
 }
 
-// run computes key's result, keeps it when it succeeded (as of its end:
-// a computation that outlasted its caller is not born stale) and hands it
-// to every caller waiting.
-func (c *resultCache) run(key string, call *resultCall, compute func(context.Context) (metrics.Result, error)) {
-	ctx, cancel := context.WithTimeout(c.base, renderTimeout+computeGrace)
+// run computes key's result within bound, keeps it when it succeeded (as
+// of its end: a computation that outlasted its caller is not born stale)
+// and hands it to every caller waiting.
+func (c *resultCache) run(key string, call *resultCall, bound time.Duration, compute func(context.Context) (metrics.Result, error)) {
+	ctx, cancel := context.WithTimeout(c.base, bound)
 	call.res, call.err = compute(ctx)
 	cancel()
 	c.mu.Lock()

@@ -322,3 +322,51 @@ func TestDoctorHungProbeDoesNotStack(t *testing.T) {
 		t.Errorf("once the probe returned: %v, %d runs; want a new run that succeeds", err, nruns())
 	}
 }
+
+// A computation is bounded by the render bound and grace in force when it
+// was asked for, not when its goroutine got to run: a bound changed in
+// between (a test restoring SetRenderTimeout, issue 419) does not reach
+// it. The race itself is guarded by
+// TestComputationOutlivesTheRequestAndFillsTheCache under -race.
+func TestComputationBoundIsTheOneWhenAsked(t *testing.T) {
+	oldTimeout, oldGrace := renderTimeout, computeGrace
+	t.Cleanup(func() { renderTimeout, computeGrace = oldTimeout, oldGrace })
+	renderTimeout, computeGrace = 0, 0 // the computation's context is over as it starts
+	// The first computation is held, and run when the test says.
+	var held func()
+	spawn := func(f func()) bool {
+		if held == nil {
+			held = f
+		} else {
+			go f()
+		}
+		return true
+	}
+	c := &resultCache{now: (&clock{t: indexgen.Now}).now, base: context.Background(), spawn: spawn}
+	gone, leave := context.WithCancel(context.Background())
+	leave() // the caller does not wait: the computation runs after it
+	if _, err := c.get(gone, "k", func(ctx context.Context) (metrics.Result, error) {
+		return metrics.Result{}, ctx.Err()
+	}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("get: %v, want the caller's own cancellation", err)
+	}
+	if held == nil {
+		t.Fatal("get started no computation")
+	}
+	renderTimeout, computeGrace = time.Hour, time.Hour // changed before the computation runs
+	held()
+	res, err := c.get(context.Background(), "k", func(context.Context) (metrics.Result, error) {
+		return metrics.Result{View: "again"}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.View != "again" {
+		t.Errorf("the second get was served %q, want a new computation: the first, bounded by 0 when asked, must have failed and kept nothing", res.View)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.calls) != 0 {
+		t.Errorf("%d computations still in flight, want none", len(c.calls))
+	}
+}
