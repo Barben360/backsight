@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -33,11 +34,14 @@ type bigMemory struct {
 // filters (any_strict, all_strict), pages trimmed at bigTrim, the tags
 // histogram; it records every list request.
 type bigBank struct {
-	byType    map[string][]bigMemory
-	tagsFail  bool
-	totalSkew int // added to the first unfiltered observation count: a memory gone between two reads
-	mu        sync.Mutex
-	lists     []listReq
+	byType   map[string][]bigMemory
+	tagsFail bool
+	// tagFilterStatus, when set, answers a list request with a tag filter
+	// of more than one tag (the untagged count) with that status
+	tagFilterStatus int
+	totalSkew       int // added to the first unfiltered observation count: a memory gone between two reads
+	mu              sync.Mutex
+	lists           []listReq
 }
 
 type listReq struct {
@@ -83,6 +87,10 @@ func (b *bigBank) server(tb testing.TB) *hindsight.Client {
 			b.lists = append(b.lists, u)
 			first := len(b.lists) == 1
 			b.mu.Unlock()
+			if b.tagFilterStatus != 0 && len(u.tags) > 1 {
+				http.Error(w, "too long", b.tagFilterStatus)
+				return
+			}
 			var kept []bigMemory
 			for _, m := range b.byType[u.typ] {
 				if u.keeps(m.tags) {
@@ -208,24 +216,94 @@ func TestUntaggedTagsFail(t *testing.T) {
 	}
 }
 
-// Past untaggedTagsMax project tags the filter would not fit a request:
-// the check pages through the observations as before, same verdict.
-func TestUntaggedManyProjectTagsPages(t *testing.T) {
-	old := untaggedTagsMax
-	untaggedTagsMax = 5
-	t.Cleanup(func() { untaggedTagsMax = old })
-	b := largeBank(2500, true)
-	expect(t, checkUntagged(context.Background(), b.server(t), "bank"), Warn, "3 of 2500 observations have no project tag")
-	paged := false
+// pagedOnce says the check paged through every observation once (pages of
+// 200, no tag filter, after the one unfiltered count) and never sent a tag
+// filter longer than untaggedQueryMax.
+func pagedOnce(t *testing.T, b *bigBank, n int) {
+	t.Helper()
+	pages := 0
 	for _, u := range b.listsOf("observation") {
-		if len(u.tags) > untaggedTagsMax {
-			t.Errorf("a filter of %d tags was sent", len(u.tags))
+		if q := tagQuery(u.tags); len(q) > untaggedQueryMax {
+			t.Errorf("a tag filter of %d bytes was sent", len(q))
 		}
-		paged = paged || u.offset > 0
+		if len(u.tags) == 0 && u.limit != 1 {
+			pages++
+		}
 	}
-	if !paged {
-		t.Error("the observations were not paged")
+	if want := (n + 199) / 200; pages != want {
+		t.Errorf("%d pages of observations read, want %d (one pass)", pages, want)
 	}
+}
+
+// longNamesBank is largeBank's observations spread over 150 projects
+// whose names make a tag filter of about 7 KB: under any tag count bound,
+// over the bytes a proxy in front of the server may take.
+func longNamesBank(n int) *bigBank {
+	b := largeBank(n, true)
+	for i, m := range b.byType["observation"] {
+		if len(m.tags) > 0 && strings.HasPrefix(m.tags[0], "project:") {
+			m.tags[0] = fmt.Sprintf("project:a-rather-long-repository-name-%03d", i%150)
+		}
+	}
+	return b
+}
+
+// Project names too long for one request: the check pages through the
+// observations, once, same verdict.
+func TestUntaggedLongProjectNamesPage(t *testing.T) {
+	b := longNamesBank(2500)
+	if q := tagQuery(projectTags(b)); len(q) <= untaggedQueryMax || len(projectTags(b)) >= 200 {
+		t.Fatalf("fixture: %d tags, %d bytes", len(projectTags(b)), len(q))
+	}
+	expect(t, checkUntagged(context.Background(), b.server(t), "bank"), Warn, "3 of 2500 observations have no project tag")
+	pagedOnce(t, b, 2500)
+}
+
+// A filter exactly at the bound is still sent; one byte more pages.
+func TestUntaggedQueryBound(t *testing.T) {
+	b := largeBank(2500, true)
+	size := len(tagQuery(projectTags(b)))
+	old := untaggedQueryMax
+	t.Cleanup(func() { untaggedQueryMax = old })
+
+	untaggedQueryMax = size
+	expect(t, checkUntagged(context.Background(), b.server(t), "bank"), Warn, "3 of 2500 observations have no project tag")
+	for _, u := range b.listsOf("observation") {
+		if u.limit != 1 {
+			t.Fatalf("a filter of exactly %d bytes paged: %+v", size, u)
+		}
+	}
+
+	b = largeBank(2500, true)
+	untaggedQueryMax = size - 1
+	expect(t, checkUntagged(context.Background(), b.server(t), "bank"), Warn, "3 of 2500 observations have no project tag")
+	pagedOnce(t, b, 2500)
+}
+
+// A server or proxy refusing the filter as too long (414, 431): the check
+// pages instead of failing; another refusal stays an error.
+func TestUntaggedPagesWhenTheFilterIsRefused(t *testing.T) {
+	for _, status := range []int{http.StatusRequestURITooLong, http.StatusRequestHeaderFieldsTooLarge} {
+		b := largeBank(2500, true)
+		b.tagFilterStatus = status
+		expect(t, checkUntagged(context.Background(), b.server(t), "bank"), Warn, "3 of 2500 observations have no project tag")
+		pagedOnce(t, b, 2500)
+	}
+	b := largeBank(2500, true)
+	b.tagFilterStatus = http.StatusBadRequest
+	expect(t, checkUntagged(context.Background(), b.server(t), "bank"), Error, "cannot list observations")
+}
+
+func projectTags(b *bigBank) []string {
+	seen := map[string]bool{}
+	for _, m := range b.byType["observation"] {
+		for _, t := range m.tags {
+			if strings.HasPrefix(t, "project:") {
+				seen[t] = true
+			}
+		}
+	}
+	return slices.Sorted(maps.Keys(seen))
 }
 
 // transverseBank is a pool of n transverse observations, the first and
