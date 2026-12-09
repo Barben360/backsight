@@ -1166,7 +1166,9 @@ func TestNativeCreateInstanceRemovesItOnFailure(t *testing.T) {
 	}
 	// The failing statement, which holds the password, is never logged.
 	c := tools.Calls[len(tools.Calls)-1]
-	if script := c.Args[len(c.Args)-1]; !strings.Contains(script, "--single -D "+n.DataDir()+" -c exit_on_error=on -c log_min_error_statement=panic ") {
+	// The data directory as the script quotes it (Windows' test paths hold
+	// \ and ~, which sh needs quoted).
+	if script := c.Args[len(c.Args)-1]; !strings.Contains(script, "--single -D "+stepWord(n.DataDir())+" -c exit_on_error=on -c log_min_error_statement=panic ") {
 		t.Errorf("the single-user session does not end at an error and silence the statement log: %s", script)
 	}
 }
