@@ -315,3 +315,32 @@ func TestTickStatesCheckRunsEverySixHoursAndAfterABriefingRefresh(t *testing.T) 
 		t.Errorf("off asked GitHub: %d", asked())
 	}
 }
+
+// Decision 0096 §8: jobs tick retires a plan GitHub settled as it retires
+// a state, its record and its retirement keeping the kind plan.
+func TestTickStatesCheckRetiresASettledPlan(t *testing.T) {
+	home := devInstall(t, true)
+	pointAt(t, home, fakeHindsight(t))
+	appendConfig(t, home, "[feedback]\nstates_check = \"retire\"")
+	tickClock(t)
+	learntOwners(t, home, "github.com/acme")
+	stateFacts(t,
+		[3]string{"plan1", "Plan (2026-11-02): merge tool PR #187 once the review passes.", "project:tool,kind:plan"},
+		[3]string{"plan2", "Plan (2026-11-02): rewrite the tool docs index.", "project:tool,kind:plan"},
+	)
+	fakeGitHubAPI(t, map[string]any{"repos/acme/tool/issues/187": ghMergedPR("2026-11-04T17:16:40Z")})
+	run(t, "jobs", "tick", "--json")
+	if got := invalidations(); len(got) != 1 || !strings.Contains(got[0], "memories/plan1") {
+		t.Fatalf("invalidations %q", got)
+	}
+	rec, ok := state.LoadStatesCheck(pathsOf(home))
+	if !ok || len(rec.Outdated) != 1 || rec.Outdated[0].Kind != "plan" || rec.Read != 2 || rec.Checked != 1 {
+		t.Fatalf("record %+v", rec)
+	}
+	events, _, _, err := feedback.ReadAll(pathsOf(home).FeedbackDir())
+	if err != nil || !slices.ContainsFunc(events, func(e feedback.Event) bool {
+		return e.Kind == "forget" && e.Source == statesCheckActor && e.Kinds == planKind && slices.Equal(e.IDs, []string{"plan1"})
+	}) {
+		t.Errorf("no forget journaled as a plan: %v %+v", err, events)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os/exec"
 	"slices"
@@ -52,11 +53,14 @@ type stateFact struct {
 	Text    string     `json:"text"` // redacted, one line, clipped
 	Refs    []stateRef `json:"refs"`
 	Command string     `json:"command"`
+	// Kind: the kind checked, state, or plan for a plan naming an item
+	// (decision 0096 §8); a retirement records it.
+	Kind string `json:"kind"`
 }
 
 type statesResult struct {
-	Read      int         `json:"read"`       // live state facts read
-	Checked   int         `json:"checked"`    // of those, saying an item is still open, unreleased or not pushed
+	Read      int         `json:"read"`       // live state and plan facts read
+	Checked   int         `json:"checked"`    // of those, a state saying an item is still open, unreleased or not pushed, or a plan naming an item
 	Outdated  []stateFact `json:"outdated"`   // GitHub says every item it names is done
 	StillOpen int         `json:"still_open"` // GitHub agrees with it on one of its items
 	// Review: contradicted too, but the memory also holds another kind
@@ -67,9 +71,13 @@ type statesResult struct {
 	Retired []string       `json:"retired,omitempty"`
 }
 
-// stateKind is the one kind the check retires: its retirement records
-// keep it.
-const stateKind = "state"
+// stateKind and planKind are the kinds the check reads and retires: a
+// state saying an item is not done, a plan naming an item (decision 0096
+// §8: settled once GitHub says it is done); a retirement records which.
+const (
+	stateKind = "state"
+	planKind  = "plan"
+)
 
 // Reasons a checked fact is left undecided.
 const (
@@ -255,13 +263,13 @@ func newMemoryStatesCmd(e *env) *cobra.Command {
 				}
 				for _, f := range res.Outdated {
 					if err := cl.Invalidate(ctx, bank, f.ID, retireReason(f, "backsight memory states"), false); err != nil {
-						journalForgetKinds(res.Retired, stateKind)
+						journalRetiredByKind(res)
 						return e.report("memory states", res, func() string { return statesText(res, retire) },
 							&output.Error{Code: output.Partial, Message: fmt.Sprintf("retired %d of %d, then: %v; run it again to retire the rest", len(res.Retired), len(res.Outdated), err)})
 					}
 					res.Retired = append(res.Retired, f.ID)
 				}
-				journalForgetKinds(res.Retired, stateKind)
+				journalRetiredByKind(res)
 			}
 			return e.emit("memory states", res, func() string { return statesText(res, retire) })
 		},
@@ -272,8 +280,9 @@ func newMemoryStatesCmd(e *env) *cobra.Command {
 }
 
 // stateFactsOf reads what the check needs from the server and this PC:
-// the live raw facts tagged kind:state (of project proj, "" every one),
-// the bank's projects, and the user's github.com owners.
+// the live raw facts tagged kind:state or kind:plan (of project proj, ""
+// every one), each once, the bank's projects, and the user's github.com
+// owners.
 func stateFactsOf(ctx context.Context, cl *hindsight.Client, bank string, d paths.Dirs, cfg config.Config, proj string) (facts []hindsight.Memory, projects, owners []string, err error) {
 	tags, err := cl.Tags(ctx, bank, "project:")
 	if err != nil {
@@ -283,14 +292,18 @@ func stateFactsOf(ctx context.Context, cl *hindsight.Client, bank string, d path
 		projects = append(projects, strings.TrimPrefix(t.Tag, "project:"))
 	}
 	owners = githubOwners((retain.Attributor{Dir: d.AttributionDir(), Owners: cfg.Projects.OwnOwners, Deny: cfg.Projects.DenyOwners}).OwnOwners())
+	seen := map[string]bool{}
 	for _, typ := range []string{"world", "experience"} {
-		if err := cl.EachTagged(ctx, bank, typ, "", "kind:state", func(m hindsight.Memory) error {
-			if slices.Contains(m.Tags, "kind:state") && (proj == "" || recall.ProjectOf(m.Tags) == proj) {
-				facts = append(facts, m)
+		for _, tag := range []string{"kind:" + stateKind, "kind:" + planKind} {
+			if err := cl.EachTagged(ctx, bank, typ, "", tag, func(m hindsight.Memory) error {
+				if slices.Contains(m.Tags, tag) && !seen[m.ID] && (proj == "" || recall.ProjectOf(m.Tags) == proj) {
+					seen[m.ID] = true
+					facts = append(facts, m)
+				}
+				return nil
+			}); err != nil {
+				return nil, nil, nil, err
 			}
-			return nil
-		}); err != nil {
-			return nil, nil, nil, err
 		}
 	}
 	return facts, projects, owners, nil
@@ -615,29 +628,49 @@ func (c *statesChecker) check(facts []hindsight.Memory, restored func(context.Co
 	ctx := c.ctx
 	res := statesResult{Read: len(facts), Outdated: []stateFact{}, Review: []stateFact{}, Skipped: map[string]int{}}
 	for _, m := range facts {
-		refs, tags := staleref.Refs(m.Text), staleref.Tags(m.Text)
-		open := len(refs) > 0 && staleref.ClaimsOpen(m.Text)
-		unreleased := staleref.ClaimsUnreleased(m.Text)
-		pushed := staleref.ClaimsNotPushed(m.Text)
-		if !open && !unreleased && !pushed {
-			continue
+		kinds, _ := recall.KindsOf(m.Tags)
+		kind := stateKind
+		if slices.Contains(kinds, planKind) && !slices.Contains(kinds, stateKind) {
+			kind = planKind
 		}
-		res.Checked++
 		project := recall.ProjectOf(m.Tags)
 		var v factVerdict
 		var err error
-		switch {
-		case pushed:
-			v.skip = skipNotPushed
-		case unreleased && staleref.SaysReleased(m.Text), !unreleased && staleref.SaysDone(m.Text):
-			v.skip = skipSaysDone
-		case unreleased:
-			v, err = c.releaseClaim(m, refs, tags, project)
-		default:
-			v, err = c.openClaim(m, refs, project)
-		}
-		if err != nil {
-			return res, err
+		if kind == planKind {
+			// a plan claims what it names is not done yet, as an open item
+			// of a briefing page does, whatever its words
+			var checkable bool
+			if v, checkable, err = c.openItem(m); err != nil {
+				return res, err
+			}
+			if !checkable {
+				continue
+			}
+			res.Checked++
+		} else {
+			refs, tags := staleref.Refs(m.Text), staleref.Tags(m.Text)
+			open := len(refs) > 0 && staleref.ClaimsOpen(m.Text)
+			unreleased := staleref.ClaimsUnreleased(m.Text)
+			pushed := staleref.ClaimsNotPushed(m.Text)
+			if !open && !unreleased && !pushed {
+				// a state that is also a plan is judged by its state claim
+				// alone: with none it is left as written (fails safe)
+				continue
+			}
+			res.Checked++
+			switch {
+			case pushed:
+				v.skip = skipNotPushed
+			case unreleased && staleref.SaysReleased(m.Text), !unreleased && staleref.SaysDone(m.Text):
+				v.skip = skipSaysDone
+			case unreleased:
+				v, err = c.releaseClaim(m, refs, tags, project)
+			default:
+				v, err = c.openClaim(m, refs, project)
+			}
+			if err != nil {
+				return res, err
+			}
 		}
 		if v.outdated && restored != nil {
 			switch was, err := restored(ctx, m); {
@@ -655,10 +688,10 @@ func (c *statesChecker) check(facts []hindsight.Memory, restored func(context.Co
 		default:
 			red, _ := redact.Text(m.Text)
 			f := stateFact{ID: m.ID, Project: project, Text: clip(strings.Join(strings.Fields(red), " "), statesTextMax),
-				Refs: v.refs, Command: "backsight forget " + m.ID}
+				Refs: v.refs, Command: "backsight forget " + m.ID, Kind: kind}
 			// A fact that is also a decision, convention, pitfall, lesson
 			// or correction keeps a durable part a retirement would lose.
-			if kinds, _ := recall.KindsOf(m.Tags); slices.Equal(kinds, []string{stateKind}) {
+			if slices.Equal(kinds, []string{kind}) {
 				res.Outdated = append(res.Outdated, f)
 			} else {
 				res.Review = append(res.Review, f)
@@ -902,4 +935,31 @@ func forms(n int, one, many string) string {
 		return one
 	}
 	return many
+}
+
+// retiredByKind groups the retired ids of r's outdated facts by the kind
+// each was checked as, kinds sorted.
+func retiredByKind(r statesResult, retired []string) (kinds []string, ids map[string][]string) {
+	kindOf := map[string]string{}
+	for _, f := range r.Outdated {
+		kindOf[f.ID] = f.Kind
+	}
+	ids = map[string][]string{}
+	for _, id := range retired {
+		k := kindOf[id]
+		if k == "" {
+			k = stateKind
+		}
+		ids[k] = append(ids[k], id)
+	}
+	return slices.Sorted(maps.Keys(ids)), ids
+}
+
+// journalRetiredByKind journals memory states' retirements, one forget
+// per kind, so each record keeps its memory's kind.
+func journalRetiredByKind(r statesResult) {
+	kinds, ids := retiredByKind(r, r.Retired)
+	for _, k := range kinds {
+		journalForgetKinds(ids[k], k)
+	}
 }

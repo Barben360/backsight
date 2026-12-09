@@ -268,9 +268,10 @@ type Recall struct {
 }
 
 // MemoryKinds are the kinds the bank tags facts with (internal/server's
-// kind label, internal/retain.Kinds; a test keeps the three equal), which
-// recall.prompt_skip_kinds may name.
-var MemoryKinds = []string{"decision", "correction", "convention", "pitfall", "state", "lesson"}
+// kind label; internal/retain.Kinds, the kinds a note can have, is the same
+// but plan; a test keeps the three in step), which recall.prompt_skip_kinds
+// may name.
+var MemoryKinds = []string{"decision", "correction", "convention", "pitfall", "state", "lesson", "plan"}
 
 // FailurePitfallsKey names Recall.FailurePitfalls for messages: client
 // install wires PostToolUseFailure only when it is true, and the wiring

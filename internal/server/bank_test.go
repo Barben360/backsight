@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -100,7 +101,7 @@ func TestApplyCreatesBankAndSendsTemplate(t *testing.T) {
 		} `json:"values"`
 	}
 	_ = json.Unmarshal(p["entity_labels"], &labels)
-	if len(labels) != 1 || labels[0].Key != "kind" || !labels[0].Tag || len(labels[0].Values) != 6 {
+	if len(labels) != 1 || labels[0].Key != "kind" || !labels[0].Tag || len(labels[0].Values) != 7 {
 		t.Errorf("kind labels: %s", p["entity_labels"])
 	}
 	var strategies map[string]map[string]any
@@ -333,31 +334,66 @@ func TestStrategyInstructionsGolden(t *testing.T) {
 	golden(t, "bank-strategies.golden", strategyText(t))
 }
 
-// Decision 0083 C6: one fact per delivered outcome and no process steps,
-// in every strategy; the old item asking for every delivered state ("what
-// was shipped, merged or configured") is gone.
-func TestStrategiesKeepOutcomesAndDropProcessSteps(t *testing.T) {
+// Decision 0083 C6 as amended by 0096 §8: no process steps, and a
+// delivered outcome only when git and GitHub cannot answer it, in every
+// strategy. The C6 item keeping one fact per merged pull request or
+// published release is gone, and a statement of behaviour is a convention
+// or a decision, never a state.
+func TestStrategiesKeepOnlyOutcomesGitCannotShow(t *testing.T) {
 	strategies, _ := Current("").Config["retain_strategies"].(map[string]any)
 	for _, name := range []string{"conversation", "document", "subagent", "import"} {
 		s, _ := strategies[name].(map[string]any)
 		text, _ := s["retain_custom_instructions"].(string)
 		for _, want := range []string{
-			"Keep one fact per delivered outcome: a pull request merged with what it closes, a release published, a setting changed and where.",
+			"Keep a delivered outcome only when git and GitHub cannot answer it: where something was deployed or installed, a setting changed outside the repository, an external account or service.",
+			"A pull request merged or a release published is not kept on its own; an outcome that settles a kept plan or open item is kept, in one sentence naming it.",
+			"A statement of how something behaves is a convention or a decision, never a state.",
 			"Do not extract process steps: commits made, pushes, branches created or deleted, rebases, CI runs and their status, pull requests opened or updated, waiting states.",
 		} {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s strategy lacks %q", name, want)
 			}
 		}
-		if strings.Contains(text, "delivered states (what was shipped, merged or configured, and where)") {
-			t.Errorf("%s strategy still asks for every delivered state: %s", name, text)
+		for _, gone := range []string{
+			"Keep one fact per delivered outcome",
+			"a pull request merged with what it closes",
+			"delivered states (what was shipped, merged or configured, and where)",
+		} {
+			if strings.Contains(text, gone) {
+				t.Errorf("%s strategy still asks for %q:\n%s", name, gone, text)
+			}
 		}
 	}
-	// The state kind is labelled with the same wording.
-	for _, v := range kindValues {
-		if v[0] == "state" && v[1] != "A delivered outcome the source says happened (merged, released or configured), and where." {
-			t.Errorf("state kind: %q", v[1])
-		}
+	// the extraction's mission says the same, not "what was delivered"
+	if m, _ := Current("").Config["retain_mission"].(string); !strings.Contains(m, "delivered outcomes git and GitHub cannot show") || strings.Contains(m, "what was delivered") {
+		t.Errorf("retain mission: %q", m)
+	}
+}
+
+// Decision 0096 §8: seven kinds, in this order, the state label narrowed
+// to what git and GitHub cannot show and a plan kind added; each label is
+// the one the decision gives.
+func TestKindLabels(t *testing.T) {
+	want := [][2]string{
+		{"decision", "A choice that was made, with its reason."},
+		{"correction", "A fact that replaces or invalidates an earlier one."},
+		{"convention", "A rule, preference or standard to follow."},
+		{"pitfall", "Something that broke or misled, with its cause and fix."},
+		{"state", "A delivered outcome git and GitHub cannot show (deployed where, a setting changed outside the repository, an external service), as of its date."},
+		{"lesson", "A generalised insight to reuse elsewhere."},
+		{"plan", "A plan, pending step or intended change, with its date and what settles it."},
+	}
+	labels, _ := Current("").Config["entity_labels"].([]map[string]any)
+	if len(labels) != 1 {
+		t.Fatalf("entity labels = %v, want the kind label alone", labels)
+	}
+	values, _ := labels[0]["values"].([]map[string]string)
+	var got [][2]string
+	for _, v := range values {
+		got = append(got, [2]string{v["value"], v["description"]})
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("kind values:\n got %q\nwant %q", got, want)
 	}
 }
 
@@ -372,11 +408,21 @@ func TestRulesKeepPlansAndTaskScopes(t *testing.T) {
 		v, _ := s["retain_custom_instructions"].(string)
 		return v
 	}
-	plan := "A plan, an assignment or an intended step is never a delivered outcome: where one is kept, record it as planned, with its date, never as done. " +
-		"Only a source that says something was done, verified, merged or released yields a state."
+	// Decision 0096 §8: a plan the developer decided is kept as kind plan
+	// (it came out as a convention or a decision when plans were not to be
+	// extracted at all); a hypothesis or a guess is still not.
 	for _, name := range []string{"conversation", "document", "subagent", "import"} {
-		if !strings.Contains(text(name), plan) {
-			t.Errorf("%s strategy lacks the plan rule:\n%s", name, text(name))
+		for _, want := range []string{
+			"A plan, a pending step or an intended change the developer decided is a plan: keep it with its date and what settles it, never as a convention, a decision or a state.",
+			"An assignment or an intended step is never a delivered outcome: only a source that says something was done, verified, merged or released yields a state.",
+			"Do not extract hypotheses, guesses, intermediate debugging steps, abandoned approaches, or anything the source later contradicts; keep only the final outcome.",
+		} {
+			if !strings.Contains(text(name), want) {
+				t.Errorf("%s strategy lacks %q:\n%s", name, want, text(name))
+			}
+		}
+		if strings.Contains(text(name), "Do not extract plans") {
+			t.Errorf("%s strategy still drops every plan:\n%s", name, text(name))
 		}
 	}
 	for name, want := range map[string]string{
@@ -392,13 +438,24 @@ func TestRulesKeepPlansAndTaskScopes(t *testing.T) {
 	if strings.Contains(text("document"), "keep every durable statement in it, with its reason.\n") || strings.HasSuffix(text("document"), "keep every durable statement in it, with its reason.") {
 		t.Errorf("document strategy keeps every statement without the plan exception:\n%s", text("document"))
 	}
-	mission, _ := Current("").Config["observations_mission"].(string)
-	for _, want := range []string{
-		"A fact with no date of its own is not a change: never write \"since <date>\" from the date it was mentioned.",
-		"A rule the developer stated outranks one inferred from an agent's report.",
-	} {
-		if !strings.Contains(mission, want) {
-			t.Errorf("observations mission lacks %q:\n%s", want, mission)
-		}
+}
+
+// Decision 0096 §8: the observations mission, which outranks the server's
+// "one facet per observation" rule, asks for one observation per subject
+// holding its current value and the change, snapshots rewritten in place,
+// plans kept as plans, and still never dates a change from a mention.
+func TestObservationsMission(t *testing.T) {
+	want := "Write every observation in English. " +
+		"Keep one observation per subject in each project (a subject is one component, command, setting, rule, issue or plan), holding its current value, the date it took it and the value it replaced (\"X is Y since <date>; was Z\"). " +
+		"The facets of a subject (its value, its reason, its date, where it applies) stay together in its one observation: never split a fact into one observation per facet or per sentence. " +
+		"A new detail on a subject goes into that subject's observation, rewritten to hold it, never into a new observation beside it. " +
+		"This overrides the rule of one facet per observation: a fact's `new` holds one sentence per subject, with every facet the fact states about it, never one sentence per facet; a new detail on a subject that already has an observation is a `changes` of that observation, whose `text` keeps what it said and adds the detail. " +
+		"A snapshot (a count, a list of open items, a version behind) is rewritten, never added beside the older one. " +
+		"Consolidate durable knowledge: decisions with their reasons, conventions, pitfalls and fixes, and delivered outcomes git and GitHub cannot show. " +
+		"A fact with no date of its own is not a change: never write \"since <date>\" from the date it was mentioned. " +
+		"A plan stays a plan, with its date and what settles it. " +
+		"A rule the developer stated outranks one inferred from an agent's report."
+	if got, _ := Current("").Config["observations_mission"].(string); got != want {
+		t.Errorf("observations mission:\n got %q\nwant %q", got, want)
 	}
 }

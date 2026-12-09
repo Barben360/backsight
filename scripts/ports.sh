@@ -17,6 +17,7 @@
 #   28500  reattribute-proof.sh 28500-28530  29611-29641
 #   28550  purge-guard-proof.sh 28550-28580  29661-29691
 #   28600  m6-chain.sh     28600-28630     29711-29741
+#   28650  replay-bank-texts.sh 28650-28680 29761-29791 (REPLAY_PORT for a second stack)
 #   28700  native-chain.sh 28700-28730     29811-29841
 #   28750  native-chain-windows.ps1 28750-28780 29861-29891 (its own Get-NcSlotPort)
 #   28800  codex/run.sh    28800-28830     29911-29941

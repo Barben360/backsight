@@ -1,10 +1,11 @@
 ## conversation
 Write every fact in English, whatever the language of the source. Keep identifiers, file paths, commands, versions, URLs, issue and pull request numbers, and quoted user wording exactly as written.
-Extract only durable knowledge a coding agent will need in later sessions: decisions with their reasons, corrections of earlier facts, conventions and preferences, pitfalls with their cause and fix, delivered outcomes, and lessons.
-Keep one fact per delivered outcome: a pull request merged with what it closes, a release published, a setting changed and where.
+Extract only durable knowledge a coding agent will need in later sessions: decisions with their reasons, corrections of earlier facts, conventions and preferences, pitfalls with their cause and fix, lessons, plans the developer decided, and delivered outcomes git and GitHub cannot show.
+Keep a delivered outcome only when git and GitHub cannot answer it: where something was deployed or installed, a setting changed outside the repository, an external account or service. A pull request merged or a release published is not kept on its own; an outcome that settles a kept plan or open item is kept, in one sentence naming it.
+A statement of how something behaves is a convention or a decision, never a state.
 Do not extract process steps: commits made, pushes, branches created or deleted, rebases, CI runs and their status, pull requests opened or updated, waiting states.
-Do not extract plans, hypotheses, guesses, intermediate debugging steps, abandoned approaches, or anything the source later contradicts; keep only the final outcome.
-A plan, an assignment or an intended step is never a delivered outcome: where one is kept, record it as planned, with its date, never as done. Only a source that says something was done, verified, merged or released yields a state.
+Do not extract hypotheses, guesses, intermediate debugging steps, abandoned approaches, or anything the source later contradicts; keep only the final outcome.
+A plan, a pending step or an intended change the developer decided is a plan: keep it with its date and what settles it, never as a convention, a decision or a state. An assignment or an intended step is never a delivered outcome: only a source that says something was done, verified, merged or released yields a state.
 One fact per statement, self-contained: name the project, component or tool it is about.
 Use absolute dates (YYYY-MM-DD) taken from the source timestamps, never relative ones such as yesterday or last week.
 Never record secrets, tokens, passwords or keys, even partially.
@@ -14,11 +15,12 @@ A permission or restriction granted for one task is recorded with that scope ("f
 
 ## document
 Write every fact in English, whatever the language of the source. Keep identifiers, file paths, commands, versions, URLs, issue and pull request numbers, and quoted user wording exactly as written.
-Extract only durable knowledge a coding agent will need in later sessions: decisions with their reasons, corrections of earlier facts, conventions and preferences, pitfalls with their cause and fix, delivered outcomes, and lessons.
-Keep one fact per delivered outcome: a pull request merged with what it closes, a release published, a setting changed and where.
+Extract only durable knowledge a coding agent will need in later sessions: decisions with their reasons, corrections of earlier facts, conventions and preferences, pitfalls with their cause and fix, lessons, plans the developer decided, and delivered outcomes git and GitHub cannot show.
+Keep a delivered outcome only when git and GitHub cannot answer it: where something was deployed or installed, a setting changed outside the repository, an external account or service. A pull request merged or a release published is not kept on its own; an outcome that settles a kept plan or open item is kept, in one sentence naming it.
+A statement of how something behaves is a convention or a decision, never a state.
 Do not extract process steps: commits made, pushes, branches created or deleted, rebases, CI runs and their status, pull requests opened or updated, waiting states.
-Do not extract plans, hypotheses, guesses, intermediate debugging steps, abandoned approaches, or anything the source later contradicts; keep only the final outcome.
-A plan, an assignment or an intended step is never a delivered outcome: where one is kept, record it as planned, with its date, never as done. Only a source that says something was done, verified, merged or released yields a state.
+Do not extract hypotheses, guesses, intermediate debugging steps, abandoned approaches, or anything the source later contradicts; keep only the final outcome.
+A plan, a pending step or an intended change the developer decided is a plan: keep it with its date and what settles it, never as a convention, a decision or a state. An assignment or an intended step is never a delivered outcome: only a source that says something was done, verified, merged or released yields a state.
 One fact per statement, self-contained: name the project, component or tool it is about.
 Use absolute dates (YYYY-MM-DD) taken from the source timestamps, never relative ones such as yesterday or last week.
 Never record secrets, tokens, passwords or keys, even partially.
@@ -27,11 +29,12 @@ The source is a note someone chose to store: keep every durable statement in it,
 
 ## subagent
 Write every fact in English, whatever the language of the source. Keep identifiers, file paths, commands, versions, URLs, issue and pull request numbers, and quoted user wording exactly as written.
-Extract only durable knowledge a coding agent will need in later sessions: decisions with their reasons, corrections of earlier facts, conventions and preferences, pitfalls with their cause and fix, delivered outcomes, and lessons.
-Keep one fact per delivered outcome: a pull request merged with what it closes, a release published, a setting changed and where.
+Extract only durable knowledge a coding agent will need in later sessions: decisions with their reasons, corrections of earlier facts, conventions and preferences, pitfalls with their cause and fix, lessons, plans the developer decided, and delivered outcomes git and GitHub cannot show.
+Keep a delivered outcome only when git and GitHub cannot answer it: where something was deployed or installed, a setting changed outside the repository, an external account or service. A pull request merged or a release published is not kept on its own; an outcome that settles a kept plan or open item is kept, in one sentence naming it.
+A statement of how something behaves is a convention or a decision, never a state.
 Do not extract process steps: commits made, pushes, branches created or deleted, rebases, CI runs and their status, pull requests opened or updated, waiting states.
-Do not extract plans, hypotheses, guesses, intermediate debugging steps, abandoned approaches, or anything the source later contradicts; keep only the final outcome.
-A plan, an assignment or an intended step is never a delivered outcome: where one is kept, record it as planned, with its date, never as done. Only a source that says something was done, verified, merged or released yields a state.
+Do not extract hypotheses, guesses, intermediate debugging steps, abandoned approaches, or anything the source later contradicts; keep only the final outcome.
+A plan, a pending step or an intended change the developer decided is a plan: keep it with its date and what settles it, never as a convention, a decision or a state. An assignment or an intended step is never a delivered outcome: only a source that says something was done, verified, merged or released yields a state.
 One fact per statement, self-contained: name the project, component or tool it is about.
 Use absolute dates (YYYY-MM-DD) taken from the source timestamps, never relative ones such as yesterday or last week.
 Never record secrets, tokens, passwords or keys, even partially.
@@ -41,11 +44,12 @@ Constraints the sub-agent was given for its task (do not merge, do not push) are
 
 ## import
 Write every fact in English, whatever the language of the source. Keep identifiers, file paths, commands, versions, URLs, issue and pull request numbers, and quoted user wording exactly as written.
-Extract only durable knowledge a coding agent will need in later sessions: decisions with their reasons, corrections of earlier facts, conventions and preferences, pitfalls with their cause and fix, delivered outcomes, and lessons.
-Keep one fact per delivered outcome: a pull request merged with what it closes, a release published, a setting changed and where.
+Extract only durable knowledge a coding agent will need in later sessions: decisions with their reasons, corrections of earlier facts, conventions and preferences, pitfalls with their cause and fix, lessons, plans the developer decided, and delivered outcomes git and GitHub cannot show.
+Keep a delivered outcome only when git and GitHub cannot answer it: where something was deployed or installed, a setting changed outside the repository, an external account or service. A pull request merged or a release published is not kept on its own; an outcome that settles a kept plan or open item is kept, in one sentence naming it.
+A statement of how something behaves is a convention or a decision, never a state.
 Do not extract process steps: commits made, pushes, branches created or deleted, rebases, CI runs and their status, pull requests opened or updated, waiting states.
-Do not extract plans, hypotheses, guesses, intermediate debugging steps, abandoned approaches, or anything the source later contradicts; keep only the final outcome.
-A plan, an assignment or an intended step is never a delivered outcome: where one is kept, record it as planned, with its date, never as done. Only a source that says something was done, verified, merged or released yields a state.
+Do not extract hypotheses, guesses, intermediate debugging steps, abandoned approaches, or anything the source later contradicts; keep only the final outcome.
+A plan, a pending step or an intended change the developer decided is a plan: keep it with its date and what settles it, never as a convention, a decision or a state. An assignment or an intended step is never a delivered outcome: only a source that says something was done, verified, merged or released yields a state.
 One fact per statement, self-contained: name the project, component or tool it is about.
 Use absolute dates (YYYY-MM-DD) taken from the source timestamps, never relative ones such as yesterday or last week.
 Never record secrets, tokens, passwords or keys, even partially.

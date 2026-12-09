@@ -69,9 +69,9 @@ func TestSlotPortNeedsTheSlotOnCI(t *testing.T) {
 // the live installs, and are never shared.
 func TestScratchPortsAreBelowTheEphemeralRangeAndApart(t *testing.T) {
 	testtool.SkipWindows(t, "linux-only: POSIX script")
-	call := regexp.MustCompile(`slot_port (\d+) "\$\{1:-\}"`)
+	call := regexp.MustCompile(`slot_port (\d+) "\$\{(?:1|[A-Z_]+):-\}"`)
 	owner := map[int]string{}
-	for _, script := range []string{"sandbox.sh", "fresh-install.sh", "restore-proof.sh", "agent-install.sh", "reattribute-proof.sh", "purge-guard-proof.sh", "m6-chain.sh", "native-chain.sh", "codex/run.sh"} {
+	for _, script := range []string{"sandbox.sh", "fresh-install.sh", "restore-proof.sh", "agent-install.sh", "reattribute-proof.sh", "purge-guard-proof.sh", "m6-chain.sh", "native-chain.sh", "codex/run.sh", "replay-bank-texts.sh"} {
 		src, err := os.ReadFile(script)
 		if err != nil {
 			t.Fatal(err)

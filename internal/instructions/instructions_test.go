@@ -68,7 +68,7 @@ func TestCreditAskIsQuotedVerbatimWhereClaudeIsAskedToDeclare(t *testing.T) {
 // v8: memory_credit takes the verdicts wrong and outdated, with their
 // rubric and an example each.
 func TestGuideV8(t *testing.T) {
-	if Version != "v26" {
+	if Version != "v27" {
 		t.Errorf("version %s", Version)
 	}
 	for _, want := range []string{
@@ -210,6 +210,16 @@ func TestBriefingQueryAsksForTheProcessRules(t *testing.T) {
 		if !strings.Contains(inForce, want) {
 			t.Errorf("In force lacks %q: %s", want, inForce)
 		}
+	}
+}
+
+// Decision 0096 §8: a plan is volatile, so the page's In force leaves
+// plans and pending steps out: one that is open goes under Open items.
+func TestBriefingQueryLeavesPlansOutOfInForce(t *testing.T) {
+	_, inForce, ok := strings.Cut(BriefingQuery, "'In force' (")
+	inForce, _, _ = strings.Cut(inForce, "). ")
+	if !ok || !strings.Contains(inForce, "never a plan or a pending step: one still open is an open item") {
+		t.Errorf("In force does not leave plans out: %s", BriefingQuery)
 	}
 }
 
@@ -577,6 +587,7 @@ var wordings = map[string]string{
 	"v24": "87686aa1ca754dc9b4a6cbf21721764653ce7998810c797c028f9d7641e5444f",
 	"v25": "c476d7c5b2ef6bf2a9d7856f80dfdd4e953215969abe25d5af1741de94e61f54",
 	"v26": "f2a5927a0391de93015675fcd194149b1d69ce9ff02be58181bbcc7b20873bb9",
+	"v27": "b7c79e9e93f326fc62d13887c18fef69043cc6efbb7e3285972947036347ac8e",
 }
 
 func wordingHash() string {

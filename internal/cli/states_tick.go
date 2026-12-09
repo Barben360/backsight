@@ -104,7 +104,11 @@ func statesCheckInTick(ctx context.Context, d paths.Dirs, cfg config.Config, cl 
 			rec.Retired = append(rec.Retired, f.ID)
 		}
 		if len(rec.Retired) > 0 && cfg.Feedback.Enabled {
-			_ = feedback.NewJournal(d.FeedbackDir(), feedback.Common{Binary: buildinfo.Version}).AppendFolded(feedback.Event{Kind: "forget", IDs: rec.Retired, Source: statesCheckActor, Kinds: stateKind})
+			j := feedback.NewJournal(d.FeedbackDir(), feedback.Common{Binary: buildinfo.Version})
+			kinds, ids := retiredByKind(res, rec.Retired)
+			for _, k := range kinds {
+				_ = j.AppendFolded(feedback.Event{Kind: "forget", IDs: ids[k], Source: statesCheckActor, Kinds: k})
+			}
 			ledger.again()
 		}
 		if retireErr != nil {
@@ -161,7 +165,7 @@ func tickUnhidden(ledger *tickRead) func(string) bool {
 func statesFacts(facts []stateFact) []state.StatesFact {
 	out := make([]state.StatesFact, 0, len(facts))
 	for _, f := range facts {
-		sf := state.StatesFact{ID: f.ID, Project: f.Project, Items: []state.StatesItem{}}
+		sf := state.StatesFact{ID: f.ID, Project: f.Project, Kind: f.Kind, Items: []state.StatesItem{}}
 		for _, r := range f.Refs {
 			sf.Items = append(sf.Items, state.StatesItem{Ref: r.Ref, State: r.State, At: r.At, Release: r.Release})
 		}
