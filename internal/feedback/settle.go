@@ -11,7 +11,7 @@ import (
 // Outcomes a settle gives a show.
 const (
 	OutcomeCredit  = "credit"         // a used credit of its session attached to it
-	OutcomeMiss    = "confident_miss" // shown near the top, its agent declared the turn, and did not use it
+	OutcomeMiss    = "confident_miss" // shown near the top, its agent declared the turn, and its session did not use it then or later
 	OutcomeShown   = "shown"
 	OutcomeUnknown = "unknown" // its agent never declared the turn: undeclared, interrupted or compacted
 	// OutcomeForgotten: its memory was forgotten at or after the show,
@@ -101,7 +101,10 @@ type pendingShow struct {
 // seen. Each used credit, in time order, attaches to its id's latest
 // earlier show of its session neither credited nor settled; late counts
 // the used credits since the last settle event that found none. A show
-// whose memory was forgotten at or after it settles as forgotten.
+// whose memory a used credit of its session names at or after it, though
+// that credit attached to a later show, is never a confident miss: it
+// settles as shown (issue 399). A show whose memory was forgotten at or
+// after it settles as forgotten.
 func Decide(events []Event, p Params, now time.Time) (settled []Settled, late int) {
 	var seen []Event
 	var lastSettle time.Time
@@ -122,6 +125,7 @@ func Decide(events []Event, p Params, now time.Time) (settled []Settled, late in
 	stopped := map[string]bool{}        // session|turn|agent with a stop
 	turns := map[string][]Event{}       // session's turn events, in time order
 	forgotten := map[string]time.Time{} // id: its latest forget
+	usedAt := map[string]time.Time{}    // session|id: its latest used credit
 	for _, e := range SortByTime(seen) {
 		switch e.Kind {
 		case "turn":
@@ -151,6 +155,7 @@ func Decide(events []Event, p Params, now time.Time) (settled []Settled, late in
 				continue // confirmed credits like used: the session checked the memory
 			}
 			for _, id := range e.IDs {
+				usedAt[e.Session+"|"+id] = laterOf(usedAt[e.Session+"|"+id], e.TS)
 				if !attach(byID[e.Session+"|"+id]) && e.TS.After(lastSettle) {
 					late++
 				}
@@ -173,6 +178,7 @@ func Decide(events []Event, p Params, now time.Time) (settled []Settled, late in
 			continue
 		}
 		forgot, wasForgotten := forgotten[s.ID]
+		used, wasUsed := usedAt[s.session+"|"+s.ID]
 		outcome := OutcomeShown
 		switch {
 		case wasForgotten && !forgot.Before(s.At):
@@ -181,6 +187,8 @@ func Decide(events []Event, p Params, now time.Time) (settled []Settled, late in
 			outcome = OutcomeCredit
 		case !declared[s.session+"|"+turn+"|"+s.Agent]:
 			outcome = OutcomeUnknown
+		case wasUsed && !used.Before(s.At):
+			// used later in its session: shown, never a miss
 		case s.Rank >= 1 && s.Rank <= p.ConfidentRank && missPath(s.Path):
 			outcome = OutcomeMiss
 		}

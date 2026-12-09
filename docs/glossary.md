@@ -52,7 +52,7 @@ The short page Claude gets at session start about the current project: open item
 
 ## Credit, confident miss
 
-How a memory shown to Claude counts once its turn is over: a **credit** when Claude reported using it, a **confident miss** when it was shown near the top and Claude, reporting on that turn, did not use it, **unknown** when Claude never reported. Recall ranks memories by these counts ([how-it-works.md](how-it-works.md#which-memories-helped)).
+How a memory shown to Claude counts once its turn is over: a **credit** when Claude reported using it, a **confident miss** when it was shown near the top and Claude, reporting on that turn, did not use it then or later in the session, **unknown** when Claude never reported. Recall ranks memories by these counts ([how-it-works.md](how-it-works.md#which-memories-helped)).
 
 ## Save prompt
 

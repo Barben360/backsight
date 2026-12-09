@@ -144,7 +144,8 @@ func lately(e env, w Window) ([]SessionRow, error) {
 }
 
 // outcomeMix is the outcome of the shows of w per day (or hour) of their
-// show time: used (settled credit), ignored (confident_miss), not declared
+// show time: used (settled credit, or a settled show whose memory its
+// session credited at or after it: perSession), ignored (confident_miss), not declared
 // (unknown), shown only (shown), pending (not settled yet); forgotten
 // shows are left out (used.share_confident counts them). The shows are
 // those of the query's path, every path but the sources answers when it
@@ -160,7 +161,7 @@ func outcomeMix(e env, w Window) ([]OutcomeDay, error) {
 WITH st AS (
   SELECT key, outcome, MIN(settle_ts) AS at FROM settles
   WHERE key IS NOT NULL AND show_at >= ? AND show_at < ? GROUP BY key)
-SELECT s.key, COALESCE(s.path, ''), MIN(s.ts), st.outcome
+SELECT s.key, COALESCE(s.path, ''), MIN(s.ts), st.outcome, MAX(`+creditedInSession("s")+`)
 FROM shows s LEFT JOIN st ON st.key = s.key
 WHERE s.ts >= ? AND s.ts < ? AND s.key IS NOT NULL AND COALESCE(s.path, '') <> ? AND (? = '' OR s.path = ?) AND `+notPage("s.memory_id")+` AND `+sessionProject("s")+`
 GROUP BY s.key`,
@@ -196,10 +197,12 @@ GROUP BY s.key`,
 			key, path string
 			ts        int64
 			outcome   sql.NullString
+			later     bool
 		)
-		if err := rows.Scan(&key, &path, &ts, &outcome); err != nil {
+		if err := rows.Scan(&key, &path, &ts, &outcome, &later); err != nil {
 			return nil, err
 		}
+		outcome = perSession(outcome, later)
 		i := bucketIndex(buckets, time.UnixMilli(ts).In(w.Loc))
 		if i < 0 {
 			continue

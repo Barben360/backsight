@@ -1074,3 +1074,66 @@ func TestBriefingPageShowsLeaveMemoryFiguresAlone(t *testing.T) {
 		t.Errorf("a briefing page changed the figures\nwithout: %s\n   with: %s", without, with)
 	}
 }
+
+// TestPerPathCountsCreditPerSession (issue 399): a settled show counts as
+// credited when a used or confirmed credit of its session names its
+// memory at or after it, whatever show the settle gave the credit to.
+// Session a: prompt rank 1 then search rank 1, one used credit, settled
+// before the fix (prompt confident_miss, search credit). Session b: gate
+// then search, confirmed, settled after it (gate shown, search credit).
+// Sessions c to e stay misses: c's credit came before its show, d's only
+// in another session, e's was none. used.by_path: prompt 1/4, gate 1/1,
+// search 2/2; used.share_confident (prompt) 1/4; the outcome mix counts 4
+// used and 3 ignored.
+func TestPerPathCountsCreditPerSession(t *testing.T) {
+	x := newFx(t, fxNow)
+	out := map[string]string{}
+	at := func(i, m int) time.Time { return hoursAgo(i).Add(time.Duration(m) * time.Minute) }
+	turn := func(i int, s string) { x.turnEvent(at(i, 0).Add(-time.Second), s, "alpha") }
+	show := func(t time.Time, s, path, id string) string { // id alone, at rank 1
+		return x.shows(t, s, fxTurn, "", "alpha", path, "", id)[0]
+	}
+
+	turn(1, "a")
+	out[show(at(1, 1), "a", "prompt", "m1")] = feedback.OutcomeMiss
+	out[show(at(1, 2), "a", "search", "m1")] = feedback.OutcomeCredit
+	x.credit(at(1, 3), "a", "", "alpha", "used", "m1")
+
+	turn(2, "b")
+	out[show(at(2, 1), "b", "gate", "m2")] = feedback.OutcomeShown
+	out[show(at(2, 2), "b", "search", "m2")] = feedback.OutcomeCredit
+	x.credit(at(2, 3), "b", "", "alpha", "confirmed", "m2")
+
+	turn(3, "c")
+	x.credit(at(3, 1), "c", "", "alpha", "used", "m3")
+	out[show(at(3, 2), "c", "prompt", "m3")] = feedback.OutcomeMiss
+
+	turn(4, "d")
+	out[show(at(4, 1), "d", "prompt", "m4")] = feedback.OutcomeMiss
+	turn(4, "other")
+	x.credit(at(4, 2), "other", "", "alpha", "used", "m4")
+
+	turn(5, "e")
+	out[show(at(5, 1), "e", "prompt", "m5")] = feedback.OutcomeMiss
+	x.credit(at(5, 2), "e", "", "alpha", "none")
+	x.settle(fxNow.Add(-time.Minute), out)
+
+	q := x.query(7)
+	r := x.run("quality", q)
+	bp, _ := r.Metrics["used.by_path"].Extra["by_path"].(map[string]pathStat)
+	for p, want := range map[string][2]int64{"prompt": {1, 4}, "gate": {1, 1}, "search": {2, 2}} {
+		if got := bp[p]; got.Num != want[0] || got.Den != want[1] {
+			t.Errorf("by_path.%s = %d/%d, want %d/%d", p, got.Num, got.Den, want[0], want[1])
+		}
+	}
+	if s := r.Metrics["used.share_confident"]; num(s) != 1 || den(s) != 4 || s.Extra["shown"] != int64(0) {
+		t.Errorf("share confident = %d/%d shown %v, want 1/4, none shown only", num(s), den(s), s.Extra["shown"])
+	}
+	var mix OutcomeDay
+	for _, d := range r.Tables.OutcomeMix {
+		mix.Used, mix.Ignored, mix.ShownOnly = mix.Used+d.Used, mix.Ignored+d.Ignored, mix.ShownOnly+d.ShownOnly
+	}
+	if mix.Used != 4 || mix.Ignored != 3 || mix.ShownOnly != 0 {
+		t.Errorf("outcome mix used %d ignored %d shown only %d, want 4, 3, 0", mix.Used, mix.Ignored, mix.ShownOnly)
+	}
+}
