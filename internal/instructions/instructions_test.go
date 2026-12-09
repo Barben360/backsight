@@ -68,7 +68,7 @@ func TestCreditAskIsQuotedVerbatimWhereClaudeIsAskedToDeclare(t *testing.T) {
 // v8: memory_credit takes the verdicts wrong and outdated, with their
 // rubric and an example each.
 func TestGuideV8(t *testing.T) {
-	if Version != "v25" {
+	if Version != "v26" {
 		t.Errorf("version %s", Version)
 	}
 	for _, want := range []string{
@@ -211,8 +211,23 @@ func TestBriefingQueryAsksForTheProcessRules(t *testing.T) {
 			t.Errorf("In force lacks %q: %s", want, inForce)
 		}
 	}
-	if !strings.Contains(BriefingQuery, "In at most 1 200 characters") {
-		t.Errorf("the length rule changed: %s", BriefingQuery)
+}
+
+// Decision 0096 §6: the page writes Open items and In force only, within
+// their budgets (the client builds Recent); an open item is listed only
+// while no later memory settles it, with its date and the item it names.
+func TestBriefingQueryAsksForOpenItemsAndInForceOnly(t *testing.T) {
+	for _, want := range []string{"'Open items' (at most 400 characters", "'In force' (at most 800 characters",
+		"only if no later memory settles it (merged, closed, released, done, dropped)", "the date it was raised", "the pull request, issue or release it names",
+		"No other heading"} {
+		if !strings.Contains(BriefingQuery, want) {
+			t.Errorf("briefing request lacks %q: %s", want, BriefingQuery)
+		}
+	}
+	for _, gone := range []string{"'Recent'", "1 200 characters", "Cover every recent session"} {
+		if strings.Contains(BriefingQuery, gone) {
+			t.Errorf("briefing request still asks %q: %s", gone, BriefingQuery)
+		}
 	}
 }
 
@@ -561,12 +576,14 @@ var wordings = map[string]string{
 	"v23": "1178c25575f7ecbba7ff04c80ccf451a77cab664120312f59e16486dd1a4c570",
 	"v24": "87686aa1ca754dc9b4a6cbf21721764653ce7998810c797c028f9d7641e5444f",
 	"v25": "c476d7c5b2ef6bf2a9d7856f80dfdd4e953215969abe25d5af1741de94e61f54",
+	"v26": "f2a5927a0391de93015675fcd194149b1d69ce9ff02be58181bbcc7b20873bb9",
 }
 
 func wordingHash() string {
 	h := sha256.New()
 	texts := []string{Credit, Guide, ShortGuide, Reminder, Nudge(nil), Nudge([]string{"a", "b"}), DetectorRule, DetectorApproval, GateReason,
 		RecallHeader, GateHitsHeader, StateAsOf, HintsLine, BriefingHeader("p"), BriefingModelHeader("p", "1d"), BriefingModelEnd, BriefingQuery, BriefingEmpty, BriefingRaw,
+		BriefingRecentHeading, BriefingInForceHeading, BriefingOpenItemsUnchecked, BriefingOpenItemsChecked("d", 0), BriefingOpenItemsChecked("d", 2),
 		FirstSessionNotice("s", "p"), SubagentGuide, SearchDescription, StoreDescription, ReadDescription, FailureHeader,
 		CreditAsk, CreditDescription, CreditLine("p", []string{"a", "b"}), ConfirmedLine("p", []string{"a", "b"}), StopCheckHeader, StopCheckAsk,
 		SavedLine("p", "k"), UpdatedLine("p", "k", "i"), UpdatedRetiredLine("p", "k", "i"), StoreReplacesIt, StoreReplacesOne, RetiredLine("wrong", "p", "i"), RetiredLine("outdated", "p", "i"),

@@ -2,6 +2,7 @@ package staleref
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -222,6 +223,36 @@ func TestTags(t *testing.T) {
 	} {
 		if got := Tags(tc.text); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("Tags(%q) = %+v, want %+v", tc.text, got, tc.want)
+		}
+	}
+}
+
+// A tag is spoken of as a release in a sentence naming one, or right
+// after one; a tag cited as a point in time or a range is not.
+func TestReleaseTags(t *testing.T) {
+	for text, want := range map[string]string{
+		"Verify the latest release. Records show v0.1.30-m7 (raised 2026-10-20)": "v0.1.30-m7",
+		"Release v1.9.0 is pending":                            "v1.9.0",
+		"tool v1.10.0 is not yet published":                    "v1.10.0",
+		"The export regression since v1.8.0 is still unfixed":  "",
+		"Fix the parser before release v2.0.0 ships":           "",
+		"Release of v1.9.0 is pending":                         "v1.9.0",
+		"The fix is not yet in release v1.9.0":                 "v1.9.0",
+		"v1.9.0 is not yet released":                           "v1.9.0",
+		"The export is awaiting a release, v1.9.0":             "v1.9.0",
+		"v1.9.0 unpublished":                                   "v1.9.0",
+		"v1.9.0 is in no release":                              "v1.9.0",
+		"The lockfile pins v0.9.0 for now":                     "",
+		"Bump Go to v1.25.0 in CI":                             "",
+		"Released v1.2.0 broke the import. Bisect from v1.1.0": "v1.2.0",
+		"Release v1.3.0 and v1.4.0 are pending":                "v1.3.0,v1.4.0",
+	} {
+		var got []string
+		for _, tg := range ReleaseTags(text) {
+			got = append(got, tg.Name)
+		}
+		if strings.Join(got, ",") != want {
+			t.Errorf("ReleaseTags(%q) = %q, want %q", text, got, want)
 		}
 	}
 }

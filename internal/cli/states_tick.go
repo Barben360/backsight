@@ -21,7 +21,8 @@ import (
 // feedback.states_check = retire it retires the state-only memories
 // GitHub contradicts, as an invalidation reversible with forget
 // --restore, never a purge; with list (the default) it records them.
-// Never in a hook: the hooks make no GitHub call.
+// The same run checks the briefing pages' open items (briefing_check.go,
+// decision 0096 §6). Never in a hook: the hooks make no GitHub call.
 
 const (
 	// statesCheckEvery: the check runs at most this often (a local
@@ -66,8 +67,13 @@ func statesCheckInTick(ctx context.Context, d paths.Dirs, cfg config.Config, cl 
 	bank := cfg.Server.Bank
 	facts, projects, owners, err := stateFactsOf(ctx, cl, bank, d, cfg, "")
 	var res statesResult
+	var pages briefingCheckTotals
 	if err == nil {
-		res, err = checkStates(ctx, facts, projects, owners, restoreGuard(cl, bank, tickUnhidden(ledger)))
+		// one run for both: each GitHub item asked once (decision 0096 §6)
+		c := newStatesChecker(ctx, projects, owners)
+		if res, err = c.check(facts, restoreGuard(cl, bank, tickUnhidden(ledger))); err == nil {
+			pages, err = checkBriefingPages(ctx, d, cfg, cl, c, at)
+		}
 	}
 	switch {
 	case errors.Is(err, errGHAuth):
@@ -111,6 +117,9 @@ func statesCheckInTick(ctx context.Context, d paths.Dirs, cfg config.Config, cl 
 		"review": len(rec.Review), "still_open": rec.StillOpen, "retired": len(rec.Retired), "over_cap": rec.OverCap}
 	for k, v := range rec.Skipped {
 		fields["skipped_"+k] = v
+	}
+	if pages.Pages > 0 { // the briefing pages' open items: lines, checked, contradicted on every item
+		fields["briefing_pages"], fields["open_items"], fields["open_items_checked"], fields["open_items_contradicted"] = pages.Pages, pages.Lines, pages.Checked, pages.Contradicted
 	}
 	tw.Emit(telemetry.Raw{Name: "states_check", Fields: fields})
 	return statesTickText(rec, len(res.Outdated))

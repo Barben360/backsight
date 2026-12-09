@@ -583,3 +583,32 @@ func TestMemoryStatesSkipsWhatTheUserRestored(t *testing.T) {
 		t.Errorf("retired a restored or undecided memory:\n%s", got)
 	}
 }
+
+// A word before a tag that names no project ("Records show v1.12.0") is
+// no repository: the fact's own project is looked up, as for a tag with
+// no word before it; a word naming a known project still targets that
+// project's repository.
+func TestMemoryStatesTagAfterAWordThatNamesNoProject(t *testing.T) {
+	home := devInstall(t, true)
+	pointAt(t, home, fakeHindsight(t))
+	learntOwners(t, home, "github.com/acme")
+	stateFacts(t,
+		[3]string{"tag1", "Records show v1.12.0 is not yet published.", "project:tool,kind:state"},
+		[3]string{"tag2", "The other v2.0.0 is not yet published.", "project:tool,kind:state"},
+	)
+	projectEntities["other"] = "[]"
+	calls := fakeGitHubAPI(t, map[string]any{
+		"repos/acme/tool/releases/tags/v1.12.0": `{"tag_name":"v1.12.0","published_at":"2026-12-01T09:00:00Z","draft":false}`,
+		"repos/acme/other/releases/tags/v2.0.0": `{"tag_name":"v2.0.0","published_at":"2026-12-02T09:00:00Z","draft":false}`,
+	})
+	code, res, out := statesJSON(t)
+	if code != output.OK || !slices.Equal(outdatedIDs(res), []string{"tag1", "tag2"}) || res.Skipped[skipUnknownName] != 0 {
+		t.Fatalf("exit %d, outdated %v, skipped %v\n%s", code, outdatedIDs(res), res.Skipped, out)
+	}
+	if r := res.Outdated[0].Refs[0]; r.Ref != "acme/tool@v1.12.0" {
+		t.Errorf("unknown word: %+v", r)
+	}
+	if r := res.Outdated[1].Refs[0]; r.Ref != "acme/other@v2.0.0" || slices.Contains(*calls, "repos/acme/tool/releases/tags/v2.0.0") {
+		t.Errorf("known project: %+v, calls %q", r, *calls)
+	}
+}
