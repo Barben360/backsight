@@ -90,8 +90,7 @@ func (n Native) toolEnv() []string {
 	if n.goos() == "windows" {
 		return n.toolEnvFor(n.join(n.installation(), "bin"))
 	}
-	return []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8", "HOME=" + n.Home(),
-		"LD_LIBRARY_PATH=" + filepath.Join(n.installation(), "lib")}
+	return []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8", "HOME=" + n.Home()}
 }
 
 // ReadIdentity is the instance's "Database system identifier", as the
@@ -224,7 +223,9 @@ func (n Native) ensureInstance(ctx context.Context) error {
 		}
 		return fmt.Errorf("recording the new native database's identity: %w", err)
 	}
-	return nil
+	// Created on this binary's PostgreSQL: nothing to bring up to it
+	// (maintainPostgres).
+	return n.MarkMaintained()
 }
 
 // guardStart is what Start and StartDatabase do before the db unit: the

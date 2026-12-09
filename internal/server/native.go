@@ -67,6 +67,11 @@ type Native struct {
 	// config.toml names it, sets it). A refused database then points at
 	// server runtime clean: restore acts on Docker's.
 	NotInUse bool
+	// Maintain, when set, has Start bring the database up to the
+	// PostgreSQL it now runs on once it answers, before the API starts
+	// (maintainPostgres), and receives what was done or why it failed:
+	// server upgrade sets it.
+	Maintain func(PGMaintenance, error)
 }
 
 // notInUse: config.toml does not name the native runtime.

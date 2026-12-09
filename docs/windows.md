@@ -77,7 +77,7 @@ The [native runtime](native-runtime.md), as on Linux: Hindsight's API from PyPI 
 - Hindsight (`hindsight-api-slim`) and its packages, from PyPI, each checked against the hash backsight's Windows lock pins, among them `pg0-embedded` and `msvc-runtime` (the Microsoft Visual C++ runtime DLLs);
 - the embedding and reranking models, from Hugging Face, at pinned commits.
 
-pg0 always keeps its files in `%USERPROFILE%\.pg0`, whatever `BACKSIGHT_HOME` says. So backsight uses it only to unpack PostgreSQL 18.1 and create the database in backsight's own directory, then moves that PostgreSQL there and runs it itself. What pg0 leaves in `.pg0` is two empty folders.
+pg0 always keeps its files in `%USERPROFILE%\.pg0`, whatever `BACKSIGHT_HOME` says. So backsight uses it only to unpack PostgreSQL 18.7 and create the database in backsight's own directory, then moves that PostgreSQL there and runs it itself. What pg0 leaves in `.pg0` is two empty folders.
 
 Windows has no VC++ runtime of its own, and installing Microsoft's redistributable needs administrator rights. backsight copies the DLLs of the `msvc-runtime` package next to the programs that load them (PostgreSQL's `bin\`, pg0's `bin\` and onnxruntime's `capi\`), and records their SHA-256 in `dlls.json`: doctor's `native-dlls` check compares every copy with it.
 
@@ -88,13 +88,14 @@ Everything is under `server\native` in backsight's data directory (`%LOCALAPPDAT
 | `uv\0.13.6\uv.exe` | The pinned uv. |
 | `python\` | The pinned Python. |
 | `venv\<Hindsight version>-<lock hash>\` | Hindsight's Python environment (`Scripts\`, `Lib\site-packages\`), one per locked set of packages, so an upgrade installs beside the running one. |
-| `pg\18.1.0\` | The PostgreSQL pg0 unpacked, which the server runs. |
+| `pg\18.7.0\` | The PostgreSQL pg0 unpacked, which the server runs. A `server upgrade` to another PostgreSQL unpacks it beside this one and removes this one once the upgrade passed. |
 | `db\` | The database. |
 | `home\` | The server's `HOME`. |
 | `hf\` | The models (`HF_HOME`). |
 | `tmp\` | The programs' `TEMP`, and `backsight backup verify`'s throwaway database. |
 | `server.env` | The server's environment, its keys included. The supervisor reads it; no key is ever on a command line, in `supervise.json` or in the task. |
 | `identity` | The identifier of the database backsight created or restored. |
+| `postgres-maintained` | The PostgreSQL the database was created on or last brought up to ([upgrades](native-runtime.md#upgrades)). |
 | `supervise.json`, `task.xml` | What the supervisor runs, and the scheduled task (below). |
 | `dlls.json` | The VC++ runtime DLLs and their SHA-256. |
 

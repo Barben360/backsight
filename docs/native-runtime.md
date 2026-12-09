@@ -14,7 +14,7 @@ The units are named after `server.project` (`<project>-db.service`, `<project>-s
 - **No web UI.** The native runtime runs Hindsight's API, not its control plane; doctor and the `backsight` commands cover what you need.
 - **This PC only.** The server listens on `127.0.0.1`: `backsight server expose --private` is refused, and so is `setup --role server` (a server-only host exists to serve other PCs). Use the docker runtime for a [shared memory](several-pcs.md).
 - **Linux x86_64 and Windows x86_64 only.** Other platforms are refused at every way in. Not tested on WSL. On Windows a scheduled task and backsight's own supervisor run the server instead of systemd units: [backsight on Windows](windows.md).
-- **A slightly older PostgreSQL.** pg0 ships PostgreSQL 18.1 with pgvector 0.8.5, where the Docker image runs 18.6 with 0.8.7: the dump format is the same, and backups restore across both ([backups and restore](backups-and-restore.md)). The Hindsight image comes with pg0 0.18.1 (PostgreSQL 18.7), but native keeps pg0 0.15.2, the one Python package held below the image's version: 0.18.1's PostgreSQL brings its own system libraries, and with them `/bin/sh` stops working where it is bash built with readline 8.3 (Arch Linux and distributions based on it), so the database cannot be created there. PostgreSQL 18.1 lacks the security fixes of 18.2 to 18.7; the native database listens on `127.0.0.1` only, for Hindsight's own role.
+- **Another PostgreSQL build.** pg0 ships PostgreSQL 18.7 with pgvector 0.8.7, where the Docker image runs 18.6 with 0.8.7: the dump format is the same, and backups restore across both ([backups and restore](backups-and-restore.md)). On Linux the database uses the `C.UTF-8` locale (on Windows, pg0 creates it with your own): case-insensitive matching and text search handle accented letters (`École` matches `école`), and its sort order never changes with a system update. That order is by code point (`Zoé` before `apple`), where the Docker image sorts by language: only the order of listed text differs after a switch. On Linux backsight unpacks that PostgreSQL from pg0 and creates the database itself, without starting pg0: pg0's start puts the libraries it ships on the search path of `/bin/sh`, which then stops working where it is bash built with readline 8.3 (Arch Linux and distributions based on it).
 
 ## What it needs
 
@@ -46,10 +46,11 @@ Under `server/native` in backsight's data directory (on Windows the layout diffe
 | `uv/<version>/uv` | The pinned [uv](https://github.com/astral-sh/uv), checked against its sha256. It is never taken from your `PATH`. |
 | `python/` | The pinned Python (3.11), installed by uv. |
 | `venv/<Hindsight version>-<lock hash>/` | Hindsight's virtual environment, one per locked set of packages, so an upgrade installs beside the running one. |
-| `home/` | The units' `HOME` (mode 0700): pg0's database and PostgreSQL in `home/.pg0`. |
+| `home/` | The units' `HOME` (mode 0700): the database and PostgreSQL in `home/.pg0`, where pg0 keeps them (`instances/hindsight/data`, `installation/<PostgreSQL version>/`). An upgrade to a new PostgreSQL minor release unpacks it beside the previous one, runs the same database on it (no dump and restore), and removes the previous one once it passed ([upgrades](#upgrades)). |
 | `hf/` | The embedding and reranking models (`HF_HOME`). |
 | `server.env` | The server's environment, its keys included (mode 0600). The units read it; no key is ever on a command line or in a unit file. |
 | `identity` | The identifier of the database backsight created or restored (mode 0600). |
+| `postgres-maintained` | The PostgreSQL the database was created on or last brought up to ([upgrades](#upgrades)). |
 
 ## Logs and state
 
@@ -62,6 +63,20 @@ journalctl --user -u backsight-db.service
 On Windows the logs are files: `<project>-supervisor.log`, `<project>-db.log` and `<project>-api.log` in the state directory's `logs` ([logs](windows.md#logs)).
 
 `backsight server start` and `backsight server stop` start, and stop and disable, both units (on Windows, enable and disable the scheduled task). The units carry none of your shell's Python, uv, Hugging Face or PostgreSQL client variables, and the server reads no `.env` file: what you set for your own projects does not reach the server.
+
+## Upgrades
+
+`backsight server upgrade` (which `backsight update apply` runs) installs the new virtual environment beside the running one, takes a verified safety backup, then restarts the server on the new one, and rolls back to the safety backup on any failure, as on Docker.
+
+When the upgrade brings a new PostgreSQL minor release, the database keeps its files: same major version, no dump and restore. A database last run on a PostgreSQL before 18.7 (every native install before backsight's move to PostgreSQL 18.7) is brought up to it once, during the upgrade, after the database starts on the new PostgreSQL and before the server does (on Windows the supervisor starts both together: the server then waits on each index while it is rebuilt), while every client holds its sends:
+
+- a `REINDEX` of the indexes the 18.2 to 18.7 release notes ask to rebuild: every GIN index (Hindsight's text search ones among them), GiST `gist_trgm_ops`, btree on `bpchar`, `btree_gist`'s and `ltree`'s, should the schema have any. A plain `REINDEX`, one index at a time: no client writes meanwhile, so it needs none of `CONCURRENTLY`'s slower double build, and leaves no half-built copy behind;
+- an `ANALYZE` (18.6: a GIN index built in parallel could leave its table's row estimate wrong);
+- `ALTER EXTENSION vector UPDATE`, to the pgvector the new PostgreSQL ships (0.8.5 to 0.8.7); this one at every upgrade that brings a newer pgvector.
+
+Each statement stops after 30 minutes. The upgrade's output has a `postgres` step, and its `--json` a `postgres` object, with what was rebuilt. Once the upgrade passed, `postgres-maintained` records the PostgreSQL the database was brought up to, so it never runs again for it; a database backsight creates is recorded from the start. When it fails, the upgrade fails at its start step and rolls back: the verified safety backup is restored into a new database (whose indexes are built afresh) and the previous version runs. Every rollback removes `postgres-maintained`, since the previous backsight may run an older PostgreSQL on the database: the next upgrade runs it again. An older backsight installed by hand after a successful upgrade is not covered: remove `postgres-maintained` yourself before upgrading again, so the rebuild runs.
+
+Once the upgrade passed, the PostgreSQL installation the server ran before is removed (only directories named after a PostgreSQL version): the server, a rollback's restore and every tool run the new one. An upgrade that rolls back keeps it, since `update apply` then puts the previous backsight back, which runs its own. A removal that fails is a warning, not a failure.
 
 ## The guards
 

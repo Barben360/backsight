@@ -332,7 +332,7 @@ func TestNativeRenderMeetsTheRequirements(t *testing.T) {
 	if got := unitLine(db, "ExecStartPre"); got != "/usr/bin/env HOME=/home/u /srv/bs/data/bin/current server native-check" {
 		t.Errorf("db ExecStartPre = %q, want the shim's native-check with the user's HOME", got)
 	}
-	inst := root + "/home/.pg0/installation/18.1.0"
+	inst := root + "/home/.pg0/installation/18.7.0"
 	start := unitLine(db, "ExecStart")
 	for _, want := range []string{inst + "/bin/postgres -D " + root + "/home/.pg0/instances/hindsight/data -p 8889 ",
 		"-c fsync=on", "-c listen_addresses=127.0.0.1", "-c unix_socket_directories= ", // req 1, loopback; TCP only (ruling R44)
@@ -350,8 +350,8 @@ func TestNativeRenderMeetsTheRequirements(t *testing.T) {
 	if strings.Contains(start, " -k ") || strings.Contains(string(db), ".pg0/run") {
 		t.Errorf("the db unit still names a socket directory:\n%s", db)
 	}
-	if !strings.Contains(string(db), "\nEnvironment=LD_LIBRARY_PATH="+inst+"/lib\n") || !strings.Contains(string(db), "\nEnvironment=HOME="+root+"/home\n") {
-		t.Error("db unit lacks HOME or LD_LIBRARY_PATH")
+	if strings.Contains(string(db), "LD_LIBRARY_PATH=") || !strings.Contains(string(db), "\nEnvironment=HOME="+root+"/home\n") {
+		t.Error("db unit lacks HOME or sets LD_LIBRARY_PATH")
 	}
 	if !strings.Contains(string(db), "\nEnvironment=BACKSIGHT_HOME=/srv/bs\n") {
 		t.Error("db unit lacks the directories native-check reads its config with")
@@ -386,7 +386,7 @@ func TestNativeUnitsQuoteTheirPaths(t *testing.T) {
 	if got, want := unitLine(srv, "ExecStart"), `"/srv/my data/100%% \"$x\"/native/venv/`+n.Version()+`/bin/hindsight-api"`; got != want {
 		t.Errorf("ExecStart=%s, want %s", got, want)
 	}
-	if got, want := unitLine(f.Units["backsight-db.service"], "ExecStart"), `"/srv/my data/100%% \"$x\"/native/home/.pg0/installation/18.1.0/bin/postgres" -D "/srv/my data/100%% \"$$x\"/native/home/.pg0/instances/hindsight/data" -p `; !strings.HasPrefix(got, want) {
+	if got, want := unitLine(f.Units["backsight-db.service"], "ExecStart"), `"/srv/my data/100%% \"$x\"/native/home/.pg0/installation/18.7.0/bin/postgres" -D "/srv/my data/100%% \"$$x\"/native/home/.pg0/instances/hindsight/data" -p `; !strings.HasPrefix(got, want) {
 		t.Errorf("db ExecStart=%s, want it to start %s", got, want)
 	}
 	if v, err := (systemdHost{n: Native{Cfg: cfg, UnitDir: t.TempDir()}}).deployedFrom(srv); err != nil || v != n.Version() {
@@ -504,27 +504,24 @@ func TestNativeUnitsCarryOnlyTheirOwnEnvironment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := unitEnvironmentKeys(f.Units["backsight-db.service"]), []string{"BACKSIGHT_HOME", "HOME", "LD_LIBRARY_PATH", "XDG_STATE_HOME"}; !reflect.DeepEqual(got, want) {
+	if got, want := unitEnvironmentKeys(f.Units["backsight-db.service"]), []string{"BACKSIGHT_HOME", "HOME", "XDG_STATE_HOME"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("db unit Environment= keys %v, want %v", got, want)
 	}
 	if got := unitEnvironmentKeys(f.Units["backsight-server.service"]); len(got) != 0 {
 		t.Errorf("server unit Environment= keys %v, want none (its environment is server.env)", got)
 	}
 	// Ruling R31: what the user manager imported (systemctl --user
-	// import-environment) is unset in both units; the server, which sets
-	// no loader path of its own, also drops LD_LIBRARY_PATH.
+	// import-environment) is unset in both units, LD_LIBRARY_PATH
+	// included: neither sets a loader path (issue 412).
 	for name, u := range f.Units {
 		unset := strings.Fields(unitLine(u, "UnsetEnvironment"))
 		for _, k := range []string{"PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP", "PYTHONUSERBASE", "PYTHONNOUSERSITE", "VIRTUAL_ENV",
 			"CONDA_PREFIX", "PIP_INDEX_URL", "PIP_EXTRA_INDEX_URL", "PIP_REQUIRE_VIRTUALENV", "UV_INDEX_URL", "UV_EXTRA_INDEX_URL",
 			"HF_HUB_OFFLINE", "HF_ENDPOINT", "HF_HUB_CACHE", "TRANSFORMERS_CACHE", "SENTENCE_TRANSFORMERS_HOME", "PGHOST", "PGPORT",
-			"PGUSER", "PGDATABASE", "PGPASSFILE", "PGSERVICEFILE", "LD_PRELOAD"} {
+			"PGUSER", "PGDATABASE", "PGPASSFILE", "PGSERVICEFILE", "LD_PRELOAD", "LD_LIBRARY_PATH"} {
 			if !slices.Contains(unset, k) {
 				t.Errorf("%s does not unset %s: UnsetEnvironment=%v", name, k, unset)
 			}
-		}
-		if got := slices.Contains(unset, "LD_LIBRARY_PATH"); got != (name == "backsight-server.service") {
-			t.Errorf("%s unsets LD_LIBRARY_PATH: %v (only the server unit, which sets none)", name, got)
 		}
 	}
 	for _, u := range f.Units {
@@ -956,18 +953,30 @@ func TestNativeRenameBankRunsTheVenvsAdmin(t *testing.T) {
 	}
 }
 
-// Ruling R21: pg0 creates the instance with its own default password in a
-// transient unit, TMPDIR under the private home, then the real password
-// goes in through psql's stdin.
+// Ruling R21, issue 412: the instance is created without pg0 (whose start
+// puts the bundle's libreadline on /bin/sh's loader path), as pg0 created
+// it: initdb with the postgres superuser, whose password initdb reads from
+// a 0600 file under the private home removed right after, then a
+// single-user postgres, fed on stdin, creates the hindsight superuser with
+// that password and its database. No password is on any argv or in the
+// unit's environment; an SQL error ends the single-user session, failing
+// the creation, and never logs the statement.
 func TestNativeCreatesTheInstanceWithThePasswordOnStdin(t *testing.T) {
 	testtool.SkipWindows(t, "linux-only: the creation through systemd-run and /bin/sh, and TMPDIR's mode bits (Windows: TestWindowsInstanceCreationNeverPutsThePasswordOnArgv)")
-	n, _, tools := nativeFixture(t, config.Secrets{DBPassword: "dbpw-XYZ", APIKey: "a", UIKey: "u", LLMAPIKey: "l"})
-	installed(t, n, config.Secrets{DBPassword: "dbpw-XYZ", APIKey: "a", UIKey: "u", LLMAPIKey: "l"})
+	sec := config.Secrets{DBPassword: "dbpw-XYZ", APIKey: "a", UIKey: "u", LLMAPIKey: "l"}
+	n, _, tools := nativeFixture(t, sec)
+	installed(t, n, sec)
 	tmp := filepath.Join(n.Home(), "tmp")
-	var tmpMode os.FileMode
+	pwFile := filepath.Join(tmp, "pwfile")
+	var tmpMode, pwMode os.FileMode
+	var pw []byte
 	tools.Effect = func(toolCall) {
 		if st, err := os.Stat(tmp); err == nil {
 			tmpMode = st.Mode().Perm()
+		}
+		if st, err := os.Stat(pwFile); err == nil {
+			pwMode = st.Mode().Perm()
+			pw, _ = os.ReadFile(pwFile)
 		}
 	}
 	if err := n.createInstance(context.Background()); err != nil {
@@ -978,25 +987,40 @@ func TestNativeCreatesTheInstanceWithThePasswordOnStdin(t *testing.T) {
 		t.Errorf("path %s", c.Path)
 	}
 	argv := strings.Join(c.Args, " ")
+	inst, data := n.installation(), n.DataDir()
 	for _, want := range []string{"--user --wait --collect --pipe --quiet --unit backsight-db-init -p KillMode=control-group",
-		"-E HOME=" + n.Home(), "-E PGPASSWORD=postgres", "-E TMPDIR=" + tmp,
-		"start --name hindsight --port 8889 -u hindsight -n hindsight -c fsync=on",
-		"psql -h 127.0.0.1 -p 8889 -U postgres -d postgres -v ON_ERROR_STOP=1 -q -f -", "stop --name hindsight"} {
+		"-p UnsetEnvironment=" + unsetKeys, "-E HOME=" + n.Home(), "-E TMPDIR=" + tmp, "-E PATH=/usr/bin:/bin", "-E LANG=C.UTF-8",
+		// The C.UTF-8 locale: Unicode case folding (lower('École')), é in
+		// trigrams, code-point order; never C, which keeps neither.
+		inst + "/bin/initdb -D " + data + " -U postgres --pwfile=" + pwFile + " -A scram-sha-256 -E UTF8 --locale=C.UTF-8 </dev/null >/dev/null && ",
+		"rm -f " + pwFile + " && ",
+		inst + "/bin/postgres --single -D " + data + " -c exit_on_error=on -c log_min_error_statement=panic postgres >/dev/null"} {
 		if !strings.Contains(argv, want) {
 			t.Errorf("argv lacks %q:\n%s", want, argv)
 		}
 	}
-	if strings.Contains(argv, "dbpw-XYZ") {
-		t.Error("the password is on systemd-run's argv")
+	for _, no := range []string{"dbpw-XYZ", "PGPASSWORD", "LD_LIBRARY_PATH="} {
+		if strings.Contains(argv, no) {
+			t.Errorf("systemd-run's argv holds %s:\n%s", no, argv)
+		}
 	}
-	if want := "SET log_min_error_statement = panic;\nALTER ROLE hindsight PASSWORD 'dbpw-XYZ';\nALTER ROLE postgres PASSWORD 'dbpw-XYZ';\n"; string(c.Stdin) != want {
+	if runsPG0(c) {
+		t.Errorf("the creation runs pg0:\n%s", argv)
+	}
+	if want := "CREATE ROLE hindsight WITH LOGIN SUPERUSER PASSWORD 'dbpw-XYZ';\nCREATE DATABASE hindsight;\nGRANT ALL PRIVILEGES ON DATABASE hindsight TO hindsight;\n"; string(c.Stdin) != want {
 		t.Errorf("stdin %q, want %q", c.Stdin, want)
+	}
+	if string(pw) != "dbpw-XYZ\n" || pwMode != 0o600 {
+		t.Errorf("initdb's password file held %q, mode %v; want the password, 0600", pw, pwMode)
 	}
 	if tmpMode != 0o700 {
 		t.Errorf("TMPDIR mode %v during the creation, want 0700", tmpMode)
 	}
 	if exists(tmp) {
-		t.Error("TMPDIR stays after the creation")
+		t.Error("TMPDIR (and the password file) stays after the creation")
+	}
+	if !isDir(filepath.Dir(data)) {
+		t.Errorf("no instance directory %s for initdb's data", filepath.Dir(data))
 	}
 }
 
@@ -1112,30 +1136,40 @@ func TestNativeRendersDockersHostAsLoopback(t *testing.T) {
 	}
 }
 
-// Security: a failed password change leaves no instance on pg0's default
-// password, and postgres never logs the failed statement.
+// Security: a failed creation leaves no half-made instance, its error
+// never carries the password (the session's output may echo it), and
+// postgres never logs the failed statement.
 func TestNativeCreateInstanceRemovesItOnFailure(t *testing.T) {
 	sec := config.Secrets{DBPassword: "dbpw-XYZ", APIKey: "a", UIKey: "u", LLMAPIKey: "l"}
 	n, _, tools := nativeFixture(t, sec)
 	installed(t, n, sec)
 	inst := filepath.Dir(n.DataDir())
 	tools.Fail = func(toolCall) error {
-		touch(t, filepath.Join(n.DataDir(), "PG_VERSION"), 0o600) // pg0 created it, then ALTER failed
-		return errors.New("exit status 3: ERROR: syntax error")
+		touch(t, filepath.Join(n.DataDir(), "PG_VERSION"), 0o600) // initdb created it, then the single-user session failed
+		return errors.New("exit status 1: FATAL:  role \"hindsight\" already exists\nSTATEMENT:  CREATE ROLE hindsight WITH LOGIN SUPERUSER PASSWORD 'dbpw-XYZ';")
 	}
 	err := n.createInstance(context.Background())
 	if err == nil {
 		t.Fatal("createInstance succeeded")
 	}
+	if !strings.Contains(err.Error(), "already exists") || strings.Contains(err.Error(), "dbpw-XYZ") {
+		t.Errorf("err %v: want the failure, never the password", err)
+	}
 	if exists(inst) {
-		t.Errorf("%s stays on pg0's default password", inst)
+		t.Errorf("%s, half created, stays", inst)
+	}
+	if exists(filepath.Join(n.Home(), "tmp")) {
+		t.Error("TMPDIR, with initdb's password file, stays")
 	}
 	if !exists(n.Home()) {
 		t.Error("home/ removed with the instance")
 	}
+	// The failing statement, which holds the password, is never logged.
 	c := tools.Calls[len(tools.Calls)-1]
-	if !strings.HasPrefix(string(c.Stdin), "SET log_min_error_statement = panic;\n") {
-		t.Errorf("stdin %q does not silence the statement log first", c.Stdin)
+	// The data directory as the script quotes it (Windows' test paths hold
+	// \ and ~, which sh needs quoted).
+	if script := c.Args[len(c.Args)-1]; !strings.Contains(script, "--single -D "+stepWord(n.DataDir())+" -c exit_on_error=on -c log_min_error_statement=panic ") {
+		t.Errorf("the single-user session does not end at an error and silence the statement log: %s", script)
 	}
 }
 
@@ -1216,5 +1250,22 @@ func TestNativeDoublesTheDollarsOfItsTransientScripts(t *testing.T) {
 	script := c.Args[len(c.Args)-1]
 	if c.Path != "systemd-run" || !strings.Contains(script, "a$$HOME-dir") || strings.Contains(strings.ReplaceAll(script, "$$", ""), "$") {
 		t.Errorf("the script's $ are not all doubled: %s", script)
+	}
+}
+
+// A host whose C library has no C.UTF-8 locale fails the creation,
+// saying so, never falling back to C.
+func TestNativeCreateInstanceNeedsCUTF8(t *testing.T) {
+	n, _, tools := nativeFixture(t, secrets)
+	installed(t, n, secrets)
+	tools.Fail = func(toolCall) error {
+		return errors.New("exit status 1: initdb: error: invalid locale name \"C.UTF-8\"")
+	}
+	err := n.createInstance(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "the C.UTF-8 locale") || !strings.Contains(err.Error(), "glibc 2.35") {
+		t.Fatalf("createInstance = %v, want the missing C.UTF-8 locale named", err)
+	}
+	if exists(n.InstanceDir()) {
+		t.Error("an instance stays")
 	}
 }

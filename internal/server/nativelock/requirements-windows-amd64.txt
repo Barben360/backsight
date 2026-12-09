@@ -2,8 +2,7 @@
 # image: ghcr.io/vectorize-io/hindsight:1.3.1@sha256:b664c5365079f9c782f89d1bbe765709534c973bf02bd60c8f1fdcca9625aba3
 # python: 3.11.18 (image: 3.11.18)
 # platform: x86_64-pc-windows-msvc
-# linux-lock: 5dcdc1e50285
-# held back: pg0-embedded==0.15.2 (image: 0.18.1)
+# linux-lock: f41653d2324e
 aiofile==3.9.0 \
     --hash=sha256:ce2f6c1571538cbdfa0143b04e16b208ecb0e9cb4148e528af8a640ed51cc8aa \
     --hash=sha256:e5ad718bb148b265b6df1b3752c4d1d83024b93da9bd599df74b9d9ffcf7919b
@@ -2184,13 +2183,13 @@ pdfminer-six==20251230 \
 pdfplumber==0.11.9 \
     --hash=sha256:33ec5580959ba524e9100138746e090879504c42955df1b8a997604dd326c443 \
     --hash=sha256:481224b678b2bbdbf376e2c39bf914144eef7c3d301b4a28eebf0f7f6109d6dc
-pg0-embedded==0.15.2 \
-    --hash=sha256:1b47c938991243d938e28c7e1998c1298637fdb15c54ada6d853e02769d50d3e \
-    --hash=sha256:27a4a6bba5bbe536fd948eab121686946ddce5fa7b2a5ecfdbb70ee9db0169bc \
-    --hash=sha256:aaf89e3c4cfe8affb87910f13dd1e8604596f5f3da7efff5a5eb812bd8b4437c \
-    --hash=sha256:c55f43e36de626d4d1cd1ea2f8897e17779c3b5a38cba0107329a149dddfae18 \
-    --hash=sha256:cbfb988ef6ad39009835f7d1f734b6df5bc05db944050f932e08465bcc6bfe2d \
-    --hash=sha256:f7181c10aa4db55d61fdc85eca927fb0bd0cb49b1fd5e9898f1606df53757fd4
+pg0-embedded==0.18.1 \
+    --hash=sha256:027fd841e47fccba2544c524a1acb3b1a204d50aa58986aec9154f1ad143e1d7 \
+    --hash=sha256:109b75220f4b76cacef33bb1cc2bc5ead1a7fe48551ddcdbc166fd0e4b4f66e9 \
+    --hash=sha256:66b89dfe49bad5a4e757d45081be9e3e0ff1311b0eed91fd3d27ecd811858de5 \
+    --hash=sha256:6904c02794313bfd7b82d6a4a0fecec3047b5df3c97e6417bcb10e2297720699 \
+    --hash=sha256:7ea8e70e868d79d52a5f0f8fac5149ec1ef95a334b5ad5d2c70d3260f4506d3e \
+    --hash=sha256:d9a72fe77ea201fd2f25f47ee49bf9743ac28bd6c5c2632fb005fc9f08fc756b
 pgvector==0.4.1 \
     --hash=sha256:34bb4e99e1b13d08a2fe82dda9f860f15ddcd0166fbb25bffe15821cbfeb7362 \
     --hash=sha256:83d3a1c044ff0c2f1e95d13dfb625beb0b65506cfec0941bfe81fd0ad44f4003

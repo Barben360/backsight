@@ -60,11 +60,14 @@ func pathSetting(s string) string { return strings.ReplaceAll(s, "%", "%%") }
 
 // unsetKeys are what the user manager may have imported (systemctl --user
 // import-environment) that would change Python, Hugging Face, uv, pip, a
-// Postgres client or the loader (ruling R31): both units unset them, then
-// set their own HOME, HF_HOME and LD_LIBRARY_PATH.
+// Postgres client or the loader (ruling R31): both units and the
+// transients unset them, then set their own HOME and HF_HOME. Nothing sets
+// LD_LIBRARY_PATH (issue 412): the bundled programs find their libraries
+// through their RUNPATH ($ORIGIN/../lib), and the bundle's libreadline on
+// the loader path breaks a /bin/sh that is bash linked to readline 8.3.
 const unsetKeys = "PYTHONPATH PYTHONHOME PYTHONSTARTUP PYTHONUSERBASE PYTHONNOUSERSITE VIRTUAL_ENV CONDA_PREFIX " +
 	"PIP_INDEX_URL PIP_EXTRA_INDEX_URL PIP_REQUIRE_VIRTUALENV UV_INDEX_URL UV_EXTRA_INDEX_URL HF_HUB_OFFLINE HF_ENDPOINT " +
-	"HF_HUB_CACHE TRANSFORMERS_CACHE SENTENCE_TRANSFORMERS_HOME PGHOST PGPORT PGUSER PGDATABASE PGPASSFILE PGSERVICEFILE LD_PRELOAD"
+	"HF_HUB_CACHE TRANSFORMERS_CACHE SENTENCE_TRANSFORMERS_HOME PGHOST PGPORT PGUSER PGDATABASE PGPASSFILE PGSERVICEFILE LD_PRELOAD LD_LIBRARY_PATH"
 
 // dbUnit runs pg0's postgres in the foreground with fsync on, on loopback
 // TCP only (requirement 1; Task 1's C2; ruling R44: no Unix socket, whose
@@ -74,7 +77,6 @@ const unsetKeys = "PYTHONPATH PYTHONHOME PYTHONSTARTUP PYTHONUSERBASE PYTHONNOUS
 // refuses a start on a missing, empty or foreign instance (requirement 2).
 func (h systemdHost) dbUnit(pg int) []byte {
 	n := h.n
-	inst := n.installation()
 	port := strconv.Itoa(pg)
 	var b strings.Builder
 	b.WriteString(unitHeader)
@@ -85,7 +87,6 @@ func (h systemdHost) dbUnit(pg int) []byte {
 		env[k] = v
 	}
 	env["HOME"] = n.Home()
-	env["LD_LIBRARY_PATH"] = filepath.Join(inst, "lib")
 	for _, k := range slices.Sorted(func(yield func(string) bool) {
 		for k := range env {
 			if !yield(k) {
@@ -123,7 +124,7 @@ func (h systemdHost) serverUnit(v string) []byte {
 	db := n.DBUnit()
 	return []byte(unitHeader + "[Unit]\nDescription=backsight memory server (Hindsight " + HindsightVersionOf(v) + ")\n" +
 		"Requires=" + db + "\nAfter=" + db + "\n\n[Service]\nType=simple\n" +
-		"UnsetEnvironment=" + unsetKeys + " LD_LIBRARY_PATH\n" +
+		"UnsetEnvironment=" + unsetKeys + "\n" +
 		"EnvironmentFile=" + pathSetting(n.EnvFile()) + "\nWorkingDirectory=" + pathSetting(n.Root()) + "\n" +
 		"ExecStart=" + execPath(n.venvBin(v, "hindsight-api")) + "\n" +
 		"KillMode=control-group\nRestart=on-failure\nTimeoutStopSec=60\n\n[Install]\nWantedBy=default.target\n")
@@ -367,7 +368,7 @@ func (h systemdHost) transient(name string) (systemdTransient, error) {
 	p := h.n.project()
 	switch {
 	case name == p+"-db-init":
-		return systemdTransient{wait: true}, nil
+		return systemdTransient{wait: true, unset: true}, nil
 	case name == h.n.unpackUnit():
 		return systemdTransient{wait: true, maxSec: unpackMaxSec, unset: true, reset: true}, nil
 	case strings.HasPrefix(name, p+"-verify-") && strings.HasSuffix(name, ".service"):

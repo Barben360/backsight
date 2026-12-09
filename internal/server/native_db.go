@@ -16,8 +16,8 @@ import (
 )
 
 // The native runtime's database tools (decision 0078, requirement 5):
-// pg0's bundled psql, pg_dump, pg_restore, dropdb and createdb, with their
-// lib on LD_LIBRARY_PATH, reaching the database over 127.0.0.1 as
+// pg0's bundled psql, pg_dump, pg_restore, dropdb and createdb (their
+// RUNPATH finds their libraries: no LD_LIBRARY_PATH), reaching the database over 127.0.0.1 as
 // hindsight. The password is secrets.toml's db_password (ruling R11), in
 // PGPASSWORD only: nothing on their argv but options, names and file
 // paths. The dump is the custom format Docker writes, so archives cross
@@ -232,13 +232,13 @@ func (n Native) VerifyDump(ctx context.Context, dump string, tables []string) (m
 	if err != nil {
 		return nil, err
 	}
-	inst, data := n.installation(), filepath.Join(home, "data")
+	data := filepath.Join(home, "data")
 	steps := [][]string{
 		{n.pgBin("initdb"), "-D", data, "-U", dbUser, "--pwfile=" + pwFile, "-A", "scram-sha-256", "-E", "UTF8", "--no-locale", stepNoStdout},
 		{"rm", "-f", pwFile},
 		{n.pgBin("postgres"), "-D", data, "-p", strconv.Itoa(port), "-c", "listen_addresses=127.0.0.1", "-c", "unix_socket_directories="},
 	}
-	env := []string{"HOME=" + home, "LD_LIBRARY_PATH=" + filepath.Join(inst, "lib"), "PATH=/usr/bin:/bin", "LANG=C.UTF-8"}
+	env := []string{"HOME=" + home, "PATH=/usr/bin:/bin", "LANG=C.UTF-8"}
 	// stop is set even on an error: a failed systemd-run may still have
 	// started the unit.
 	if job, err = n.serverTransient(ctx, unit, env, steps); err != nil {

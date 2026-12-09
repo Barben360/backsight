@@ -13,7 +13,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -422,8 +421,9 @@ func (n Native) fetchModels(ctx context.Context, w io.Writer, v string) error {
 	return fsutil.WriteAtomic(filepath.Join(n.HF(), modelsDone), []byte(nativelock.Hash12()+"\n"), 0o644)
 }
 
-// pgUnpackInstance is the throwaway pg0 instance unpackPostgres starts and
-// drops: never pgInstance, the server's database.
+// pgUnpackInstance is the throwaway pg0 instance an older backsight's
+// unpack started and dropped (Linux, before issue 412): never pgInstance,
+// the server's database. A killed run's is removed before an unpack.
 const pgUnpackInstance = "backsight-unpack"
 
 // pgUnpacked, in the installation, says unpackPostgres found it complete
@@ -455,6 +455,7 @@ func (n Native) pgMissingIn(dir string) string {
 	return ""
 }
 
+// unpackUnit is the transient unit an older backsight ran pg0's unpack in.
 func (n Native) unpackUnit() string { return n.project() + "-pg-unpack.service" }
 
 // stopUnpack stops the unpack unit and clears its failed state, on a
@@ -464,25 +465,25 @@ func (n Native) stopUnpack(ctx context.Context) {
 	n.stopTransient(ctx, n.unpackUnit())
 }
 
-// unpackPostgres has pg0 extract its Postgres into installation(), which
-// pg0 does at its first start only, while a switch to native runs those
-// binaries (VerifyDump) before the server's database ever starts. pg0 has
-// no install-only command: it starts a throwaway instance of its own on a
-// free loopback port and drops it, in a transient unit (as createInstance
-// runs pg0: HOME=home/, a private TMPDIR under it removed after, ruling
-// R21), so that no instance, no postgres and no temporary file is left.
-// The server's instance is never named.
+// unpackPostgres puts version v's pg0's Postgres into installation(), which
+// pg0 extracts at its first start only, while a switch to native runs those
+// binaries (VerifyDump) before the server's database ever starts. On Linux
+// backsight extracts it from the pg0 binary itself (extractPG0) and runs no
+// pg0 (issue 412): pg0's start would put the bundle's libreadline on
+// /bin/sh's loader path. The extraction goes to <installation>.partial,
+// marked complete, then renamed into place: a cut one is never taken for
+// an installation.
 //
 // An installation with every pgRequired file is complete: marked if it
-// is not (createInstance's first start extracted it), and nothing runs.
-// A partial one (a cut extraction) is removed first: pg0 extracts only
-// where there is none. The unit is stopped before its files are removed,
-// whatever happens: a cancel kills systemd-run's client, not the unit.
-func (n Native) unpackPostgres(ctx context.Context, w io.Writer, v string) (err error) {
+// is not (an older backsight's pg0 extracted it), and nothing runs. A
+// partial one is removed first, as are an older backsight's unpack unit,
+// its throwaway instance and TMPDIR, should a killed run have left them.
+func (n Native) unpackPostgres(ctx context.Context, w io.Writer, v string) error {
 	if n.goos() == "windows" {
 		return n.unpackPostgresWindows(ctx, w, v)
 	}
-	marker := filepath.Join(n.installation(), pgUnpacked)
+	inst := n.installation()
+	marker := filepath.Join(inst, pgUnpacked)
 	if n.pgMissing() == "" {
 		if isRegular(marker) {
 			return nil
@@ -493,40 +494,32 @@ func (n Native) unpackPostgres(ctx context.Context, w io.Writer, v string) (err 
 	if err := n.ensureHome(); err != nil {
 		return err
 	}
-	port, err := n.verifyPort()
-	if err != nil {
-		return err
-	}
-	n.stopUnpack(ctx) // a cancelled run's, still running
-	tmp := filepath.Join(n.Home(), "tmp-unpack")
-	throwaway := filepath.Join(n.Home(), ".pg0", "instances", pgUnpackInstance)
-	for _, d := range []string{tmp, throwaway, n.installation()} { // a killed run's, a partial extraction
+	n.stopUnpack(ctx)
+	partial := inst + ".partial"
+	for _, d := range []string{filepath.Join(n.Home(), "tmp-unpack"), filepath.Join(n.Home(), ".pg0", "instances", pgUnpackInstance), partial, inst} {
 		if err := os.RemoveAll(d); err != nil {
 			return err
 		}
 	}
-	if err := os.Mkdir(tmp, 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(inst), 0o755); err != nil {
 		return err
 	}
-	defer func() {
-		n.stopUnpack(ctx)
-		for _, d := range []string{tmp, throwaway} {
-			if rmErr := os.RemoveAll(d); rmErr != nil {
-				err = errors.Join(err, rmErr)
-			}
-		}
-	}()
 	pg0 := filepath.Join(n.sitePackages(v), "pg0", "bin", "pg0")
-	steps := [][]string{
-		{pg0, "start", "--name", pgUnpackInstance, "--port", strconv.Itoa(port), "-c", "listen_addresses=127.0.0.1", stepNoStdin, stepNoStdout},
-		{pg0, "drop", "--force", "--name", pgUnpackInstance, stepNoStdin, stepNoStdout},
+	if err := extractPG0(ctx, pg0, nativelock.PGInstallation, partial); err != nil {
+		_ = os.RemoveAll(partial)
+		return fmt.Errorf("unpacking %s from pg0 into %s: %w", NativePostgres, inst, err)
 	}
-	env := []string{"HOME=" + n.Home(), "TMPDIR=" + tmp, "PATH=/usr/bin:/bin", "LANG=C.UTF-8"}
-	if err := n.host().Transient(ctx, n.unpackUnit(), env, nil, steps); err != nil {
-		return fmt.Errorf("unpacking %s with pg0 into %s: %w", NativePostgres, n.installation(), err)
+	if m := n.pgMissingIn(partial); m != "" {
+		_ = os.RemoveAll(partial)
+		return fmt.Errorf("unpacking %s from pg0 into %s: %s carries no %s", NativePostgres, inst, pg0, strings.TrimPrefix(m, partial+string(filepath.Separator)))
 	}
-	if m := n.pgMissing(); m != "" {
-		return fmt.Errorf("pg0 ran, but the %s it unpacks is incomplete: %s is missing", NativePostgres, m)
+	if err := fsutil.WriteAtomic(filepath.Join(partial, pgUnpacked), []byte(nativelock.PG0+"\n"), 0o644); err != nil {
+		_ = os.RemoveAll(partial)
+		return err
 	}
-	return fsutil.WriteAtomic(marker, []byte(nativelock.PG0+"\n"), 0o644)
+	if err := os.Rename(partial, inst); err != nil {
+		_ = os.RemoveAll(partial)
+		return err
+	}
+	return nil
 }

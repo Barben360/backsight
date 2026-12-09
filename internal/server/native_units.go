@@ -530,6 +530,9 @@ func (n Native) start(ctx context.Context, restart bool) error {
 	if err := n.fsyncOrStop(ctx); err != nil {
 		return err
 	}
+	if err := n.maintainPostgres(ctx); err != nil {
+		return err
+	}
 	if err := h.StartAPI(ctx, apiRestart); err != nil {
 		return err
 	}
@@ -999,12 +1002,25 @@ func (n Native) RenameBank(ctx context.Context, from, to string, dryRun bool) ([
 // SecretFiles is server.env.
 func (n Native) SecretFiles() []string { return []string{n.EnvFile()} }
 
-// createInstance has pg0 create the database once (Task 1's C2 and C4,
-// ruling R21): pg0 starts it with its own default password in a transient
-// unit, psql then sets the real one for hindsight and postgres from stdin,
-// and pg0 stops it. No password is on any argv; pg0's temporary files go
-// to a private TMPDIR under home/, removed after. ensureInstance calls it
-// on a first install.
+// pgLocale is the native database's libc locale: Unicode case folding
+// (lower('École') is 'école', ILIKE matches accented capitals), letters
+// such as é kept in pg_trgm's trigrams and text search, and code-point
+// order, which no glibc collation update changes. C, initdb's
+// --no-locale, keeps none of the first three: a French memory would match
+// worse than on Docker (en_US.utf8) or in pg0's instance (the caller's
+// locale).
+const pgLocale = "C.UTF-8"
+
+// createInstance creates the database once (Task 1's C2 and C4, ruling
+// R21) as pg0 created it, without pg0 (issue 412: pg0's start puts its
+// bundle's libreadline on /bin/sh's loader path, and initdb runs
+// /bin/sh): initdb with the postgres superuser, whose password it reads
+// from a 0600 file under home/'s private tmp, removed as soon as initdb
+// has read it; then a single-user postgres creates the hindsight
+// superuser with the same password, from stdin, and its database. No
+// password is on any argv or in the unit's environment; an SQL error ends
+// the session (exit_on_error) and never logs the statement. The steps run
+// in a transient unit; ensureInstance calls it on a first install.
 func (n Native) createInstance(ctx context.Context) error {
 	if n.Err != nil {
 		return n.Err
@@ -1013,10 +1029,6 @@ func (n Native) createInstance(ctx context.Context) error {
 		return n.createInstanceWindows(ctx)
 	}
 	pw, err := n.dbPassword()
-	if err != nil {
-		return err
-	}
-	port, err := n.envPort()
 	if err != nil {
 		return err
 	}
@@ -1031,25 +1043,33 @@ func (n Native) createInstance(ctx context.Context) error {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
-	pg0 := filepath.Join(n.sitePackages(n.runningVersion()), "pg0", "bin", "pg0")
-	inst, p := n.installation(), strconv.Itoa(port)
-	steps := [][]string{
-		{pg0, "start", "--name", pgInstance, "--port", p, "-u", "hindsight", "-n", "hindsight", "-c", "fsync=on", stepNoStdin, stepNoStdout},
-		{"LD_LIBRARY_PATH=" + filepath.Join(inst, "lib"), n.pgBin("psql"),
-			"-h", "127.0.0.1", "-p", p, "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-q", "-f", "-"},
-		{pg0, "stop", "--name", pgInstance, stepNoStdout},
+	pwFile := filepath.Join(tmp, "pwfile")
+	if err := os.WriteFile(pwFile, []byte(pw+"\n"), 0o600); err != nil {
+		return err
 	}
-	env := []string{"HOME=" + n.Home(), "PGPASSWORD=postgres", "TMPDIR=" + tmp}
-	// A failing statement is never logged: it would hold the password.
-	stdin := "SET log_min_error_statement = panic;\nALTER ROLE hindsight PASSWORD '" + pw + "';\nALTER ROLE postgres PASSWORD '" + pw + "';\n"
+	if err := os.MkdirAll(n.InstanceDir(), 0o700); err != nil {
+		return err
+	}
+	data := n.DataDir()
+	steps := [][]string{
+		{n.pgBin("initdb"), "-D", data, "-U", "postgres", "--pwfile=" + pwFile, "-A", "scram-sha-256", "-E", "UTF8", "--locale=" + pgLocale, stepNoStdin, stepNoStdout},
+		{"rm", "-f", pwFile},
+		{n.pgBin("postgres"), "--single", "-D", data, "-c", "exit_on_error=on", "-c", "log_min_error_statement=panic", "postgres", stepNoStdout},
+	}
+	env := []string{"HOME=" + n.Home(), "TMPDIR=" + tmp, "PATH=/usr/bin:/bin", "LANG=C.UTF-8"}
+	stdin := "CREATE ROLE " + dbUser + " WITH LOGIN SUPERUSER PASSWORD '" + pw + "';\nCREATE DATABASE " + dbName + ";\n" +
+		"GRANT ALL PRIVILEGES ON DATABASE " + dbName + " TO " + dbUser + ";\n"
 	if err := n.host().Transient(ctx, n.project()+"-db-init", env, strings.NewReader(stdin), steps); err != nil {
 		// The transient unit is gone with its processes (--wait,
-		// KillMode=control-group): an instance left on pg0's default
-		// password is removed, never kept.
-		if rmErr := os.RemoveAll(filepath.Dir(n.DataDir())); rmErr != nil {
+		// KillMode=control-group): a half-created instance is removed,
+		// never kept.
+		if rmErr := os.RemoveAll(n.InstanceDir()); rmErr != nil {
 			err = errors.Join(err, rmErr)
 		}
-		return n.redact(fmt.Errorf("creating the native database (%s): %w", n.DataDir(), err))
+		if strings.Contains(err.Error(), "locale") {
+			err = fmt.Errorf("%w (the database is created with the %s locale, which glibc 2.35 and later carry: install it, or use the Docker runtime)", err, pgLocale)
+		}
+		return n.redact(fmt.Errorf("creating the native database (%s): %w", data, err))
 	}
 	return nil
 }

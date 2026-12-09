@@ -157,7 +157,7 @@ func TestNativeReadsAndRecordsTheIdentity(t *testing.T) {
 	if c.Path != filepath.Join(inst, "bin", "pg_controldata") || !reflect.DeepEqual(c.Args, []string{"-D", n.DataDir()}) {
 		t.Errorf("ran %s %v", c.Path, c.Args)
 	}
-	if !slices.Contains(c.Env, "LD_LIBRARY_PATH="+filepath.Join(inst, "lib")) || !slices.Contains(c.Env, "LANG=C.UTF-8") {
+	if envOf(c.Env, "LD_LIBRARY_PATH") != "" || !slices.Contains(c.Env, "LANG=C.UTF-8") {
 		t.Errorf("env %v", c.Env)
 	}
 	// No identifier in the output: an error, nothing recorded.
@@ -308,7 +308,7 @@ func TestNativeStopStraysStopsThemWithPgCtl(t *testing.T) {
 	if c.Path != filepath.Join(inst, "bin", "pg_ctl") || !reflect.DeepEqual(c.Args[:5], []string{"stop", "-D", data, "-m", "fast"}) {
 		t.Errorf("ran %s %v, want pg_ctl stop -D %s -m fast", c.Path, c.Args, data)
 	}
-	if !slices.Contains(c.Env, "LD_LIBRARY_PATH="+filepath.Join(inst, "lib")) || !slices.Contains(c.Env, "HOME="+n.Home()) {
+	if envOf(c.Env, "LD_LIBRARY_PATH") != "" || !slices.Contains(c.Env, "HOME="+n.Home()) {
 		t.Errorf("env %v", c.Env)
 	}
 	for _, kv := range c.Env {

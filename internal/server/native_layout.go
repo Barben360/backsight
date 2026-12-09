@@ -66,11 +66,15 @@ func (n Native) UV() string {
 
 // installation is where pg0 extracted its Postgres; on Windows, the copy
 // of it under Root() the server runs.
-func (n Native) installation() string {
+func (n Native) installation() string { return n.join(n.installations(), nativelock.PGInstallation) }
+
+// installations is where installation() lies, beside the other
+// PostgreSQL versions an unpack left.
+func (n Native) installations() string {
 	if n.goos() == "windows" {
-		return n.join(n.Root(), "pg", nativelock.PGInstallation)
+		return n.join(n.Root(), "pg")
 	}
-	return n.join(n.Home(), ".pg0", "installation", nativelock.PGInstallation)
+	return n.join(n.Home(), ".pg0", "installation")
 }
 
 // venvBin is the program name of version v's venv: bin/<name>, or

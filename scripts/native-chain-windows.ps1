@@ -1030,7 +1030,7 @@ function Invoke-NcMain([string[]]$argv) {
     $script:bin2 = Join-Path $script:work 'build\backsight-lock2.exe'
     $script:release = Join-Path $script:work 'release'
     $script:native = Join-Path $script:bh 'data\server\native'
-    $script:pgBin = Join-Path $script:native 'pg\18.1.0\bin'
+    $script:pgBin = Join-Path $script:native 'pg\18.7.0\bin'
     $script:superviseFile = Join-Path $script:native 'supervise.json'
     $script:taskName = "\$($script:project)\server"
     $logs = Join-Path $script:bh 'state\logs'

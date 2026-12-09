@@ -61,8 +61,8 @@ func dumpEffects(rows int) func(c toolCall) {
 	}
 }
 
-// RF 1: every database tool gets the password in PGPASSWORD, its lib on
-// LD_LIBRARY_PATH and the server's address in PG*, never the password on
+// RF 1: every database tool gets the password in PGPASSWORD, no
+// LD_LIBRARY_PATH (issue 412) and the server's address in PG*, never the password on
 // its argv; VerifyDump's throwaway database has a password of its own,
 // which no argv carries either.
 func TestNativeDatabaseToolsTakeThePasswordFromTheEnvironment(t *testing.T) {
@@ -78,7 +78,7 @@ func TestNativeDatabaseToolsTakeThePasswordFromTheEnvironment(t *testing.T) {
 		}
 		return nil
 	}
-	inst := filepath.Join(n.Home(), ".pg0", "installation", "18.1.0")
+	inst := filepath.Join(n.Home(), ".pg0", "installation", "18.7.0")
 	work := t.TempDir()
 	db := n.Database()
 	if _, err := db.Query(ctx, "select 1"); err != nil {
@@ -112,7 +112,7 @@ func TestNativeDatabaseToolsTakeThePasswordFromTheEnvironment(t *testing.T) {
 			t.Errorf("%s is not the bundled one (%s/bin)", c.Path, inst)
 		}
 		seen[name] = true
-		if v := envOf(c.Env, "LD_LIBRARY_PATH"); v != filepath.Join(inst, "lib") {
+		if v := envOf(c.Env, "LD_LIBRARY_PATH"); v != "" {
 			t.Errorf("%s: LD_LIBRARY_PATH %q", argv, v)
 		}
 		host := envOf(c.Env, "PGHOST")
@@ -341,7 +341,7 @@ func TestNativeVerifyDumpRunsItsOwnCluster(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "journalctl --user -u backsight-verify-") {
 		t.Errorf("a stopped unit: %v", err)
 	}
-	inst := filepath.Join(n.Home(), ".pg0", "installation", "18.1.0", "bin")
+	inst := filepath.Join(n.Home(), ".pg0", "installation", "18.7.0", "bin")
 	for _, w := range []string{inst + "/initdb -D ", " -U hindsight --pwfile=", " -A scram-sha-256 ", "&& rm -f ", inst + "/postgres -D ",
 		" -p 18890 ", "-c listen_addresses=127.0.0.1", "-c unix_socket_directories="} {
 		if !strings.Contains(script, w) {

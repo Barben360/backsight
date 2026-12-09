@@ -2,7 +2,7 @@
   "project": "bs",
   "data_dir": "C:\\Users\\u\\AppData\\Local\\backsight\\server\\native\\db",
   "postgres": [
-    "C:\\Users\\u\\AppData\\Local\\backsight\\server\\native\\pg\\18.1.0\\bin\\postgres.exe",
+    "C:\\Users\\u\\AppData\\Local\\backsight\\server\\native\\pg\\18.7.0\\bin\\postgres.exe",
     "-D",
     "C:\\Users\\u\\AppData\\Local\\backsight\\server\\native\\db",
     "-p",
@@ -27,7 +27,7 @@
     "log_timezone=UTC"
   ],
   "pg_isready": [
-    "C:\\Users\\u\\AppData\\Local\\backsight\\server\\native\\pg\\18.1.0\\bin\\pg_isready.exe",
+    "C:\\Users\\u\\AppData\\Local\\backsight\\server\\native\\pg\\18.7.0\\bin\\pg_isready.exe",
     "-q",
     "-h",
     "127.0.0.1",
@@ -35,7 +35,7 @@
     "8890"
   ],
   "pg_ctl_stop": [
-    "C:\\Users\\u\\AppData\\Local\\backsight\\server\\native\\pg\\18.1.0\\bin\\pg_ctl.exe",
+    "C:\\Users\\u\\AppData\\Local\\backsight\\server\\native\\pg\\18.7.0\\bin\\pg_ctl.exe",
     "stop",
     "-m",
     "fast",
@@ -54,7 +54,7 @@
     "LOCALAPPDATA=C:\\Users\\u\\AppData\\Local",
     "APPDATA=C:\\Users\\u\\AppData\\Roaming",
     "COMSPEC=C:\\Windows\\system32\\cmd.exe",
-    "PATH=C:\\Users\\u\\AppData\\Local\\backsight\\server\\native\\pg\\18.1.0\\bin;C:\\Windows\\System32"
+    "PATH=C:\\Users\\u\\AppData\\Local\\backsight\\server\\native\\pg\\18.7.0\\bin;C:\\Windows\\System32"
   ],
   "env_file": "C:\\Users\\u\\AppData\\Local\\backsight\\server\\native\\server.env",
   "work_dir": "C:\\Users\\u\\AppData\\Local\\backsight\\server\\native",
