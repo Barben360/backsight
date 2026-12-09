@@ -128,7 +128,7 @@ func (c *Client) ListDocuments(ctx context.Context, bank string) ([]DocumentItem
 // SetDocumentTags replaces a document's tags (and its memories'), without
 // processing its text again.
 func (c *Client) SetDocumentTags(ctx context.Context, bank, id string, tags []string) error {
-	return c.do(ctx, http.MethodPatch, bankPath(bank, "/documents/"+strings.ReplaceAll(url.PathEscape(id), ":", "%3A")), nil, map[string]any{"tags": tags}, nil)
+	return c.doIdempotent(ctx, http.MethodPatch, bankPath(bank, "/documents/"+strings.ReplaceAll(url.PathEscape(id), ":", "%3A")), map[string]any{"tags": tags})
 }
 
 // BankIDs lists the id of every bank on the server, page by page.

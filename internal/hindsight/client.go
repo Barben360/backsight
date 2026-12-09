@@ -9,9 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -44,6 +46,39 @@ var dialContext = func(ctx context.Context, d *net.Dialer, network, addr string)
 	return d.DialContext(ctx, network, addr)
 }
 
+// retryAttempts bounds the sends of a request the database rolled back
+// (doIdempotent): the first and two more.
+const retryAttempts = 3
+
+var (
+	// retryBackoff is the pause after attempt n (1, 2…): 100 ms doubled
+	// at each attempt, jittered by ±50 % so two clients racing the same
+	// lock do not meet again. A variable so tests can stretch it.
+	retryBackoff = func(n int) time.Duration {
+		base := 100 * time.Millisecond << (n - 1)
+		return base/2 + rand.N(base)
+	}
+	// retrySleep pauses d, false when ctx ended first; a variable so tests
+	// need no clock.
+	retrySleep = sleepCtx
+)
+
+func sleepCtx(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
+}
+
+// rolledBack matches what PostgreSQL says of a transaction it aborted to
+// break a deadlock or a serialization conflict (SQLSTATE 40P01, 40001),
+// as Hindsight passes it on in a 500's detail.
+var rolledBack = regexp.MustCompile(`(?i)deadlock detected|could not serialize access|\b40P01\b|\b40001\b`)
+
 // Kind classifies HTTP errors so callers can pick a fix.
 type Kind string
 
@@ -69,6 +104,13 @@ type APIError struct {
 // Retryable reports whether the same request may succeed later.
 func (e *APIError) Retryable() bool {
 	return e.Kind == RateLimited || e.Kind == Unavailable || e.Kind == ServerError
+}
+
+// RolledBack reports whether the server's database aborted the request's
+// transaction (a deadlock or a serialization failure): nothing of it was
+// written, so the same request may be sent again at once.
+func (e *APIError) RolledBack() bool {
+	return e.Kind == ServerError && rolledBack.MatchString(e.Body)
 }
 
 func (e *APIError) Error() string {
@@ -108,6 +150,30 @@ func New(baseURL, token string, timeout time.Duration) (*Client, error) {
 
 func (c *Client) get(ctx context.Context, path string, query url.Values, out any) error {
 	return c.do(ctx, http.MethodGet, path, query, nil, out)
+}
+
+// doIdempotent sends a request with no query and no answer read, whose
+// effect is the same sent once or twice (it sets, replaces or deletes):
+// one the database rolled back (RolledBack) is sent again, up to
+// retryAttempts in all, after a short pause. It never outlives ctx: a
+// deadline too close for the pause ends it with the server's error, as
+// one attempt would. Hindsight's deadlocks are transient (issue 436: a
+// retirement racing the bank's consolidation).
+func (c *Client) doIdempotent(ctx context.Context, method, path string, body any) error {
+	for n := 1; ; n++ {
+		err := c.do(ctx, method, path, nil, body, nil)
+		var apiErr *APIError
+		if n == retryAttempts || !errors.As(err, &apiErr) || !apiErr.RolledBack() {
+			return err
+		}
+		wait := retryBackoff(n)
+		if dl, ok := ctx.Deadline(); ok && time.Until(dl) <= wait {
+			return err
+		}
+		if !retrySleep(ctx, wait) {
+			return err
+		}
+	}
 }
 
 // do sends one request; body, when not nil, is sent as JSON.
@@ -407,7 +473,7 @@ func (c *Client) ListMemories(ctx context.Context, bank string, q MemoryQuery, f
 
 // CreateBank creates (or updates the profile of) bank.
 func (c *Client) CreateBank(ctx context.Context, bank, name, mission string) error {
-	return c.do(ctx, http.MethodPut, bankPath(bank, ""), nil, map[string]string{"name": name, "mission": mission}, nil)
+	return c.doIdempotent(ctx, http.MethodPut, bankPath(bank, ""), map[string]string{"name": name, "mission": mission})
 }
 
 // BankConfigOverrides returns only the bank-specific config overrides.
@@ -420,7 +486,7 @@ func (c *Client) BankConfigOverrides(ctx context.Context, bank string) (map[stri
 
 // PatchBankConfig sets the given config keys on bank; other keys are kept.
 func (c *Client) PatchBankConfig(ctx context.Context, bank string, updates map[string]any) error {
-	return c.do(ctx, http.MethodPatch, bankPath(bank, "/config"), nil, map[string]any{"updates": updates}, nil)
+	return c.doIdempotent(ctx, http.MethodPatch, bankPath(bank, "/config"), map[string]any{"updates": updates})
 }
 
 // ExtractedFact is one candidate fact from a dry-run extraction.

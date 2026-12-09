@@ -304,17 +304,17 @@ func (c *Client) Invalidate(ctx context.Context, bank, id, reason string, valid 
 	if valid {
 		body = map[string]string{"state": "valid", "reason": reason}
 	}
-	return c.do(ctx, http.MethodPatch, bankPath(bank, "/memories/"+url.PathEscape(id)), nil, body, nil)
+	return c.doIdempotent(ctx, http.MethodPatch, bankPath(bank, "/memories/"+url.PathEscape(id)), body)
 }
 
 // ClearObservations deletes the observations derived from a memory.
 func (c *Client) ClearObservations(ctx context.Context, bank, id string) error {
-	return c.do(ctx, http.MethodDelete, bankPath(bank, "/memories/"+url.PathEscape(id)+"/observations"), nil, nil, nil)
+	return c.doIdempotent(ctx, http.MethodDelete, bankPath(bank, "/memories/"+url.PathEscape(id)+"/observations"), nil)
 }
 
 // DeleteDocument deletes a document and the memories extracted from it.
 func (c *Client) DeleteDocument(ctx context.Context, bank, id string) error {
-	return c.do(ctx, http.MethodDelete, bankPath(bank, "/documents/"+strings.ReplaceAll(url.PathEscape(id), ":", "%3A")), nil, nil, nil)
+	return c.doIdempotent(ctx, http.MethodDelete, bankPath(bank, "/documents/"+strings.ReplaceAll(url.PathEscape(id), ":", "%3A")), nil)
 }
 
 // MentalModel is a page the server writes and refreshes from the memories
@@ -373,7 +373,7 @@ func (c *Client) CreateMentalModel(ctx context.Context, bank, id, name, query st
 // UpdateMentalModel replaces a mental model's source query and its
 // trigger, whole; the next refresh writes the page from that query.
 func (c *Client) UpdateMentalModel(ctx context.Context, bank, id, query string, trigger MentalModelTrigger) error {
-	return c.do(ctx, http.MethodPatch, bankPath(bank, "/mental-models/"+url.PathEscape(id)), nil, map[string]any{"source_query": query, "trigger": trigger}, nil)
+	return c.doIdempotent(ctx, http.MethodPatch, bankPath(bank, "/mental-models/"+url.PathEscape(id)), map[string]any{"source_query": query, "trigger": trigger})
 }
 
 // MentalModels lists the bank's mental models with their content and
@@ -396,7 +396,7 @@ func (c *Client) MentalModelsMetadata(ctx context.Context, bank string) ([]Menta
 
 // DeleteMentalModel removes a mental model.
 func (c *Client) DeleteMentalModel(ctx context.Context, bank, id string) error {
-	return c.do(ctx, http.MethodDelete, bankPath(bank, "/mental-models/"+url.PathEscape(id)), nil, nil, nil)
+	return c.doIdempotent(ctx, http.MethodDelete, bankPath(bank, "/mental-models/"+url.PathEscape(id)), nil)
 }
 
 // ReflectAnswer is Hindsight's reflect answer and its token use.
@@ -421,5 +421,5 @@ func (c *Client) Reflect(ctx context.Context, bank, query string, tags []string,
 
 // DeleteBank deletes bank and everything in it (setup's scratch bank only).
 func (c *Client) DeleteBank(ctx context.Context, bank string) error {
-	return c.do(ctx, http.MethodDelete, bankPath(bank, ""), nil, nil, nil)
+	return c.doIdempotent(ctx, http.MethodDelete, bankPath(bank, ""), nil)
 }
