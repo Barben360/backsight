@@ -61,8 +61,11 @@ var tileSpecs = []tileSpec{
 // without it they say "events" (a page that is always this PC's).
 func tilesOf(r *metrics.Result, p views.Params, l format.Locale, loc *time.Location, dev bool, own *metrics.Result) []TileGroup {
 	var groups []TileGroup
-	for _, s := range tileSpecs {
+	for i, s := range tileSpecs {
 		t := tileOf(r, s, p, l, loc, dev, own)
+		// The groups' 1:2:2:1 columns put the first three tiles in the row's left half: their popovers open
+		// rightwards from the button, or the leftmost would run off the window.
+		t.Head.PopLeft = i < len(tileSpecs)/2
 		if n := len(groups); n > 0 && groups[n-1].Name == s.group {
 			groups[n-1].Tiles = append(groups[n-1].Tiles, t)
 		} else {

@@ -192,6 +192,56 @@
       });
       out(bad.length ? bad.join(',') : 'ok');
     },
+    // Every popover, CLI and ⓘ, opened one at a time. From 900 px it opens just under its button, its right or
+    // left edge on the button's, and a tile's stays inside the window (a card's button sits at the card's right,
+    // bar a head that wraps it to a new line); under 900 px it docks at the window's foot, 16 px from three
+    // edges. Either way nothing covers it. The ones that do not, with where they opened ("ok;cli=N;info=N" when
+    // none, N the popovers checked).
+    popanchor: function () {
+      var bad = [], n = { cli: 0, info: 0 };
+      var vw = document.documentElement.clientWidth, vh = window.innerHeight;
+      var docked = vw < 900;
+      function px(v) { return v.toFixed(0); }
+      document.querySelectorAll('main details.cli, main details.info').forEach(function (d, i) {
+        var s = d.querySelector(':scope > summary'), pop = d.querySelector(':scope > .pop');
+        if (!s.getClientRects().length) {
+          return; // not shown at this width
+        }
+        document.querySelectorAll('details[open]').forEach(function (o) { o.open = false; });
+        d.open = true;
+        s.scrollIntoView({ block: 'center' });
+        var sr = s.getBoundingClientRect(), pr = pop.getBoundingClientRect();
+        var kind = d.classList.contains('cli') ? 'cli' : 'info';
+        n[kind]++;
+        var where = [];
+        if (docked) {
+          if (Math.abs(pr.left - 16) > 1 || pr.right > vw - 15 || Math.abs(pr.bottom - (vh - 16)) > 1) {
+            where.push('dock=' + px(pr.left) + '..' + px(pr.right) + 'x' + px(pr.top) + '..' + px(pr.bottom) + '/' + vw + 'x' + vh);
+          }
+        } else {
+          var gap = pr.top - sr.bottom;
+          if (gap < 0 || gap > 16) { // 6 px, and the CLI box's own 8 px margin
+            where.push('gap=' + px(gap));
+          }
+          if (Math.abs(pr.right - sr.right) > 1 && Math.abs(pr.left - sr.left) > 1) {
+            where.push('edge=' + px(pr.left) + '..' + px(pr.right) + '~' + px(sr.left) + '..' + px(sr.right));
+          }
+          if (d.closest('article.tile') && (pr.left < -0.5 || pr.right > vw + 0.5)) {
+            where.push('x=' + px(pr.left) + '..' + px(pr.right) + '/' + vw);
+          }
+        }
+        var top = document.elementFromPoint((Math.max(pr.left, 0) + Math.min(pr.right, vw)) / 2, Math.min(pr.top + 8, vh - 1));
+        if (!top || !pop.contains(top)) {
+          where.push('covered=' + desc(top));
+        }
+        if (where.length) {
+          var box = d.closest('[aria-labelledby]');
+          bad.push(kind + '#' + i + '@' + (box ? box.getAttribute('aria-labelledby') : '?') + ':' + where.join('+'));
+        }
+        d.open = false;
+      });
+      out(bad.length ? bad.join(',') : 'ok;cli=' + n.cli + ';info=' + n.info);
+    },
     copyok: function () {
       var got = '';
       clip(function (t) { got = t; return Promise.resolve(); });

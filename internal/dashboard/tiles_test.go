@@ -800,3 +800,75 @@ func TestTileHeadsGroupTheTitleAndChips(t *testing.T) {
 		t.Errorf("%d tiles read, want the Overview's six on this PC and on all PCs", read)
 	}
 }
+
+// A popover opens under its button (TestPopoversAnchorInChrome measures it): the CLI button's details is
+// positioned as the ⓘ one's, so the popover's offsets are the button's, not the page's; under 900 px every
+// popover, the rightwards ones too, docks at the window's foot.
+func TestPopoverRulesAnchorToTheButton(t *testing.T) {
+	rules := cssRules(dashboardCSS(t))
+	has := func(at, sel string, decls ...[2]string) bool {
+		for _, r := range rules {
+			if r.At != at || !slices.Contains(r.Sel, sel) {
+				continue
+			}
+			all := true
+			for _, d := range decls {
+				all = all && r.declStarts(d[0], d[1])
+			}
+			if all {
+				return true
+			}
+		}
+		return false
+	}
+	for _, sel := range []string{"details.cli", "details.info"} {
+		if !has("", sel, [2]string{"position", "relative"}) {
+			t.Errorf("dashboard.css: no top-level %s { position: relative }: its popover is placed against the page", sel)
+		}
+	}
+	if !has("", ".pop", [2]string{"position", "absolute"}, [2]string{"right", "0"}) || !has("", ".pop.left", [2]string{"left", "0"}, [2]string{"right", "auto"}) {
+		t.Error("dashboard.css: .pop is not absolute against its button's right edge, or .pop.left against its left edge")
+	}
+	for _, sel := range []string{".pop", ".pop.left"} {
+		if !has(narrow, sel, [2]string{"position", "fixed"}, [2]string{"left", "16px"}, [2]string{"right", "16px"}, [2]string{"bottom", "16px"}) {
+			t.Errorf("dashboard.css: under 900 px, %s does not dock at the window's foot", sel)
+		}
+	}
+}
+
+// The tiles in the left half of the row (the first three of the 1:2:2:1 groups) open their ⓘ and CLI
+// popovers rightwards: from the leftmost tile's button a popover opened leftwards runs off the window. The
+// other three, and every card, open them leftwards, from the button's right edge. On this PC as on all PCs.
+func TestLeftTilesOpenTheirPopoversRightwards(t *testing.T) {
+	read := 0
+	for name, doc := range map[string]*node{
+		"this PC": renderOverview(t, scenarioNamed(t, "healthy")),
+		"all PCs": renderAllPCs(t, allPCsOverview(t), scenarioNamed(t, "healthy"), nil, allPCsPage),
+	} {
+		tiles := doc.find("article.tile")
+		if len(tiles) != 6 {
+			t.Fatalf("%s: %d tiles, want 6", name, len(tiles))
+		}
+		for i, tile := range tiles {
+			for _, sel := range []string{"details.info > div.pop", "details.cli > div.pop"} {
+				pop := tile.first(sel)
+				if pop == nil {
+					t.Errorf("%s: tile %d (%s) has no %s", name, i+1, tile.attr("aria-labelledby"), sel)
+					continue
+				}
+				read++
+				if left := slices.Contains(strings.Fields(pop.attr("class")), "left"); left != (i < 3) {
+					t.Errorf("%s: tile %d (%s): %s has class %q, want left %v", name, i+1, tile.attr("aria-labelledby"), sel, pop.attr("class"), i < 3)
+				}
+			}
+		}
+		for _, pop := range doc.find("section.card div.pop") {
+			if slices.Contains(strings.Fields(pop.attr("class")), "left") {
+				t.Errorf("%s: a card's popover at line %d opens rightwards: %q", name, pop.line, pop.attr("class"))
+			}
+		}
+	}
+	if read != 24 {
+		t.Errorf("%d tile popovers read, want an ⓘ and a CLI on each of the six tiles, twice", read)
+	}
+}
