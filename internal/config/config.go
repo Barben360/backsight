@@ -400,10 +400,15 @@ type Feedback struct {
 	// GitHub contradicts (an item they say is still open was merged or
 	// closed, a change they say is unreleased is in a release): "list"
 	// checks and records them for doctor and memory states, "retire"
-	// also retires them (reversible with forget --restore), "off" checks
-	// nothing (decision 0096 §4: ships with list).
+	// (the default, DefaultStatesCheck) also retires the state-only ones
+	// (reversible with forget --restore) and lists the plans GitHub
+	// settled, "off" checks nothing (decision 0096 §4).
 	StatesCheck string `toml:"states_check" json:"states_check"`
 }
+
+// DefaultStatesCheck is feedback.states_check's default: retire, since the
+// hand-checked list run on issue 368 (decision 0096 §4's gate).
+const DefaultStatesCheck = "retire"
 
 // DefaultBank is the memory bank setup and server install write into a new
 // config.toml (with DefaultBank-docs and DefaultBank-control). LegacyBank
@@ -436,7 +441,7 @@ func Default(d paths.Dirs, home string) Config {
 		Retain:     Retain{AppendMinChars: 30_000, AppendMaxWait: "6h"},
 		Backup:     Backup{Enabled: true, Dir: filepath.Join(d.Data, "backups"), KeepDaily: 7, KeepWeekly: 4},
 		Feedback: Feedback{Enabled: true, ConfidentRank: 2, MissHalfLifeDays: 90, CreditHalfLifeDays: 365, StopCheck: "always", MaxRetirements: 10, StaleShows: 10,
-			BoostWeight: 0.1, PriorCredits: 3, PriorMisses: 9, ShareLedger: true, CrossProjectRetire: true, StatesCheck: "list"},
+			BoostWeight: 0.1, PriorCredits: 3, PriorMisses: 9, ShareLedger: true, CrossProjectRetire: true, StatesCheck: DefaultStatesCheck},
 		Terminal: Terminal{Logo: "braille"},
 	}
 }

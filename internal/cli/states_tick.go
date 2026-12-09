@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,9 +19,12 @@ import (
 
 // The states check in jobs tick (decision 0096 §4, issue 368): memory
 // states' check, run by the tick on its own interval. With
-// feedback.states_check = retire it retires the state-only memories
-// GitHub contradicts, as an invalidation reversible with forget
-// --restore, never a purge; with list (the default) it records them.
+// feedback.states_check = retire (the default) it retires the state-only
+// memories GitHub contradicts, as an invalidation reversible with forget
+// --restore, never a purge, and lists the plan-only ones GitHub settled:
+// a plan is retired only by memory states --retire, which the user runs
+// after reading the list, until plans are hand-checked too (issue 368).
+// With list it records them all.
 // The same run checks the briefing pages' open items (briefing_check.go,
 // decision 0096 §6). Never in a hook: the hooks make no GitHub call.
 
@@ -106,16 +110,19 @@ func statesCheckInTick(ctx context.Context, d paths.Dirs, cfg config.Config, cl 
 		rec.BriefingError = pagesErr.Error()
 	}
 	rec.Outdated, rec.Review = statesFacts(res.Outdated), statesFacts(res.Review)
+	// the tick retires state-only memories; a plan GitHub settled stays
+	// listed (record, tick line, doctor) for the user to retire
+	retirable := slices.DeleteFunc(slices.Clone(res.Outdated), func(f stateFact) bool { return f.Kind != stateKind })
 	var retireErr error
 	switch {
-	case mode != "retire" || len(res.Outdated) == 0:
-	case len(res.Outdated) > statesRetireCap:
+	case mode != "retire" || len(retirable) == 0:
+	case len(retirable) > statesRetireCap:
 		rec.Status, rec.OverCap = "over_cap", true
 	default:
 		// A restore made between the verdict above and this write is
 		// retired once more: the window is the run's few seconds, and the
 		// retirement is an invalidation forget --restore undoes.
-		for _, f := range res.Outdated {
+		for _, f := range retirable {
 			if retireErr = cl.Invalidate(ctx, bank, f.ID, retireReason(f, "backsight jobs tick"), false); retireErr != nil {
 				break
 			}
@@ -131,7 +138,7 @@ func statesCheckInTick(ctx context.Context, d paths.Dirs, cfg config.Config, cl 
 		}
 		if retireErr != nil {
 			rec.Status = "partial"
-			rec.Error = "retired " + fmt.Sprint(len(rec.Retired)) + " of " + fmt.Sprint(len(res.Outdated)) + ", then: " + retireErr.Error()
+			rec.Error = "retired " + fmt.Sprint(len(rec.Retired)) + " of " + fmt.Sprint(len(retirable)) + ", then: " + retireErr.Error()
 		}
 	}
 	_ = state.SaveStatesCheck(d, rec)
@@ -147,7 +154,7 @@ func statesCheckInTick(ctx context.Context, d paths.Dirs, cfg config.Config, cl 
 		fields["briefing_pages"], fields["open_items"], fields["open_items_checked"], fields["open_items_contradicted"] = pages.Pages, pages.Lines, pages.Checked, pages.Contradicted
 	}
 	tw.Emit(telemetry.Raw{Name: "states_check", Fields: fields})
-	return statesTickText(rec, len(res.Outdated))
+	return statesTickText(rec)
 }
 
 // statesCheckDue: the last run is statesCheckEvery old, or a briefing
@@ -196,10 +203,16 @@ func statesFacts(facts []stateFact) []state.StatesFact {
 }
 
 // statesTickText is the tick's line for the check, "" when it found
-// nothing GitHub contradicts.
-func statesTickText(rec state.StatesCheck, outdated int) string {
-	n := outdated
+// nothing GitHub contradicts. In retire mode its counts are the state
+// memories the tick retires, the plans it lists apart.
+func statesTickText(rec state.StatesCheck) string {
+	n, plans := len(rec.Outdated), 0
 	what := fmt.Sprintf("%d %s GitHub contradicts", n, stateMemories(n))
+	if rec.Mode == "retire" {
+		plans = rec.ListedPlans()
+		n -= plans
+		what = fmt.Sprintf("%d %s GitHub contradicts", n, forms(n, "state memory", "state memories"))
+	}
 	var line string
 	switch {
 	case rec.OverCap:
@@ -210,6 +223,10 @@ func statesTickText(rec state.StatesCheck, outdated int) string {
 		line = fmt.Sprintf("retired %s (undo one: backsight forget --restore <id>)", what)
 	case n > 0:
 		line = what + ", listed (backsight memory states)"
+	}
+	if plans > 0 {
+		line = strings.TrimPrefix(line+fmt.Sprintf("; %d %s GitHub says %s done: listed, never retired automatically (read them, then backsight memory states --retire)",
+			plans, forms(plans, "plan memory", "plan memories"), forms(plans, "is", "are")), "; ")
 	}
 	if r := len(rec.Review); r > 0 {
 		line = strings.TrimPrefix(line+fmt.Sprintf("; %d more also %s a decision, convention or pitfall: listed for review (backsight memory states)", r, forms(r, "holds", "hold")), "; ")
