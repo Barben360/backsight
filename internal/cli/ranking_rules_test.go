@@ -3,8 +3,6 @@ package cli
 import (
 	"strings"
 	"testing"
-
-	"github.com/Barben360/backsight/internal/session"
 )
 
 // stateOnlyRecall answers a state-only memory (best score), a memory
@@ -60,19 +58,7 @@ func TestPromptKeepsStateOnlyMemoriesByDefault(t *testing.T) {
 	}
 }
 
-// The gate's answer leaves the state-only memory out too.
-func TestGateSkipsStateOnlyMemories(t *testing.T) {
-	home := hookHome(t)
-	appendConfig(t, home, skipStates)
-	stateOnlyRecall()
-	_ = sessions(home).Update("s1", func(st *session.State) error { st.Prompts = 2; return nil })
-	g := gate(t, home)
-	if g.Specific.Decision != "deny" || strings.Contains(g.Specific.Reason, stateOnlyText) || !strings.Contains(g.Specific.Reason, "kept stale text") {
-		t.Fatalf("%+v", g)
-	}
-}
-
-// So does the recall on a failed tool call.
+// The recall on a failed tool call leaves it out too.
 func TestFailureRecallSkipsStateOnlyMemories(t *testing.T) {
 	home := hookHome(t)
 	appendConfig(t, home, skipStates+"\nfailure_pitfalls = true")

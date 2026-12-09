@@ -40,11 +40,10 @@ func fakeToolHook(t *testing.T, event string, in map[string]any) (harness.HookOu
 // harness's own shape, never Claude Code's.
 func TestDenialsAndBlocksAreTheHarnesssAnswers(t *testing.T) {
 	home := hookHome(t)
-	recallAnswer = `[{"id":"m1","text":"Billing keeps PostgreSQL 16 for partial indexes.","type":"observation","tags":["project:billing"],"scores":{"reranker":0.8}}]`
 	_ = sessions(home).Update("fk1", func(st *session.State) error { st.Prompts = 2; return nil })
 	deny, raw := fakeToolHook(t, harness.EventPreToolUse, map[string]any{"conversation": "fk1", "folder": filepath.Join(home, "billing"), "tool": "AskUserQuestion",
 		"toolArgs": map[string]any{"questions": []map[string]any{{"question": "Which PostgreSQL version should billing use?"}}}})
-	if deny.Event != harness.EventPreToolUse || !strings.HasPrefix(deny.Deny, instructions.GateReason) || !strings.Contains(deny.Deny, "PostgreSQL 16") {
+	if deny.Event != harness.EventPreToolUse || deny.Deny != instructions.GateReason {
 		t.Errorf("gate answered %s", raw)
 	}
 

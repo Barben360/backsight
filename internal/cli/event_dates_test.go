@@ -32,7 +32,7 @@ const (
 	mentionLabel = "mentioned 2026-11-30, 8d ago"
 )
 
-// Under a prompt, with a refused question and in both searches, a memory
+// Under a prompt and in both searches, a memory
 // shows when it happened, not when its facts were last mentioned; one
 // without an event date shows its mention date, marked.
 func TestEveryRecallShowsWhenTheMemoryHappened(t *testing.T) {
@@ -40,8 +40,8 @@ func TestEveryRecallShowsWhenTheMemoryHappened(t *testing.T) {
 	withClock(t, datedAt)
 	datedHits()
 	tag := func(i int) string { return "- [billing · session · " + factID(i)[:8] + "] " }
-	got := map[string]string{"prompt": prompt(t, home, "s1", longPrompt).Specific.Context, "gate": gate(t, home).Specific.Reason}
-	for _, name := range []string{"prompt", "gate"} {
+	got := map[string]string{"prompt": prompt(t, home, "s1", longPrompt).Specific.Context}
+	for _, name := range []string{"prompt"} {
 		if !strings.Contains(got[name], tag(1)+"Block 9 is the last open block. ("+eventLabel+")") ||
 			!strings.Contains(got[name], tag(2)+"Deploys use the blue pool. ("+mentionLabel+")") || strings.Contains(got[name], "2026-12-08") {
 			t.Errorf("%s:\n%s", name, got[name])

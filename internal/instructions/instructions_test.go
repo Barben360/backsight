@@ -68,7 +68,7 @@ func TestCreditAskIsQuotedVerbatimWhereClaudeIsAskedToDeclare(t *testing.T) {
 // v8: memory_credit takes the verdicts wrong and outdated, with their
 // rubric and an example each.
 func TestGuideV8(t *testing.T) {
-	if Version != "v28" {
+	if Version != "v29" {
 		t.Errorf("version %s", Version)
 	}
 	for _, want := range []string{
@@ -589,12 +589,13 @@ var wordings = map[string]string{
 	"v26": "f2a5927a0391de93015675fcd194149b1d69ce9ff02be58181bbcc7b20873bb9",
 	"v27": "b7c79e9e93f326fc62d13887c18fef69043cc6efbb7e3285972947036347ac8e",
 	"v28": "240d4360caef77b87035cbecd78aafa76f2e61a504964ca0fac5daa748c13c47",
+	"v29": "b2f84416e6fc0d9ca1ea4581636e41f0be8f4aa25003316fed9109e61a35fc74",
 }
 
 func wordingHash() string {
 	h := sha256.New()
 	texts := []string{Credit, Guide, ShortGuide, Reminder, Nudge(nil), Nudge([]string{"a", "b"}), DetectorRule, DetectorApproval, GateReason,
-		RecallHeader, GateHitsHeader, StateAsOf, HintsLine, BriefingHeader("p"), BriefingModelHeader("p", "1d"), BriefingModelEnd, BriefingQuery, BriefingEmpty, BriefingRaw,
+		RecallHeader, StateAsOf, HintsLine, BriefingHeader("p"), BriefingModelHeader("p", "1d"), BriefingModelEnd, BriefingQuery, BriefingEmpty, BriefingRaw,
 		BriefingRecentHeading, BriefingInForceHeading, BriefingOpenItemsUnchecked, BriefingOpenItems, BriefingOpenItemsChecked("d", 0), BriefingOpenItemsChecked("d", 2),
 		FirstSessionNotice("s", "p"), SubagentGuide, SearchDescription, StoreDescription, ReadDescription, FailureHeader,
 		CreditAsk, CreditDescription, CreditLine("p", []string{"a", "b"}), ConfirmedLine("p", []string{"a", "b"}), StopCheckHeader, StopCheckAsk,
