@@ -37,15 +37,19 @@ func DeleteTaskFolder(name string) (deleted bool, err error) {
 	default:
 		return false, fmt.Errorf("deleting the task folder \\%s: CoInitializeEx: %w", name, err)
 	}
-	// What the calls write through is on the heap, which never moves: a
-	// goroutine stack may, while a uintptr holds its address.
 	pSvc := new(*comObject)
-	if hr, _, _ := procCoCreateInstance.Call(uintptr(unsafe.Pointer(&clsidTaskScheduler)), 0, clsctxInprocServer,
-		uintptr(unsafe.Pointer(&iidITaskService)), uintptr(unsafe.Pointer(pSvc))); failed(hr) {
-		return false, hresultErr(name, "CoCreateInstance(TaskScheduler)", hr)
+	hr, _, _ := procCoCreateInstance.Call(uintptr(unsafe.Pointer(&clsidTaskScheduler)), 0, clsctxInprocServer,
+		uintptr(unsafe.Pointer(&iidITaskService)), uintptr(unsafe.Pointer(pSvc)))
+	svc, err := object(name, "CoCreateInstance(TaskScheduler)", hr, pSvc)
+	if err != nil {
+		return false, err
 	}
-	svc := *pSvc
 	defer svc.release()
+	return deleteFolder(svc, name)
+}
+
+// deleteFolder connects svc (an ITaskService) and deletes \<name>.
+func deleteFolder(svc *comObject, name string) (deleted bool, err error) {
 	// Connect(serverName, user, domain, password): four empty VARIANTs, the
 	// local machine as the current user. A VARIANT is 24 bytes on amd64,
 	// passed by reference as every aggregate larger than 8 bytes is.
@@ -54,17 +58,17 @@ func DeleteTaskFolder(name string) (deleted bool, err error) {
 		uintptr(unsafe.Pointer(&v[2])), uintptr(unsafe.Pointer(&v[3]))); failed(hr) {
 		return false, hresultErr(name, "ITaskService.Connect", hr)
 	}
-	runtime.KeepAlive(v)
 	root, err := sysAllocString(`\`)
 	if err != nil {
 		return false, err
 	}
 	defer sysFreeString(root)
 	pFolder := new(*comObject)
-	if hr := svc.call(vtGetFolder, root, uintptr(unsafe.Pointer(pFolder))); failed(hr) {
-		return false, hresultErr(name, `ITaskService.GetFolder("\")`, hr)
+	hr := svc.call(vtGetFolder, root, uintptr(unsafe.Pointer(pFolder)))
+	folder, err := object(name, `ITaskService.GetFolder("\")`, hr, pFolder)
+	if err != nil {
+		return false, err
 	}
-	folder := *pFolder
 	defer folder.release()
 	sub, err := sysAllocString(name)
 	if err != nil {
@@ -74,7 +78,7 @@ func DeleteTaskFolder(name string) (deleted bool, err error) {
 	switch hr := folder.call(vtDeleteFolder, sub, 0); {
 	case !failed(hr):
 		return true, nil
-	case hr == hrFileNotFound, hr == hrPathNotFound:
+	case uint32(hr) == hrFileNotFound, uint32(hr) == hrPathNotFound:
 		return false, nil
 	default:
 		return false, hresultErr(name, "ITaskFolder.DeleteFolder", hr)
@@ -117,6 +121,15 @@ type variant struct {
 // comObject is a COM interface pointer: its first word is its vtable.
 type comObject struct{ vtbl *[32]uintptr }
 
+// call calls the method in vtable slot slot and returns its HRESULT.
+// uintptrescapes: a Go pointer converted to uintptr in its arguments (an
+// out-pointer, the VARIANTs) is moved to the heap and kept alive for the
+// call. Without it such an object may live on the goroutine's stack, which
+// Go copies elsewhere to grow or shrink it; the uintptr still names the
+// old place, and the callee writes there (GetFolder's folder lost: S_OK
+// and a nil object).
+//
+//go:uintptrescapes
 func (o *comObject) call(slot int, args ...uintptr) uintptr {
 	if o == nil {
 		return ePointer
@@ -125,11 +138,24 @@ func (o *comObject) call(slot int, args ...uintptr) uintptr {
 	return hr
 }
 
+// release releases o; no object is nothing to release.
 func (o *comObject) release() {
-	if o == nil {
-		return
+	if o != nil {
+		o.call(vtRelease)
 	}
-	o.call(vtRelease)
+}
+
+// object is the interface pointer a call returned through p: a failed
+// HRESULT is an error, and so is a success that wrote no object (never
+// dereferenced).
+func object(name, what string, hr uintptr, p **comObject) (*comObject, error) {
+	if failed(hr) {
+		return nil, hresultErr(name, what, hr)
+	}
+	if *p == nil {
+		return nil, fmt.Errorf("deleting the task folder \\%s: %s returned no object (HRESULT 0x%08X)", name, what, uint32(hr))
+	}
+	return *p, nil
 }
 
 func failed(hr uintptr) bool { return int32(uint32(hr)) < 0 }
