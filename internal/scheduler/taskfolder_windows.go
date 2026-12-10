@@ -105,6 +105,7 @@ const (
 	rpcEChangedMode    = 0x80010106
 	hrFileNotFound     = 0x80070002 // HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND): no such folder
 	hrPathNotFound     = 0x80070003
+	ePointer           = 0x80004003 // E_POINTER
 )
 
 // variant is an empty VARIANT (VT_EMPTY): 24 bytes on amd64.
@@ -117,11 +118,19 @@ type variant struct {
 type comObject struct{ vtbl *[32]uintptr }
 
 func (o *comObject) call(slot int, args ...uintptr) uintptr {
+	if o == nil {
+		return ePointer
+	}
 	hr, _, _ := syscall.SyscallN(o.vtbl[slot], append([]uintptr{uintptr(unsafe.Pointer(o))}, args...)...)
 	return hr
 }
 
-func (o *comObject) release() { o.call(vtRelease) }
+func (o *comObject) release() {
+	if o == nil {
+		return
+	}
+	o.call(vtRelease)
+}
 
 func failed(hr uintptr) bool { return int32(uint32(hr)) < 0 }
 

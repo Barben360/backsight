@@ -102,3 +102,11 @@ func TestDeleteTaskFolderRefusesAPath(t *testing.T) {
 		}
 	}
 }
+
+func TestComObjectNil(t *testing.T) {
+	var o *comObject
+	if hr := o.call(vtDeleteFolder, 0, 0); !failed(hr) {
+		t.Fatalf("call on nil object: hr = 0x%08X, want a failure", hr)
+	}
+	o.release() // must not panic
+}
