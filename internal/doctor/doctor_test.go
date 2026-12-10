@@ -1080,6 +1080,7 @@ func TestCheckBackupKey(t *testing.T) {
 		{"unreadable identity", "[server]\nurl = \"http://127.0.0.1:1\"\n", "AGE-SECRET-KEY-1NOTAKEY", Warn, "cannot be read", "backup identity import"},
 		{"classic age1 recipient", "[backup]\nrecipient = \"" + old.Recipient().String() + "\"\n", pq.String(), Warn, "1 recipient", "age1pq1"},
 		{"SSH recipient", "[backup]\nrecipient = \"" + ssh + "\"\n", "", Warn, "1 recipient", "age1pq1"},
+		{"mixed recipients", "[backup]\nrecipient = \"" + pq.Recipient().String() + "," + ssh + "\"\n", pq.String(), Error, "every backup is refused", "only the post-quantum"},
 		{"post-quantum recipient", "[backup]\nrecipient = \"" + pq.Recipient().String() + "\"\n", old.String(), OK, "post-quantum", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {

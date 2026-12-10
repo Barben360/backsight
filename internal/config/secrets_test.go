@@ -207,6 +207,43 @@ func TestUpdateSecretsWithCopy(t *testing.T) {
 		t.Error("a copy was left for a write that did not happen")
 	}
 
+	// Changed between the start and the copy: no copy of bytes that are
+	// not the ones the write would replace.
+	p = writeSecrets(t, before, 0o600)
+	cp = p + ".bak-20261210T120000Z"
+	copied := false
+	afterSecretsCopy = func(string) { copied = true }
+	err = UpdateSecretsWithCopy(p, cp, func(s *Secrets) error {
+		_ = os.WriteFile(p, []byte(theirs), 0o600)
+		return setID(s)
+	})
+	afterSecretsCopy = nil
+	if !errors.Is(err, fsutil.ErrConflict) || copied {
+		t.Errorf("changed before the copy: %v, a copy made: %v", err, copied)
+	}
+
+	// Changed between the copy and the write: the write is refused, the
+	// other write stays, and the copy of a write that did not happen goes.
+	p = writeSecrets(t, before, 0o600)
+	cp = p + ".bak-20261210T120000Z"
+	afterSecretsCopy = func(c string) {
+		if raw, _ := os.ReadFile(c); string(raw) != before {
+			t.Errorf("copy %q", raw)
+		}
+		_ = os.WriteFile(p, []byte(theirs), 0o600)
+	}
+	err = UpdateSecretsWithCopy(p, cp, setID)
+	afterSecretsCopy = nil
+	if !errors.Is(err, fsutil.ErrConflict) {
+		t.Errorf("changed after the copy: %v", err)
+	}
+	if raw, _ := os.ReadFile(p); string(raw) != theirs {
+		t.Errorf("the other write was lost: %q", raw)
+	}
+	if _, err := os.Stat(cp); err == nil {
+		t.Error("the copy of a write that did not happen was kept")
+	}
+
 	// The callback refuses: nothing written, no copy.
 	p = writeSecrets(t, before, 0o600)
 	cp = p + ".bak-20261210T120000Z"

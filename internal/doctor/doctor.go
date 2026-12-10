@@ -828,11 +828,21 @@ func checkBackupKey(env Env) Check {
 	}
 	why := "an archive encrypted to it could be decrypted by a future quantum computer, and archives are kept and copied for a long time"
 	if cfg.Backup.Recipient != "" {
-		classic := 0
+		pq, classic := 0, 0
 		for _, r := range strings.Split(cfg.Backup.Recipient, ",") {
-			if r = strings.TrimSpace(r); r != "" && !backup.PostQuantum(r) {
+			switch r = strings.TrimSpace(r); {
+			case r == "":
+			case backup.PostQuantum(r):
+				pq++
+			default:
 				classic++
 			}
+		}
+		if pq > 0 && classic > 0 {
+			c.Status, c.Summary = Error, fmt.Sprintf("backup.recipient mixes %d post-quantum and %d classic recipient(s): every backup is refused", pq, classic)
+			c.Detail = "age cannot encrypt one archive to both kinds"
+			c.Fix = "keep only the post-quantum recipients (age1pq1…) in backup.recipient, or only classic ones until you have post-quantum keys for all"
+			return c
 		}
 		if classic == 0 {
 			c.Status, c.Summary = OK, "backups are encrypted to post-quantum recipients (backup.recipient)"

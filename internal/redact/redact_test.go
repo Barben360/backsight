@@ -130,6 +130,8 @@ func TestTruePositives(t *testing.T) {
 		{"post-quantum age identity cut short", "AGE-" + "SECRET-KEY-PQ-1" + rep("N30VDRVJKU", 3), "age_identity", "N30VDRVJKUN30VDRVJKU"},
 		{"first of two keys in secrets.toml", `backup_identity = "` + agePQKey + `\n` + ageKey + `"`, "age_identity", agePQKey},
 		{"second of two keys in secrets.toml", `backup_identity = "` + agePQKey + `\n` + ageKey + `"`, "age_identity", ageKey[len(ageKey)-30:]},
+		{"two keys glued", agePQKey + ageKey, "age_identity", ageKey[len(ageKey)-30:]},
+		{"classic then post-quantum glued", ageKey + agePQKey, "age_identity", agePQKey[len(agePQKey)-30:]},
 		{"age identity cut short", "AGE-" + "SECRET-KEY-1" + rep("QZ7X9KMPL2", 3), "age_identity", "QZ7X9KMPL2QZ7X9KMPL2"},
 		{"identity key random value", "SIGNING_IDENTITY=" + rep("q8Zr4Lm2Vn7T", 3), "secret_value", "q8Zr4Lm2Vn7T"},
 		// Security review M1.

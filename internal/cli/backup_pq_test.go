@@ -1,8 +1,10 @@
 package cli
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +14,7 @@ import (
 	"github.com/Barben360/backsight/internal/backup"
 	"github.com/Barben360/backsight/internal/config"
 	"github.com/Barben360/backsight/internal/output"
+	"github.com/Barben360/backsight/internal/testtool"
 )
 
 // sidecarOf reads an archive's sidecar.
@@ -306,5 +309,116 @@ func TestRestoreReadsAClassicArchiveAfterRotate(t *testing.T) {
 	}
 	if safety == "" || !backup.PostQuantum(sidecarOf(t, safety).Recipients[0]) {
 		t.Errorf("safety archive %q is not post-quantum", safety)
+	}
+}
+
+// A key change between the start of a backup and its lock (here a rotate
+// while the bank config is read) must not give an archive encrypted to the
+// old key that holds the new key's secrets.toml: the archive's recipients
+// are the first key of the secrets.toml it holds.
+func TestBackupRecipientsMatchTheArchivedSecrets(t *testing.T) {
+	home := devInstall(t, true)
+	old, _ := agelib.GenerateX25519Identity() //nolint:staticcheck // an install's key from before decision 0097
+	_ = config.UpdateSecrets(secretsFile(home), func(s *config.Secrets) error { return s.Set("backup_identity", old.String()) })
+	rotated := false
+	pointAt(t, home, proxyHindsight(t, fakeHindsight(t), func(_ http.ResponseWriter, r *http.Request) bool {
+		if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/config") && !rotated {
+			rotated = true
+			if _, err := rotateBackupIdentity(pathsOf(home), time.Date(2026, 12, 10, 3, 0, 0, 0, time.UTC)); err != nil {
+				t.Error(err)
+			}
+		}
+		return false
+	}))
+	withBackupDocker(t)
+	withClock(t, time.Date(2026, 12, 10, 4, 0, 0, 0, time.UTC))
+	if code, out, errOut := run(t, "backup", "create"); code != output.OK {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+	if !rotated {
+		t.Fatal("the bank config was not read: the race is not exercised")
+	}
+	sec, _ := config.LoadSecrets(secretsFile(home))
+	ids, err := backup.Identities(sec.BackupIdentity)
+	if err != nil || len(ids) != 2 {
+		t.Fatalf("after rotate: %d key(s), %v", len(ids), err)
+	}
+	archive := filepath.Join(pathsOf(home).Data, "backups", "backsight-20261210T040000Z.tar.gz.age")
+	out := t.TempDir()
+	if _, err := backup.Open(archive, ids, out, func(n string) bool { return n == "secrets.toml" }); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(filepath.Join(out, "secrets.toml"))
+	_ = os.WriteFile(filepath.Join(out, "s.toml"), raw, 0o600)
+	archived, err := config.LoadSecrets(filepath.Join(out, "s.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := backup.Identities(archived.BackupIdentity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := sidecarOf(t, archive); len(m.Recipients) != 1 || m.Recipients[0] != backup.RecipientOf(first[0]) {
+		t.Errorf("archive recipients %.30q, the archived secrets.toml's first key is for %.30q", m.Recipients, backup.RecipientOf(first[0]))
+	}
+	if !opens(t, archive, first[0]) {
+		t.Error("the archived secrets.toml's first key does not open the archive")
+	}
+}
+
+// rotate changes the key only under the maintenance lock, and only on the
+// server's host: a held lock or a client of a shared server leaves
+// secrets.toml as it is.
+func TestBackupIdentityRotateNeedsTheLockAndTheHost(t *testing.T) {
+	home := devInstall(t, true)
+	old, _ := agelib.GenerateX25519Identity() //nolint:staticcheck // an install's key from before decision 0097
+	_ = config.UpdateSecrets(secretsFile(home), func(s *config.Secrets) error { return s.Set("backup_identity", old.String()) })
+	before, _ := os.ReadFile(secretsFile(home))
+	unchanged := func(what string) {
+		t.Helper()
+		if after, _ := os.ReadFile(secretsFile(home)); string(after) != string(before) {
+			t.Errorf("%s: secrets.toml changed", what)
+		}
+		if ents, _ := filepath.Glob(secretsFile(home) + ".bak-*"); len(ents) != 0 {
+			t.Errorf("%s: copies made: %v", what, ents)
+		}
+	}
+	lock := pathsOf(home).MaintenanceLock()
+	_ = os.MkdirAll(filepath.Dir(lock), 0o700)
+	_ = os.WriteFile(lock, []byte(`{"pid":`+strconv.Itoa(testtool.OtherPID())+`,"command":"backup create"}`), 0o600)
+	if code, _, errOut := run(t, "backup", "identity", "rotate"); code != output.Blocked || !strings.Contains(errOut, "maintenance in progress") {
+		t.Errorf("lock held: exit %d %q", code, errOut)
+	}
+	unchanged("lock held")
+	_ = os.Remove(lock)
+
+	cfgPath := filepath.Join(home, "backsight", "config", "config.toml")
+	raw, _ := os.ReadFile(cfgPath)
+	_ = os.WriteFile(cfgPath, []byte(strings.Replace(string(raw), "[server]\n", "[server]\nmode = \"remote\"\n", 1)), 0o600)
+	if code, _, errOut := run(t, "backup", "identity", "rotate"); code != output.Usage || !strings.Contains(errOut, "client of the server") {
+		t.Errorf("client of a shared server: exit %d %q", code, errOut)
+	}
+	unchanged("client")
+}
+
+// import reads keys separated by any space, on one line or several, and
+// names a bad key by its line in the input, never quoting it.
+func TestBackupIdentityImportReadsTheInputAsWritten(t *testing.T) {
+	home := devInstall(t, true)
+	pq, _ := agelib.GenerateHybridIdentity()
+	old, _ := agelib.GenerateX25519Identity() //nolint:staticcheck // an install's key from before decision 0097
+	f := filepath.Join(t.TempDir(), "keys.txt")
+	_ = os.WriteFile(f, []byte("# my keys\n"+pq.String()+" \t"+old.String()+"\n"), 0o600)
+	if code, _, errOut := run(t, "backup", "identity", "import", f); code != output.OK {
+		t.Fatalf("one line: exit %d %s", code, errOut)
+	}
+	if sec, _ := config.LoadSecrets(secretsFile(home)); sec.BackupIdentity != pq.String()+"\n"+old.String() {
+		t.Errorf("stored %d line(s)", strings.Count(sec.BackupIdentity, "\n")+1)
+	}
+	const bad = "AGE-SECRET-KEY-1NOTAKEYATALL"
+	_ = os.WriteFile(f, []byte("# created: today\n# public key: age1xyz\n\n"+pq.String()+"\n"+bad+"\n"), 0o600)
+	code, _, errOut := run(t, "backup", "identity", "import", "--force", f)
+	if code != output.Usage || !strings.Contains(errOut, "line 5") || strings.Contains(errOut, bad) || strings.Contains(errOut, "line 2") {
+		t.Errorf("a bad key on line 5: exit %d %q", code, errOut)
 	}
 }

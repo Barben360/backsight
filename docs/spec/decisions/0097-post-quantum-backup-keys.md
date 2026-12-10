@@ -23,7 +23,15 @@ The identity setup generates (and the first backup, when none exists) is a hybri
 ### 2. `backup_identity` holds every key, the current one first
 `backup_identity` in `secrets.toml` keeps its name and type (one string) and becomes an age identity list: one key per line, the current one first, the ones it replaced after it. The first key's recipient encrypts new archives (when `backup.recipient` is empty); every key decrypts (`backup verify`, `restore`, connect's and the maintain job's checks). Keys are never removed by backsight. `backup identity show` prints them all (the advice on stderr says the first is the current one and the others read older archives); `backup identity import` accepts that output: one key or several, classic or hybrid, in the order given.
 
-Why one field rather than a new `backup_identities_old` key: `secrets.toml` is read strictly (an unknown key refuses the whole file). A new key would make a binary older than this one refuse `secrets.toml` everywhere, hooks and server included, after a downgrade; the same field only breaks an older binary's backups (it cannot parse a hybrid key), which it reports.
+Why one field rather than a new `backup_identities_old` key: `secrets.toml` is read strictly (an unknown key refuses the whole file). A new key would make a binary older than this one refuse `secrets.toml` everywhere, hooks and server included, after a downgrade; with the same field, `secrets.toml` still loads and hooks, recall, retain and the server keep working.
+
+**Downgrade.** A binary from before this decision (1.13 or older) parses `backup_identity` as one X25519 key, so a hybrid key or a several-key list breaks everything that reads it:
+- `backup create` and the maintain job's backup, `backup verify`, `backup identity show`, `restore` (its safety backup, and its decryption without `--identity`), the safety backup of `server upgrade` (so an `update apply` across a server pin change fails and rolls back), the runtime switch, `connect` and `retain reattribute` (both back up first) all fail with an error naming `backup_identity`;
+- its doctor counts no archive as this install's ("no backup of this install yet");
+- its `backup identity import` keeps only the last `AGE-SECRET-KEY-` line of its input, which for `show`'s output is the oldest key, without a word;
+- its redaction does not know the `AGE-SECRET-KEY-PQ-1…` shape (the exact value of `secrets.toml` is still masked).
+
+Nothing is lost: no older binary writes `backup_identity`, except `identity import --force`. The user docs therefore say: do not go back below this version once a hybrid key exists; if you did, update again; never feed `show`'s output to an older `import`; keep every key.
 
 ### 3. An existing X25519 key keeps working until the user rotates it
 An install whose `backup_identity` is X25519 keeps encrypting to it after the update: nothing changes on its own, so the copy the user saved still reads every archive. Doctor's new `backup-key` check warns and names the fix, `backsight backup identity rotate`:

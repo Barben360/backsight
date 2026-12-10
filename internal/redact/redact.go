@@ -138,8 +138,9 @@ var rules = slices.Concat([]rule{
 	// An age identity: backsight's backup key (bech32, upper-case), classic
 	// or post-quantum (AGE-SECRET-KEY-PQ-1…), whole or cut short. No \b: a
 	// backup_identity listing several keys holds them after an escaped
-	// newline (\nAGE-…) in secrets.toml.
-	{kind: "age_identity", re: regexp.MustCompile(`AGE-SECRET-KEY-(?:PQ-)?1[0-9A-Z]{16,}`), lit: []string{"AGE-SECRET-KEY-"}},
+	// newline (\nAGE-…) in secrets.toml. Keys glued together are one
+	// match: the first key's body runs into the next one's AGE.
+	{kind: "age_identity", re: regexp.MustCompile(`AGE-SECRET-KEY-(?:PQ-)?1[0-9A-Z]{16,}(?:-SECRET-KEY-(?:PQ-)?1[0-9A-Z]{16,})*`), lit: []string{"AGE-SECRET-KEY-"}},
 	{kind: "anthropic_key", re: regexp.MustCompile(`\bsk-ant-[A-Za-z0-9_-]{20,}`)},
 	{kind: "openai_key", re: regexp.MustCompile(`\bsk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{32,}`)},
 	{kind: "stripe_key", re: regexp.MustCompile(`\b(?:[sr]k_(?:live|test|prod)_[A-Za-z0-9]{10,}|whsec_[A-Za-z0-9]{32,})`)},

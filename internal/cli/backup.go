@@ -104,6 +104,34 @@ func ensureBackupIdentity(d paths.Dirs) (made bool, err error) {
 	return made, err
 }
 
+// secretsRead is secrets.toml as one read gave it: parsed, and its bytes
+// (nil when the file does not exist).
+type secretsRead struct {
+	sec config.Secrets
+	raw []byte
+}
+
+// lockedSecrets reads secrets.toml for a backup, under the maintenance
+// lock the caller holds, generating the backup identity first when the
+// backups need one and it has none.
+func lockedSecrets(d paths.Dirs, cfg config.Config) (secretsRead, error) {
+	read := func() (secretsRead, error) {
+		sec, raw, err := config.LoadSecretsRaw(d.SecretsFile())
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return secretsRead{}, &output.Error{Code: output.Blocked, Message: err.Error()}
+		}
+		return secretsRead{sec: sec, raw: raw}, nil
+	}
+	r, err := read()
+	if err != nil || r.sec.BackupIdentity != "" || cfg.Backup.Recipient != "" {
+		return r, err
+	}
+	if _, err := ensureBackupIdentity(d); err != nil {
+		return r, err
+	}
+	return read()
+}
+
 type backupCreateResult struct {
 	Skipped  string           `json:"skipped,omitempty"` // why no backup was made here
 	Warnings []string         `json:"warnings,omitempty"`
@@ -212,7 +240,15 @@ func createBackup(ctx context.Context, safety *safetyCopy) (backupCreateResult, 
 		defer release()
 		afterDump = func(string) error { release(); return nil }
 	}
-	recipients, lines, _, err := backupKeys(d, cfg, sec, true)
+	// The keys and the archived secrets.toml come from one read made under
+	// the lock: a key changed since the start (a rotate, an import while the
+	// bank config was read) cannot leave an archive encrypted to the old
+	// key that holds the new one.
+	rawSecrets, err := lockedSecrets(d, cfg)
+	if err != nil {
+		return res, err
+	}
+	recipients, lines, _, err := backupKeys(d, cfg, rawSecrets.sec, false)
 	if err != nil {
 		return res, err
 	}
@@ -225,7 +261,10 @@ func createBackup(ctx context.Context, safety *safetyCopy) (backupCreateResult, 
 	if bankConfig != nil {
 		extras["bank-config.json"] = bankConfig
 	}
-	files := map[string]string{"config.toml": d.ConfigFile(), "secrets.toml": d.SecretsFile(), "state.json": d.StateFile()}
+	if rawSecrets.raw != nil {
+		extras["secrets.toml"] = rawSecrets.raw
+	}
+	files := map[string]string{"config.toml": d.ConfigFile(), "state.json": d.StateFile()}
 	if rt.Kind() == "docker" { // the native server has no compose file (ruling R26)
 		files["compose.override.yaml"] = filepath.Join(cfg.Server.ComposeDir, "compose.override.yaml")
 	}
@@ -595,18 +634,26 @@ func newBackupIdentityImportCmd(e *env) *cobra.Command {
 			}
 			// Every key, in its order: backup identity show prints the
 			// current one first, then the ones that read older backups.
+			// Keys may share a line, separated by any space; a bad one is
+			// named by its line in the input, never quoted.
 			var keys []string
-			for _, l := range strings.Split(string(raw), "\n") {
-				if l = strings.TrimSpace(l); strings.HasPrefix(l, "AGE-SECRET-KEY-") {
-					keys = append(keys, l)
+			for i, l := range strings.Split(string(raw), "\n") {
+				if strings.HasPrefix(strings.TrimSpace(l), "#") {
+					continue
+				}
+				for _, w := range strings.Fields(l) {
+					if !strings.HasPrefix(w, "AGE-SECRET-KEY-") {
+						continue
+					}
+					if _, err := backup.Identities(w); err != nil {
+						return &output.Error{Code: output.Usage, Message: fmt.Sprintf("line %d of the input holds a key that is not a valid age identity (%s)", i+1, strings.TrimPrefix(err.Error(), "error at line 1: "))}
+					}
+					keys = append(keys, w)
 				}
 			}
 			key := strings.Join(keys, "\n")
 			if len(keys) == 0 {
 				return &output.Error{Code: output.Usage, Message: "no age identity (AGE-SECRET-KEY-…) in the input"}
-			}
-			if _, err := backup.Identities(key); err != nil {
-				return &output.Error{Code: output.Usage, Message: "the input holds a key that is not a valid age identity (" + err.Error() + ")"}
 			}
 			err = config.UpdateSecrets(d.SecretsFile(), func(s *config.Secrets) error {
 				if s.BackupIdentity != "" && s.BackupIdentity != key && !force {
