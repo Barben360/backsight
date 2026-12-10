@@ -665,8 +665,10 @@ func TestStraysOnWindows(t *testing.T) {
 	t.Cleanup(func() { _ = windows.CloseHandle(job) })
 	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
 	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
-		t.Fatal(err)
+	// Through LazyProc.Call (//go:uintptrescapes), so info stays off the
+	// goroutine stack while Windows reads it.
+	if r, _, e := windows.NewLazySystemDLL("kernel32.dll").NewProc("SetInformationJobObject").Call(uintptr(job), uintptr(windows.JobObjectExtendedLimitInformation), uintptr(unsafe.Pointer(&info)), unsafe.Sizeof(info)); r == 0 {
+		t.Fatal(e)
 	}
 	// The job's own: also a postgres.exe of <Root>\pg\, which pg_ctl's fake
 	// does not stop.

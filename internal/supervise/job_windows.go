@@ -56,7 +56,22 @@ var (
 	kernel32           = windows.NewLazySystemDLL("kernel32.dll")
 	procIsProcessInJob = kernel32.NewProc("IsProcessInJob")
 	procOpenJobObject  = kernel32.NewProc("OpenJobObjectW")
+	procSetInfoJob     = kernel32.NewProc("SetInformationJobObject")
 )
+
+// setKillOnClose makes job kill its processes when its last handle closes.
+// It calls through LazyProc.Call, whose //go:uintptrescapes keeps info off
+// the goroutine stack: x/sys's SetInformationJobObject takes a bare
+// uintptr, so a stack move before the syscall could hand Windows a stale
+// address and lose the limit.
+func setKillOnClose(job windows.Handle) error {
+	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
+	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	if r, _, e := procSetInfoJob.Call(uintptr(job), uintptr(windows.JobObjectExtendedLimitInformation), uintptr(unsafe.Pointer(&info)), unsafe.Sizeof(info)); r == 0 {
+		return e
+	}
+	return nil
+}
 
 // jobObjectQuery is JOB_OBJECT_QUERY, which x/sys lacks.
 const jobObjectQuery = 0x0004
@@ -93,9 +108,7 @@ func joinJob(project string) error {
 	if err != nil {
 		return fmt.Errorf("creating the job object Global\\%s: %w", name, err)
 	}
-	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
-	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-	if _, err := windows.SetInformationJobObject(h, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
+	if err := setKillOnClose(h); err != nil {
 		_ = windows.CloseHandle(h)
 		return fmt.Errorf("setting the job object's limits: %w", err)
 	}
@@ -203,9 +216,7 @@ func killOnCloseJobAs(sa *windows.SecurityAttributes, name *uint16) (windows.Han
 	if err != nil {
 		return 0, err
 	}
-	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
-	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
+	if err := setKillOnClose(job); err != nil {
 		_ = windows.CloseHandle(job)
 		return 0, err
 	}

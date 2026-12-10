@@ -3,6 +3,7 @@
 package scheduler
 
 import (
+	"errors"
 	"strings"
 	"sync"
 	"syscall"
@@ -158,6 +159,11 @@ func TestDeleteFolderHRESULTs(t *testing.T) {
 			deleted, err := deleteIn(t, svc, "bs-x")
 			if deleted != c.deleted || (err == nil) != (c.errHas == "") || (err != nil && !strings.Contains(err.Error(), c.errHas)) {
 				t.Errorf("deleted %v, %v; want %v, an error with %q", deleted, err, c.deleted, c.errHas)
+			}
+			// A folder still holding a task is ERROR_DIR_NOT_EMPTY, which
+			// the uninstall's caller tells apart through errors.Is.
+			if c.delete == 0x80070091 && !errors.Is(err, syscall.Errno(0x91)) {
+				t.Errorf("%v does not wrap ERROR_DIR_NOT_EMPTY", err)
 			}
 			reached := c.connect == 0 && c.getFolder == 0
 			if reached && (len(folder.deleted) != 1 || folder.releases != 1) {
