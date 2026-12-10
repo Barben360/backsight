@@ -397,7 +397,9 @@ func isoWeek(t time.Time) string {
 }
 
 // bankStored fills notes.stored: the store events of the window (this PC),
-// saved and updated ones as the value, all of them by result and by kind.
+// saved and updated ones as the value, all of them by result and by kind,
+// and the refused ones by reason (unknown: an event written before the
+// reason was recorded).
 func bankStored(e env, w Window, obs map[string]Observation, met map[string]Metric) error {
 	const id = "notes.stored"
 	reason, none, err := reachAbsent(e, "tel_store")
@@ -409,7 +411,7 @@ func bankStored(e env, w Window, obs map[string]Observation, met map[string]Metr
 		return nil
 	}
 	rows, err := e.tx.QueryContext(e.ctx, `
-SELECT COALESCE(result, ''), COALESCE(kind, '') FROM tel_store
+SELECT COALESCE(result, ''), COALESCE(kind, ''), COALESCE(reason, '') FROM tel_store
 WHERE ts >= ? AND ts < ? AND `+projectClause,
 		w.Since.UnixMilli(), w.Until.UnixMilli(), e.q.Project, e.q.Project)
 	if err != nil {
@@ -417,11 +419,11 @@ WHERE ts >= ? AND ts < ? AND `+projectClause,
 	}
 	defer func() { _ = rows.Close() }()
 	byResult := map[string]int64{"saved": 0, "updated": 0, "refused": 0}
-	byKind := map[string]int64{}
+	byKind, byReason := map[string]int64{}, map[string]int64{}
 	var n int64
 	for rows.Next() {
-		var result, kind string
-		if err := rows.Scan(&result, &kind); err != nil {
+		var result, kind, reason string
+		if err := rows.Scan(&result, &kind, &reason); err != nil {
 			return err
 		}
 		if kind == "" {
@@ -429,6 +431,12 @@ WHERE ts >= ? AND ts < ? AND `+projectClause,
 		}
 		byResult[result]++
 		byKind[kind]++
+		if result == "refused" {
+			if reason == "" {
+				reason = unknownKey
+			}
+			byReason[reason]++
+		}
 		n++
 	}
 	if err := rows.Err(); err != nil {
@@ -436,7 +444,7 @@ WHERE ts >= ? AND ts < ? AND `+projectClause,
 	}
 	obs[id] = Observation{Den: n}
 	met[id] = Metric{Value: ptr(float64(byResult["saved"] + byResult["updated"])),
-		Extra: map[string]any{"by_result": byResult, "by_kind": byKind}}
+		Extra: map[string]any{"by_result": byResult, "by_kind": byKind, "by_reason": byReason}}
 	return nil
 }
 

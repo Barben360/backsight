@@ -442,18 +442,24 @@ func TestNotesStored(t *testing.T) {
 	x.store(base.Add(time.Minute), "saved", "decision", "alpha")
 	x.store(base.Add(2*time.Minute), "saved", "pitfall", "alpha")
 	x.store(base.Add(3*time.Minute), "updated", "convention", "beta")
-	x.store(base.Add(4*time.Minute), "refused", "decision", "alpha")
-	x.store(base.Add(5*time.Minute), "refused", "state", "alpha")
+	x.store(base.Add(4*time.Minute), "refused", "decision", "alpha") // written before the reason was: unknown
+	x.tel(base.Add(5*time.Minute), telemetry.Store{Result: "refused", Kind: "state", Reason: telemetry.StoreReasonNoProject}, "s1", "alpha")
+	x.tel(base.Add(6*time.Minute), telemetry.Store{Result: "refused", Kind: "lesson", Reason: telemetry.StoreReasonNoProject}, "s1", "alpha")
+	x.tel(base.Add(7*time.Minute), telemetry.Store{Result: "refused", Reason: telemetry.StoreReasonSecret}, "s1", "alpha")
 	x.store(fxNow.Add(-10*24*time.Hour), "saved", "decision", "alpha") // before the window
 	m := bankOf(x, x.query(7))["notes.stored"]
 	if val(m) != 4 || m.Status != StatusOK {
 		t.Fatalf("stored = %v (%s), want 4", m.Value, m.Status)
 	}
-	if want := map[string]int64{"saved": 3, "updated": 1, "refused": 2}; !reflect.DeepEqual(m.Extra["by_result"], want) {
+	if want := map[string]int64{"saved": 3, "updated": 1, "refused": 4}; !reflect.DeepEqual(m.Extra["by_result"], want) {
 		t.Errorf("by_result = %v, want %v", m.Extra["by_result"], want)
 	}
-	if want := map[string]int64{"decision": 3, "pitfall": 1, "convention": 1, "state": 1}; !reflect.DeepEqual(m.Extra["by_kind"], want) {
+	if want := map[string]int64{"decision": 3, "pitfall": 1, "convention": 1, "state": 1, "lesson": 1, "unknown": 1}; !reflect.DeepEqual(m.Extra["by_kind"], want) {
 		t.Errorf("by_kind = %v, want %v", m.Extra["by_kind"], want)
+	}
+	// the refusals by reason, the saved and updated ones left out
+	if want := map[string]int64{"no_project": 2, "secret": 1, "unknown": 1}; !reflect.DeepEqual(m.Extra["by_reason"], want) {
+		t.Errorf("by_reason = %v, want %v", m.Extra["by_reason"], want)
 	}
 	q := x.query(7)
 	q.Project = "beta"
@@ -463,6 +469,9 @@ func TestNotesStored(t *testing.T) {
 	}
 	if want := map[string]int64{"saved": 0, "updated": 1, "refused": 0}; !reflect.DeepEqual(m.Extra["by_result"], want) {
 		t.Errorf("beta by_result = %v, want %v", m.Extra["by_result"], want)
+	}
+	if want := map[string]int64{}; !reflect.DeepEqual(m.Extra["by_reason"], want) {
+		t.Errorf("beta by_reason = %v, want none", m.Extra["by_reason"])
 	}
 	// The previous window (7 to 14 days ago) holds the one store event.
 	if m := bankOf(x, x.query(7))["notes.stored"]; m.Previous == nil || *m.Previous != 1 {

@@ -875,7 +875,7 @@ func blockDetails(d metrics.Def, m metrics.Metric, loc *time.Location) []string 
 	var out []string
 	add := func(format string, args ...any) { out = append(out, fmt.Sprintf(format, args...)) }
 	switch d.ID {
-	case "used.by_source", "used.by_kind", "bank.churn": // the page's lines: by source or kind, every show, by project
+	case "used.by_source", "used.by_kind", "bank.churn", "notes.stored": // the page's lines: by source or kind, every show, by project; refusals by reason
 		out = append(out, views.ExtraLines(d, m)...)
 	case "pipeline.time_to_recall":
 		f, ok := extraAs[map[string]int64](m, "funnel")

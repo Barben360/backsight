@@ -394,7 +394,7 @@ func TestMCPStoreAfterConnectStartedOverKeepsTheNote(t *testing.T) {
 func TestMCPStoreRefusesSecretsAndUnknownKinds(t *testing.T) {
 	cs := mcpSession(t)
 	before := retained.Load()
-	if out, isErr := call(t, cs, "memory_store", map[string]any{"kind": "decision", "text": "Use DB_PASSWORD=" + "Zx9kLmQ2" + "wPq8 for prod."}); !isErr || !strings.Contains(out, "secret") {
+	if out, isErr := call(t, cs, "memory_store", map[string]any{"kind": "decision", "text": "Use the token ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8 for prod."}); !isErr || !strings.Contains(out, "secret") {
 		t.Errorf("secret: %v %s", isErr, out)
 	}
 	if out, isErr := call(t, cs, "memory_store", map[string]any{"kind": "idea", "text": "A fine idea."}); !isErr || !strings.Contains(out, "kind") {
@@ -424,7 +424,7 @@ func TestStoreUsesTheCanonicalTransverseAlias(t *testing.T) {
 func TestMCPRefusedStoreSendsNothing(t *testing.T) {
 	cs := mcpSession(t)
 	for _, args := range []map[string]any{
-		{"kind": "decision", "text": "Use DB_PASSWORD=" + "Zx9kLmQ2" + "wPq8 for prod."},
+		{"kind": "decision", "text": "Use the token ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8 for prod."},
 		{"kind": "idea", "text": "A fine idea."},
 		{"kind": "decision", "text": "   "},
 	} {
@@ -710,6 +710,9 @@ func TestMCPStoreFailsClosedWithoutItsSessionWhileOneIsPaused(t *testing.T) {
 	if !strings.Contains(telemetryText(t, os.Getenv("HOME")), `"live":"none"`) {
 		t.Errorf("telemetry:\n%s", telemetryText(t, os.Getenv("HOME")))
 	}
+	if got := storeReasons(t, home); !slices.Equal(got, []string{telemetry.StoreReasonPauseOpen}) {
+		t.Errorf("reasons %q", got)
+	}
 	_ = sessions(home).Update("other", func(st *session.State) error { st.SetPaused(false, time.Now()); return nil })
 	if out, isErr := call(t, cs, "memory_store", map[string]any{"kind": "decision", "text": "Keep 16."}); isErr || retained.Load() == before {
 		t.Errorf("no pause on: stored normally: %v %s", isErr, out)
@@ -732,6 +735,9 @@ func TestMCPStoreFollowsAProjectPauseTakenDuringTheSession(t *testing.T) {
 	before := retained.Load()
 	if out, isErr := call(t, cs, "memory_store", map[string]any{"kind": "decision", "text": "Billing keeps PostgreSQL 16."}); !isErr || !strings.Contains(out, "excluded") || retained.Load() != before {
 		t.Errorf("%v %s", isErr, out)
+	}
+	if got := storeReasons(t, home); !slices.Equal(got, []string{telemetry.StoreReasonExcluded}) {
+		t.Errorf("reasons %q", got)
 	}
 }
 

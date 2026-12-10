@@ -75,7 +75,7 @@ func TestMCPStoreScopeIsTheCurrentProjectAndTransverseOnlyWhenNamed(t *testing.T
 	before := retained.Load()
 	recallTags = nil
 	out, isErr := call(t, cs, "memory_store", map[string]any{"kind": "convention", "text": "Always run the installer script first."})
-	if !isErr || !strings.Contains(out, `project "transverse"`) || retained.Load() != before || len(recallTags) != 0 {
+	if !isErr || !strings.Contains(out, `"project": "transverse"`) || retained.Load() != before || len(recallTags) != 0 {
 		t.Errorf("implicit transverse must be refused before anything is sent: %v %s (%d sent, %d recalls)", isErr, out, retained.Load()-before, len(recallTags))
 	}
 	out, isErr = call(t, cs, "memory_store", map[string]any{"kind": "convention", "text": "Answer in French.", "project": "transverse"})

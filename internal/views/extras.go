@@ -1,6 +1,7 @@
 package views
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -294,6 +295,20 @@ func ExtraLines(d metrics.Def, m metrics.Metric) []string {
 			out = append(out, fmt.Sprintf("%s: %s retired, after %s and %s", kindWords(k), Grouped(n),
 				CountOf(shown, "show", "shows"), CountOf(used, "use", "uses")))
 		}
+	case "notes.stored":
+		g := group("by_reason")
+		keys := sortedKeys(g)
+		count := func(k string) int64 { n, _ := asCount(g[k]); return n }
+		slices.SortStableFunc(keys, func(a, b string) int { return cmp.Compare(count(b), count(a)) }) // the most frequent first
+		var parts []string
+		for _, k := range keys {
+			if n := count(k); n > 0 {
+				parts = append(parts, Word(StoreReasonWords, k)+" "+Grouped(n))
+			}
+		}
+		if len(parts) > 0 {
+			out = append(out, "refused: "+strings.Join(parts, ", "))
+		}
 	case "recall.by_lang":
 		g := group("by_lang")
 		for _, k := range sortedKeys(g) {
@@ -326,4 +341,13 @@ func ExtraLines(d metrics.Def, m metrics.Metric) []string {
 		}
 	}
 	return slices.Clip(out)
+}
+
+// StoreReasonWords name why a store was refused (telemetry.StoreReasons),
+// and unknown for a refusal recorded before its reason was.
+var StoreReasonWords = map[string]string{
+	"kind": "not a kind", "empty": "empty text", "write_off": "recording off", "project": "project name not valid",
+	"no_project": "no project named in a shared directory", "secret": "a secret", "paused": "session paused",
+	"excluded": "directory excluded", "no_session": "no session named", "pause_open": "a pause it could not place",
+	"outbox": "queue full or not writable", "server": "refused by the server", "other": "other", "unknown": "reason not recorded",
 }

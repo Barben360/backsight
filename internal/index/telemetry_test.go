@@ -119,7 +119,12 @@ var typedCases = []typedCase{
 	{"attribution", map[string]any{"turn": "t2", "base": "007", "applied": "0042", "source": "none"},
 		"tel_attribution", map[string]any{"turn": "t2", "subagent": nil, "base": "007", "applied": "0042", "path_rule": nil, "source": "none"}},
 	{"store", map[string]any{"result": "saved", "kind": "decision"},
-		"tel_store", map[string]any{"result": "saved", "kind": "decision"}},
+		"tel_store", map[string]any{"result": "saved", "kind": "decision", "reason": nil}},
+	// a refusal's reason (issue 404): the closed set, other outside it
+	{"store", map[string]any{"result": "refused", "kind": "convention", "reason": "no_project"},
+		"tel_store", map[string]any{"result": "refused", "kind": "convention", "reason": "no_project"}},
+	{"store", map[string]any{"result": "refused", "kind": "", "reason": "the text holds a secret"},
+		"tel_store", map[string]any{"result": "refused", "kind": nil, "reason": "other"}},
 	{"dashboard", map[string]any{"action": "start", "ms": 10, "pages": 3},
 		"tel_dashboard", map[string]any{"action": "start", "ms": 10, "pages": 3}},
 	// sha256 keeps a lower-case hex SHA-256 only: prose, a short or an

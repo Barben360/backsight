@@ -154,6 +154,7 @@ func bankOf(d PageData) BankPage {
 		if line := countsLine("by kind: ", byKind, nil); line != "" {
 			b.Notes.Extras = []string{line}
 		}
+		b.Notes.Extras = append(b.Notes.Extras, foundLines(notes, views.ExtraLines)...) // refusals by reason
 	}
 
 	b.Churn = Card{Head: d.head(churn), Note: d.noData(churn), Dev: d.devIDs(churn)}

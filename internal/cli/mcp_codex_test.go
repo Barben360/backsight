@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -23,6 +24,7 @@ import (
 	"github.com/Barben360/backsight/internal/instructions"
 	"github.com/Barben360/backsight/internal/retain"
 	"github.com/Barben360/backsight/internal/session"
+	"github.com/Barben360/backsight/internal/telemetry"
 	"github.com/Barben360/backsight/internal/testtool"
 )
 
@@ -323,6 +325,12 @@ func TestACodexCallWithoutItsSessionFailsClosed(t *testing.T) {
 	}
 	if n := len(queuedNotes(t, home)); n != 0 {
 		t.Errorf("%d notes queued without a session", n)
+	}
+	// each refusal says why: no session, or a turn's directory excluded
+	reasons := storeReasons(t, home)
+	if len(reasons) != 6 || slices.ContainsFunc(reasons, func(r string) bool { return r != telemetry.StoreReasonNoSession && r != telemetry.StoreReasonExcluded }) ||
+		!slices.Contains(reasons, telemetry.StoreReasonNoSession) || !slices.Contains(reasons, telemetry.StoreReasonExcluded) {
+		t.Errorf("reasons %q", reasons)
 	}
 	if tel := telemetryText(t, home); !strings.Contains(tel, `"live":"none"`) || strings.Contains(tel, `"live":"record"`) || strings.Contains(tel, `"live":"session"`) {
 		t.Errorf("telemetry:\n%s", tel)

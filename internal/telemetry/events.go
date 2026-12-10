@@ -46,11 +46,36 @@ type Prompt struct {
 
 // Store is one backsight store or memory_store call: saved, updated (the
 // note replaces memories) or refused. Kind is the note kind, empty when
-// the call was refused before it was parsed.
+// the call was refused before it was parsed. Reason is why a refused call
+// was refused, one of StoreReasons; empty on a saved or updated one.
 type Store struct {
 	Result string `json:"result"` // saved | updated | refused
 	Kind   string `json:"kind"`
+	Reason string `json:"reason,omitempty"`
 }
+
+// The reasons a store was refused, one per refusal path. A closed set: the
+// event never carries an error text.
+const (
+	StoreReasonKind      = "kind"       // not a note kind
+	StoreReasonEmpty     = "empty"      // no text
+	StoreReasonWriteOff  = "write_off"  // components.write is off
+	StoreReasonProject   = "project"    // the project argument is not a valid name
+	StoreReasonNoProject = "no_project" // a session in the transverse pool named no project
+	StoreReasonSecret    = "secret"     // the text holds a secret
+	StoreReasonPaused    = "paused"     // the session is paused
+	StoreReasonExcluded  = "excluded"   // the directory, or one of the turn's, is excluded
+	StoreReasonNoSession = "no_session" // the call names no session (Codex)
+	StoreReasonPauseOpen = "pause_open" // a session is paused and the server cannot tell which is the call's
+	StoreReasonOutbox    = "outbox"     // the note could not be queued
+	StoreReasonServer    = "server"     // the server refused the note: quarantined
+	StoreReasonOther     = "other"      // any other refusal
+)
+
+// StoreReasons is every StoreReason* value.
+var StoreReasons = []string{StoreReasonKind, StoreReasonEmpty, StoreReasonWriteOff, StoreReasonProject, StoreReasonNoProject,
+	StoreReasonSecret, StoreReasonPaused, StoreReasonExcluded, StoreReasonNoSession, StoreReasonPauseOpen, StoreReasonOutbox,
+	StoreReasonServer, StoreReasonOther}
 
 func (Store) EventName() string { return "store" }
 

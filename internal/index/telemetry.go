@@ -186,6 +186,7 @@ var telKinds = map[string]telKind{
 	"store": {table: "tel_store", fields: []fspec{
 		{key: "result", kind: fClosed, set: storeResults, req: true},
 		{key: "kind", kind: fShape},
+		{key: "reason", kind: fClosed, set: storeReasons},
 	}},
 	"dashboard": {table: "tel_dashboard", fields: []fspec{
 		{key: "action", kind: fClosed, set: dashActions, req: true},

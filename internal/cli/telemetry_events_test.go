@@ -2,6 +2,8 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -170,7 +172,7 @@ func TestStoreEvents(t *testing.T) {
 		t.Fatalf("a bad kind exits %d, want %d", code, output.Usage)
 	}
 	evs := eventsNamed(t, home, "store")
-	if len(evs) != 2 || evs[0]["result"] != "saved" || evs[0]["kind"] != "decision" || evs[1]["result"] != "refused" || evs[1]["kind"] != "" {
+	if len(evs) != 2 || evs[0]["result"] != "saved" || evs[0]["kind"] != "decision" || evs[1]["result"] != "refused" || evs[1]["kind"] != "" || evs[1]["reason"] != "kind" {
 		t.Fatalf("store events %v", evs)
 	}
 
@@ -183,7 +185,7 @@ func TestStoreEvents(t *testing.T) {
 		t.Fatal("an unknown kind was stored")
 	}
 	evs = eventsNamed(t, home, "store")
-	if len(evs) != 4 || evs[2]["result"] != "saved" || evs[2]["kind"] != "lesson" || evs[3]["result"] != "refused" || evs[3]["kind"] != "" {
+	if len(evs) != 4 || evs[2]["result"] != "saved" || evs[2]["kind"] != "lesson" || evs[3]["result"] != "refused" || evs[3]["kind"] != "" || evs[3]["reason"] != "kind" {
 		t.Fatalf("memory_store events %v", evs)
 	}
 }
@@ -302,13 +304,21 @@ func TestFeedbackErrorsCarryAReasonOnly(t *testing.T) {
 	})
 }
 
-// A note the server quarantined is a refused store, not a saved one.
+// A note the server quarantined is a refused store, not a saved one; a
+// refusal names its reason, other for an error that names none.
 func TestStoreEventOfAQuarantinedNoteIsRefused(t *testing.T) {
-	got := storeEvent("decision", storeResult{Status: "rejected", Document: "note:x"}, false)
-	if got.Result != "refused" || got.Kind != "decision" {
+	got := storeEvent("decision", storeResult{Status: "rejected", Document: "note:x"}, false, errors.New("quarantined"))
+	if got.Result != "refused" || got.Kind != "decision" || got.Reason != telemetry.StoreReasonServer {
 		t.Errorf("%+v", got)
 	}
-	if got := storeEvent("decision", storeResult{Status: "stored", Document: "note:x"}, false); got.Result != "saved" {
+	if got := storeEvent("decision", storeResult{Status: "stored", Document: "note:x"}, false, nil); got.Result != "saved" || got.Reason != "" {
+		t.Errorf("%+v", got)
+	}
+	if got := storeEvent("decision", storeResult{}, false, errors.New("boom")); got.Result != "refused" || got.Reason != telemetry.StoreReasonOther {
+		t.Errorf("%+v", got)
+	}
+	wrapped := fmt.Errorf("x: %w", refuse(telemetry.StoreReasonPaused, errors.New("paused")))
+	if got := storeEvent("decision", storeResult{}, false, wrapped); got.Reason != telemetry.StoreReasonPaused {
 		t.Errorf("%+v", got)
 	}
 }

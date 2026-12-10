@@ -974,7 +974,7 @@
           "id": "notes.stored",
           "label": "Facts stored",
           "question": "How many facts did Claude store?",
-          "definition": "Store events by result (saved, updated, refused) and by kind.",
+          "definition": "Store events by result (saved, updated, refused) and by kind, and the refused ones by reason (no project named in a directory shared by every project, a secret, a pause, an excluded directory and the others; unknown for those recorded before the reason was).",
           "unit": "count",
           "aggregation": "raw",
           "direction": "none",
@@ -987,14 +987,15 @@
           "ci": "none",
           "scope": "machine",
           "source": "telemetry",
-          "action": "Many refusals mean Claude stores things the rules reject.",
+          "action": "Many refusals mean Claude stores things the rules reject; their reasons say which rule.",
           "command": "backsight stats bank",
           "dev": false,
           "family": "bank",
           "series": "none",
           "extra": [
             "by_result",
-            "by_kind"
+            "by_kind",
+            "by_reason"
           ],
           "drill": "backsight stats bank",
           "n": 0,

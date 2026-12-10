@@ -68,7 +68,7 @@ func TestCreditAskIsQuotedVerbatimWhereClaudeIsAskedToDeclare(t *testing.T) {
 // v8: memory_credit takes the verdicts wrong and outdated, with their
 // rubric and an example each.
 func TestGuideV8(t *testing.T) {
-	if Version != "v29" {
+	if Version != "v30" {
 		t.Errorf("version %s", Version)
 	}
 	for _, want := range []string{
@@ -590,6 +590,7 @@ var wordings = map[string]string{
 	"v27": "b7c79e9e93f326fc62d13887c18fef69043cc6efbb7e3285972947036347ac8e",
 	"v28": "240d4360caef77b87035cbecd78aafa76f2e61a504964ca0fac5daa748c13c47",
 	"v29": "b2f84416e6fc0d9ca1ea4581636e41f0be8f4aa25003316fed9109e61a35fc74",
+	"v30": "7929d5851e25a9cd2f82777d0655d4db0aab9c27dab51cb0985a0b19015683be",
 }
 
 func wordingHash() string {
@@ -602,7 +603,7 @@ func wordingHash() string {
 		SavedLine("p", "k"), UpdatedLine("p", "k", "i"), UpdatedRetiredLine("p", "k", "i"), StoreReplacesIt, StoreReplacesOne, RetiredLine("wrong", "p", "i"), RetiredLine("outdated", "p", "i"),
 		HiddenLine("wrong", "p", "i", true), HiddenLine("outdated", "p", "i", false), NotRetiredLine("p", "i", "r", true), NotRetiredLine("p", "i", "r", false),
 		NothingLine, RetroLine, Pointer([]string{"#1", "https://example.com/2"}),
-		ProjectsLine("p", []string{"l"}, []string{"a", "b"}, 1), ProjectNamed([]string{"a"}), ProjectNamed([]string{"a", "b"}), UnknownProjects([]string{"x"}, []string{"a"})}
+		ProjectsLine("p", []string{"l"}, []string{"a", "b"}, 1), ProjectNamed([]string{"a"}), ProjectNamed([]string{"a", "b"}), UnknownProjects([]string{"x"}, []string{"a"}), PoolStoreLine}
 	for _, feedback := range []bool{true, false} {
 		x := For(feedback)
 		texts = append(texts, x.Guide, x.ShortGuide, x.Reminder, x.RecallEnd, x.SearchEnd)

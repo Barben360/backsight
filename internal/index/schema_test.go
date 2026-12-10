@@ -35,15 +35,16 @@ func embeddedHead(t *testing.T) int {
 
 // released pins every shipped migration (each release adds its own).
 var released = map[string]string{
-	"0001-initial":    "37f78317d2a3e98e9bf642e31337171222f525d2ecb7c6bf1b1d115097a9d331",
-	"0002-collection": "71de9e2b47e97357ff58bd793ef4214e6a5b2aff71999383539b5b74278c9500",
-	"0003-machines":   "56ecc20ae3dc7e45e6d287313addffac6f277b8fe741019da27a000167f766ef",
-	"0004-telemetry":  "aaf75e2f8a157bcb6bbd81f2ffad7baa37049dba73b543277596a87b347f98c1",
-	"0005-waiting":    "a36ea344d07e8cc422223b4e6bb06664e4b0c43cfdc5ba22c4ad0aed987c8f7e",
-	"0006-client":     "228345391978a865f9dc58a143b7a9c8731c142f0bc4bacd6fd45bab7052981a",
-	"0007-indexes":    "dfe70a2dbc885213383ccc4170de8fab0bb957a93c9548252e39dc6e9865b1e0",
-	"0008-source":     "bb3aead1103761f80caed4968cf8b573cd694eca308e7d2c184fca26ee64679a",
-	"0009-kinds":      "51a7ef457941b870834f8e26652b83a3858ba93cc17b3497d2c91d5c82f779ac",
+	"0001-initial":      "37f78317d2a3e98e9bf642e31337171222f525d2ecb7c6bf1b1d115097a9d331",
+	"0002-collection":   "71de9e2b47e97357ff58bd793ef4214e6a5b2aff71999383539b5b74278c9500",
+	"0003-machines":     "56ecc20ae3dc7e45e6d287313addffac6f277b8fe741019da27a000167f766ef",
+	"0004-telemetry":    "aaf75e2f8a157bcb6bbd81f2ffad7baa37049dba73b543277596a87b347f98c1",
+	"0005-waiting":      "a36ea344d07e8cc422223b4e6bb06664e4b0c43cfdc5ba22c4ad0aed987c8f7e",
+	"0006-client":       "228345391978a865f9dc58a143b7a9c8731c142f0bc4bacd6fd45bab7052981a",
+	"0007-indexes":      "dfe70a2dbc885213383ccc4170de8fab0bb957a93c9548252e39dc6e9865b1e0",
+	"0008-source":       "bb3aead1103761f80caed4968cf8b573cd694eca308e7d2c184fca26ee64679a",
+	"0009-kinds":        "51a7ef457941b870834f8e26652b83a3858ba93cc17b3497d2c91d5c82f779ac",
+	"0010-store-reason": "25fd68befa9b32cf3bac3f301eda3784988d7b23e09f195a06ec35ecae7ef368",
 }
 
 // rowKey starts every row table: the line it came from.
@@ -68,7 +69,7 @@ var schemaTables = []struct{ name, cols string }{
 	{"tel_hook_failure", rowKey + "ts session project binary_version v hook kind ms client"},
 	{"tel_job", rowKey + "ts session project binary_version v name status ms client"},
 	{"tel_attribution", rowKey + "ts session project binary_version v turn subagent base applied path_rule source client"},
-	{"tel_store", rowKey + "ts session project binary_version v result kind client"},
+	{"tel_store", rowKey + "ts session project binary_version v result kind client reason"},
 	{"tel_dashboard", rowKey + "ts session project binary_version v action ms pages client"},
 	{"tel_config", rowKey + "ts session project binary_version v sha256 client"},
 	{"tel_ids", rowKey + "ts kind pos memory_id"},
@@ -122,8 +123,8 @@ func TestReleasedMigrationsArePinned(t *testing.T) {
 func TestSchemaColumns(t *testing.T) {
 	ix := mustOpen(t, opts(t, tempDirs(t), nil))
 	defer mustClose(t, ix)
-	if ix.Schema() != 9 {
-		t.Fatalf("schema %d, want 9", ix.Schema())
+	if ix.Schema() != 10 {
+		t.Fatalf("schema %d, want 10", ix.Schema())
 	}
 	for _, tc := range schemaTables {
 		got := columnsOf(t, ix.sh.w, tc.name)

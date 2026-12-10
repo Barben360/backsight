@@ -50,6 +50,18 @@ func (w *Writer) For(project string) *Writer {
 	return &Writer{dir: w.dir, common: c, now: w.now}
 }
 
+// ForSession is a Writer whose events name session instead of w's: an
+// MCP server's writer is built once, each tool call names its own. An
+// empty session keeps w's. nil stays nil.
+func (w *Writer) ForSession(session string) *Writer {
+	if w == nil || session == "" {
+		return w
+	}
+	c := w.common
+	c.Session = session
+	return &Writer{dir: w.dir, common: c, now: w.now}
+}
+
 // Failures counts events that could not be written by this Writer.
 func (w *Writer) Failures() int64 { return w.failures.Load() }
 
