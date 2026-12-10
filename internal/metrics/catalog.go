@@ -165,11 +165,11 @@ var Catalog = withDrills([]Def{
 	{
 		ID: "verdict.wrong_rate", Label: "Memories reported wrong or out of date", Unit: "ratio", Direction: "down", MinN: 20,
 		Absolute: Threshold{Watch: f(0.05), Bad: f(0.15), On: "lo"}, CI: "wilson_approx", Scope: "machine", Source: "journal", Family: "quality", Series: "daily",
-		Command: "backsight memory stale", Drill: "backsight stats sessions --has wrong",
+		Command: "backsight memory stale --reported", Drill: "backsight stats sessions --has wrong",
 		Extra:      []string{"wrong", "outdated", "used", "confirmed"},
 		Question:   "How many memories that Claude relied on were wrong?",
 		Definition: "Wrong and out-of-date verdicts, out of used, confirmed, wrong and out-of-date verdicts. Watched when even the interval's lower bound is above 5%, bad above 15%. The interval is approximate: the verdicts of one turn are not independent of each other.",
-		Action:     "Stale facts are in memory. Go through the reported list and forget or fix them.",
+		Action:     "Stale facts were in memory. Those reported are already retired: backsight memory stale --reported lists them, and backsight forget <id> --purge deletes one for good.",
 	},
 	{
 		ID: "stale.never_used", Label: "Often shown, never used", Unit: "count", Direction: "none", MinN: 0,
@@ -188,10 +188,10 @@ var Catalog = withDrills([]Def{
 	},
 	{
 		ID: "stale.reported", Label: "Reported wrong", Unit: "count", Direction: "none", MinN: 0,
-		Aggregation: "recent_weighted", CI: "none", Scope: "machine", Source: "ledger", Family: "quality", Series: "none", Command: "backsight memory stale",
+		Aggregation: "recent_weighted", CI: "none", Scope: "machine", Source: "ledger", Family: "quality", Series: "none", Command: "backsight memory stale --reported",
 		Question:   "How many memories were reported wrong?",
 		Definition: "The memories Claude reported wrong or out of date, counted from the feedback ledger with recent feedback weighted more.",
-		Action:     "Review them and forget those that are wrong with backsight forget <id>.",
+		Action:     "Nothing to do for recall: they are already retired. backsight memory stale --reported lists them, and backsight forget <id> --purge deletes one for good.",
 	},
 	{
 		ID: "context.per_session", Label: "Context added per session", Unit: "chars", Direction: "down", MinN: 100,

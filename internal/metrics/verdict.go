@@ -626,7 +626,11 @@ func infoItems(cur map[string]Metric) []InfoItem {
 		if m.Status == StatusNoData || m.Value == nil || *m.Value <= 0 {
 			continue
 		}
-		out = append(out, InfoItem{Metric: id, Count: int64(*m.Value), Command: "backsight memory stale"})
+		cmd := "backsight memory stale"
+		if id == "stale.reported" { // a count in the plain text: the flag lists them
+			cmd += " --reported"
+		}
+		out = append(out, InfoItem{Metric: id, Count: int64(*m.Value), Command: cmd})
 	}
 	return out
 }

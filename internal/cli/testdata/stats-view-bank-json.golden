@@ -266,7 +266,7 @@
         "mdc": null,
         "previous": null,
         "delta": null,
-        "drill": "backsight memory stale"
+        "drill": "backsight memory stale --reported"
       }
     },
     "tables": {

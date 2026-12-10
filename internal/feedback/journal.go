@@ -157,8 +157,10 @@ type Settled struct {
 }
 
 // Event is one journal line. Kind is turn, shows, credit, stop, settle,
-// forget, retire, hide, unhide, stale, recall (KindRecall) or import
-// (KindImport); each kind fills the fields it needs.
+// forget, retire, hide, unhide, recall (KindRecall) or import
+// (KindImport); each kind fills the fields it needs. Journals written
+// before `memory stale` became a pure listing also hold "stale" lines
+// (the ids it listed): read like any kind, never folded.
 // Note is the correction note a retire or hide comes with (its id, never
 // its text); on a store shows line, the note that store queued. Source is where an import event's shows were found
 // (telemetry, transcripts).
@@ -228,10 +230,6 @@ const (
 	KindHide   = "hide"
 	KindUnhide = "unhide"
 )
-
-// KindStale: the memories `backsight memory stale` listed to the user.
-// The ledger does not fold it.
-const KindStale = "stale"
 
 // KindRecall: what a memory_search returned, with each hit's boost and
 // rank without it, and whether the boost changed the set or the order

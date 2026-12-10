@@ -1735,7 +1735,7 @@ func TestOutdatedFactIsListedStaleUntilRestored(t *testing.T) {
 	if p := patches(); len(p) != 1 || !strings.Contains(p[0], "/memories/"+creditA+" ") || !strings.Contains(p[0], `"state":"invalidated"`) {
 		t.Fatalf("patches %q", p)
 	}
-	code, out, errOut := run(t, "memory", "stale")
+	code, out, errOut := run(t, "memory", "stale", "--reported")
 	if code != output.OK || !strings.Contains(out, "Reported wrong or outdated\naaaaaaaa ") || !strings.Contains(out, "backsight forget "+creditA+" --purge") {
 		t.Fatalf("stale after the verdict: exit %d\n%s%s", code, out, errOut)
 	}

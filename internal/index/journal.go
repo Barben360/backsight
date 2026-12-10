@@ -268,7 +268,7 @@ func journalRows(rel string, off int64, line []byte) ([]row, int64, string) {
 			r.add("rank", nil)
 			out = append(out, r)
 		}
-	default: // stale, and kinds a later binary writes
+	default: // stale (earlier versions journaled each memory stale listing), and kinds a later binary writes
 		r := jrow("journal_other", rel, off, 0, false)
 		r.add("ts", ts)
 		r.add("session", session)

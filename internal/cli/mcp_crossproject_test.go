@@ -255,7 +255,7 @@ func TestCrossProjectRetirementsAreListedForReview(t *testing.T) {
 			t.Fatalf("%s: %v %s", id, isErr, out)
 		}
 	}
-	code, out, errOut := run(t, "memory", "stale")
+	code, out, errOut := run(t, "memory", "stale", "--reported")
 	if code != output.OK {
 		t.Fatalf("memory stale: exit %d: %s %s", code, out, errOut)
 	}
