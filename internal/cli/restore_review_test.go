@@ -502,7 +502,7 @@ func encryptedSSHKey(t *testing.T, passphrase string) (string, agelib.Recipient)
 		t.Fatal(err)
 	}
 	sp, _ := ssh.NewPublicKey(pub)
-	r, err := agessh.NewEd25519Recipient(sp)
+	r, err := agessh.NewEd25519Recipient(sp) //nolint:staticcheck // an SSH recipient a user configured keeps working (decision 0097)
 	if err != nil {
 		t.Fatal(err)
 	}

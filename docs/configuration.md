@@ -165,7 +165,7 @@ The new turns of a session already on the server go out as the session's next pa
 |---|---|---|
 | `backup.enabled` | `true` | The daily job makes an encrypted backup. `backsight backup create` works either way. |
 | `backup.dir` | `"<data>/backups"` | Where backups are written. An absolute path; another disk is a good choice. |
-| `backup.recipient` | `""` | Empty: backups are encrypted to the identity backsight generates (`backsight backup identity show`). Else one or more [age](https://age-encryption.org/) recipients, comma-separated, that you hold the keys of. |
+| `backup.recipient` | `""` | Empty: backups are encrypted to the identity backsight generates (`backsight backup identity show`). Else one or more [age](https://age-encryption.org/) recipients, comma-separated, that you hold the keys of: post-quantum ones (`age1pq1…`, made by `age-keygen` 1.4 or later) are best. Classic ones (`age1…`, `ssh-ed25519 …`) still work, and `backsight doctor` warns; a list mixing both kinds is refused, because age cannot encrypt one archive to both. |
 | `backup.keep_daily` | `7` | Daily backups kept. At least 1. |
 | `backup.keep_weekly` | `4` | Weekly backups kept, beyond the daily ones. |
 

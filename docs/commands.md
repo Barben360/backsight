@@ -150,7 +150,8 @@ A PC becomes a client with `backsight connect`. On a client (`server.mode = "rem
 | `backsight backup list` | Lists backups, newest first. |
 | `backsight backup verify <file>` | Decrypts a backup, restores it into a throwaway database and compares counts. `--identity <file>`. On native Windows the throwaway database runs under `server\native\tmp` and ends with the command. |
 | `backsight backup identity show` | Prints the key that decrypts your backups, alone on stdout, so it pipes into a password manager (`backsight backup identity show \| pass insert -m backsight/backup-identity`). Refused without any terminal (an agent) and with `--json`. |
-| `backsight backup identity import [file]` | Stores a backup identity from a file or stdin. `--force` replaces another one. |
+| `backsight backup identity import [file]` | Stores a backup identity from a file or stdin: one key, or the several `backup identity show` prints. `--force` replaces another one. |
+| `backsight backup identity rotate` | Makes a post-quantum backup key for the next backups and keeps the previous key beside it, to read the older ones. `secrets.toml` is copied to `secrets.toml.bak-<date>` first; the key is never printed. Save the keys again afterwards (`backup identity show`). Does nothing when the key is already post-quantum; refused with `backup.recipient` set. |
 | `backsight restore <file>` | Restores a backup into the local server. `--plan`, `--identity <file>`, `--no-safety`, `--non-interactive`, `--answer other_banks=revert` (the server's banks not proven backsight's go back to the archive too; see [backups-and-restore.md](backups-and-restore.md)). |
 
 Details: [backups-and-restore.md](backups-and-restore.md).

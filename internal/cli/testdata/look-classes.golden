@@ -5,6 +5,7 @@ backsight backup	full
 backsight backup create	full
 backsight backup identity	full
 backsight backup identity import	full
+backsight backup identity rotate	full
 backsight backup identity show	plain
 backsight backup list	full
 backsight backup verify	full

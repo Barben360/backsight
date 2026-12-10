@@ -150,6 +150,19 @@ func GenerateMissing(s *Secrets) []string {
 // UpdateSecrets loads path (missing: empty), applies fn and writes it back
 // with mode 0600, unless the file changed meanwhile. fn's error writes nothing.
 func UpdateSecrets(path string, fn func(*Secrets) error) error {
+	return updateSecrets(path, "", fn)
+}
+
+// UpdateSecretsWithCopy is UpdateSecrets that first copies the file, byte
+// for byte, to copyPath (private, never over an existing file): the rewrite
+// that changes the backup key keeps what it replaced (decision 0097). The
+// copy is of the very bytes the write replaces; a change made meanwhile
+// fails with fsutil.ErrConflict and leaves no copy.
+func UpdateSecretsWithCopy(path, copyPath string, fn func(*Secrets) error) error {
+	return updateSecrets(path, copyPath, fn)
+}
+
+func updateSecrets(path, copyPath string, fn func(*Secrets) error) error {
 	hash, err := fsutil.HashFile(path)
 	if err != nil {
 		return err
@@ -170,7 +183,15 @@ func UpdateSecrets(path string, fn func(*Secrets) error) error {
 	if err := fsutil.MkdirPrivate(filepath.Dir(path)); err != nil {
 		return err
 	}
+	if copyPath != "" {
+		if err := copyUnchanged(path, copyPath, hash); err != nil {
+			return err
+		}
+	}
 	if err := fsutil.ReplaceIfUnchanged(path, raw, 0o600, hash); err != nil {
+		if copyPath != "" && errors.Is(err, fsutil.ErrConflict) {
+			_ = os.Remove(copyPath) // the copy of a write that did not happen
+		}
 		return err
 	}
 	// A config directory that was there already may grant others read.
@@ -178,6 +199,36 @@ func UpdateSecrets(path string, fn func(*Secrets) error) error {
 		return fsutil.MakePrivate(path)
 	}
 	return nil
+}
+
+// copyUnchanged writes path's bytes to copyPath (created, 0600) when they
+// still hash to want; else fsutil.ErrConflict and no copy.
+func copyUnchanged(path, copyPath, want string) error {
+	raw, got, err := fsutil.ReadHashed(path)
+	if err != nil {
+		return err
+	}
+	if got != want || got == fsutil.Absent {
+		return fmt.Errorf("%s: %w", path, fsutil.ErrConflict)
+	}
+	f, err := os.OpenFile(copyPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(raw)
+	if serr := f.Sync(); err == nil {
+		err = serr
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil && runtime.GOOS == "windows" {
+		err = fsutil.MakePrivate(copyPath)
+	}
+	if err != nil {
+		_ = os.Remove(copyPath)
+	}
+	return err
 }
 
 // KeylessProviders run without an LLM API key.

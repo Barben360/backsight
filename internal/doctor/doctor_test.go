@@ -1022,8 +1022,8 @@ func TestCheckBackupCountsOnlyArchivesThisMachineCanRead(t *testing.T) {
 	now := time.Date(2026, 10, 25, 12, 0, 0, 0, time.UTC)
 	dir := filepath.Join(f.home, "bk")
 	put(t, f.env.Dirs.ConfigFile(), "[server]\nurl = \"http://127.0.0.1:1\"\n[backup]\ndir = "+testtool.TOMLStr(dir)+"\n", 0o600)
-	old, _ := age.GenerateX25519Identity()
-	mine, _ := age.GenerateX25519Identity()
+	old, _ := age.GenerateX25519Identity() //nolint:staticcheck // a previous install's key, from before decision 0097
+	mine, _ := age.GenerateHybridIdentity()
 	archive(t, dir, now.Add(-2*time.Hour), old.Recipient().String())
 
 	// No identity at all (purged with the previous install).
@@ -1042,12 +1042,62 @@ func TestCheckBackupCountsOnlyArchivesThisMachineCanRead(t *testing.T) {
 	if c.Status != OK || !strings.Contains(c.Summary, "2026-10-25 11:00 UTC, 1 kept") || !strings.Contains(c.Detail, "1 archive(s)") {
 		t.Errorf("one of ours: %+v", c)
 	}
+	// The old key kept after the current one (a rotation, or an import of
+	// both): the archive made for it is this install's again.
+	put(t, f.env.Dirs.SecretsFile(), "backup_identity = "+testtool.TOMLStr(mine.String()+"\n"+old.String())+"\n", 0o600)
+	if c := checkBackup(f.env, now); c.Status != OK || !strings.Contains(c.Summary, "11:00 UTC, 2 kept") || c.Detail != "" {
+		t.Errorf("both keys: %+v", c)
+	}
 	// A configured recipient (the identity kept elsewhere) is this install's.
-	other, _ := age.GenerateX25519Identity()
+	other, _ := age.GenerateHybridIdentity()
 	archive(t, dir, now.Add(-30*time.Minute), other.Recipient().String())
 	put(t, f.env.Dirs.ConfigFile(), "[server]\nurl = \"http://127.0.0.1:1\"\n[backup]\ndir = "+testtool.TOMLStr(dir)+"\nrecipient = \""+other.Recipient().String()+"\"\n", 0o600)
-	if c := checkBackup(f.env, now); c.Status != OK || !strings.Contains(c.Summary, "11:30 UTC, 2 kept") {
+	if c := checkBackup(f.env, now); c.Status != OK || !strings.Contains(c.Summary, "11:30 UTC, 3 kept") {
 		t.Errorf("configured recipient: %+v", c)
+	}
+}
+
+// backup-key warns when the next archive would be encrypted to a key that
+// is not post-quantum: an X25519 backup_identity (fix: rotate) or a classic
+// backup.recipient; ok once it is post-quantum; information when there is
+// nothing to judge. It never quotes a key.
+func TestCheckBackupKey(t *testing.T) {
+	pq, _ := age.GenerateHybridIdentity()
+	old, _ := age.GenerateX25519Identity() //nolint:staticcheck // an install's key from before decision 0097
+	const ssh = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHsKLqeplhpW+uObz5dvMgjz1OxfM/XXUB+VHtZ6isGN"
+	for _, c := range []struct {
+		name, config, identity string
+		status                 Status
+		summary, fix           string
+	}{
+		{"no config", "", "", Info, "skipped", ""},
+		{"backups off", "[backup]\nenabled = false\n", old.String(), Info, "backups are off", ""},
+		{"client of a shared server", "[server]\nmode = \"remote\"\nurl = \"http://192.168.1.20:8888\"\n", old.String(), Info, "server's host", ""},
+		{"no key yet", "[server]\nurl = \"http://127.0.0.1:1\"\n", "", Info, "post-quantum", ""},
+		{"X25519 identity", "[server]\nurl = \"http://127.0.0.1:1\"\n", old.String(), Warn, "not post-quantum", "backsight backup identity rotate"},
+		{"post-quantum identity", "[server]\nurl = \"http://127.0.0.1:1\"\n", pq.String(), OK, "post-quantum", ""},
+		{"rotated", "[server]\nurl = \"http://127.0.0.1:1\"\n", pq.String() + "\n" + old.String(), OK, "1 older key", ""},
+		{"unreadable identity", "[server]\nurl = \"http://127.0.0.1:1\"\n", "AGE-SECRET-KEY-1NOTAKEY", Warn, "cannot be read", "backup identity import"},
+		{"classic age1 recipient", "[backup]\nrecipient = \"" + old.Recipient().String() + "\"\n", pq.String(), Warn, "1 recipient", "age1pq1"},
+		{"SSH recipient", "[backup]\nrecipient = \"" + ssh + "\"\n", "", Warn, "1 recipient", "age1pq1"},
+		{"post-quantum recipient", "[backup]\nrecipient = \"" + pq.Recipient().String() + "\"\n", old.String(), OK, "post-quantum", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			if c.config != "" {
+				put(t, f.env.Dirs.ConfigFile(), c.config, 0o600)
+			}
+			if c.identity != "" {
+				put(t, f.env.Dirs.SecretsFile(), "backup_identity = "+testtool.TOMLStr(c.identity)+"\n", 0o600)
+			}
+			got := checkBackupKey(f.env)
+			if got.ID != "backup-key" || got.Status != c.status || !strings.Contains(got.Summary, c.summary) || !strings.Contains(got.Fix, c.fix) || (c.fix == "") != (got.Fix == "") {
+				t.Errorf("%+v", got)
+			}
+			if all := got.Summary + got.Detail + got.Fix; strings.Contains(all, "AGE-SECRET-KEY") || strings.Contains(all, pq.Recipient().String()[:60]) {
+				t.Errorf("quotes a key: %+v", got)
+			}
+		})
 	}
 }
 

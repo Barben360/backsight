@@ -366,8 +366,8 @@ func TestVerifyContainerFlagsAndCleanup(t *testing.T) {
 // unreadable here: refused unless --force.
 func TestIdentityImportRefusesToReplace(t *testing.T) {
 	home := devInstall(t, true)
-	first, _ := agelib.GenerateX25519Identity()
-	second, _ := agelib.GenerateX25519Identity()
+	first, _ := agelib.GenerateHybridIdentity()
+	second, _ := agelib.GenerateHybridIdentity()
 	_ = config.UpdateSecrets(secretsFile(home), func(s *config.Secrets) error { return s.Set("backup_identity", first.String()) })
 	before, _ := config.LoadSecrets(secretsFile(home))
 	f := filepath.Join(t.TempDir(), "key.txt")
@@ -409,12 +409,12 @@ func TestBackupArchiveHoldsTheInstallFiles(t *testing.T) {
 		t.Fatalf("exit %d\n%s%s", code, out, errOut)
 	}
 	sec, _ := config.LoadSecrets(secretsFile(home))
-	id, err := agelib.ParseX25519Identity(sec.BackupIdentity)
+	ids, err := backup.Identities(sec.BackupIdentity)
 	if err != nil {
 		t.Fatal(err)
 	}
 	out := t.TempDir()
-	m, err := backup.Open(filepath.Join(d.Data, "backups", "backsight-20261025T040000Z.tar.gz.age"), []agelib.Identity{id}, out, nil)
+	m, err := backup.Open(filepath.Join(d.Data, "backups", "backsight-20261025T040000Z.tar.gz.age"), ids, out, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

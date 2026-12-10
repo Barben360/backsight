@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/Barben360/backsight/internal/fsutil"
 )
 
 // Low-entropy fake values: secret scanners must not flag this file.
@@ -141,6 +143,81 @@ func TestUpdateSecretsCallbackErrorWritesNothing(t *testing.T) {
 	}
 	if _, err := os.Stat(p); err == nil {
 		t.Error("file written despite the error")
+	}
+}
+
+// The rewrite that changes the backup key (decision 0097) first copies the
+// file byte for byte beside it, private, then replaces it atomically; a
+// copy already there, a callback error or a change made meanwhile leaves
+// secrets.toml as it was.
+func TestUpdateSecretsWithCopy(t *testing.T) {
+	const before = "# my note\napi_key = \"fakevalue1\"\nbackup_identity = \"fakevalue5\"\n"
+	setID := func(s *Secrets) error { return s.Set("backup_identity", "fakevalue6\nfakevalue5") }
+
+	p := writeSecrets(t, before, 0o600)
+	cp := p + ".bak-20261210T120000Z"
+	if err := UpdateSecretsWithCopy(p, cp, setID); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := os.ReadFile(cp); string(raw) != before {
+		t.Errorf("copy %q, want the bytes before", raw)
+	}
+	if fi, err := os.Stat(cp); err != nil || runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
+		t.Errorf("copy mode: %v %v", fi, err)
+	}
+	if s, err := LoadSecrets(p); err != nil || s.BackupIdentity != "fakevalue6\nfakevalue5" || s.APIKey != "fakevalue1" {
+		t.Errorf("after: %v %v", s.BackupIdentity, err)
+	}
+	if ents, _ := os.ReadDir(filepath.Dir(p)); len(ents) != 2 {
+		t.Errorf("left beside it: %v", ents)
+	}
+
+	// A copy already at that path is never overwritten, and nothing changes.
+	p = writeSecrets(t, before, 0o600)
+	cp = p + ".bak-20261210T120000Z"
+	_ = os.WriteFile(cp, []byte("older copy"), 0o600)
+	if err := UpdateSecretsWithCopy(p, cp, setID); err == nil {
+		t.Error("an existing copy was overwritten")
+	}
+	if raw, _ := os.ReadFile(cp); string(raw) != "older copy" {
+		t.Errorf("the existing copy changed: %q", raw)
+	}
+	if raw, _ := os.ReadFile(p); string(raw) != before {
+		t.Errorf("secrets.toml changed without its copy: %q", raw)
+	}
+
+	// Another command writes secrets.toml meanwhile: its write stays, no
+	// copy is left.
+	p = writeSecrets(t, before, 0o600)
+	cp = p + ".bak-20261210T120000Z"
+	const theirs = "api_key = \"fakevalue9\"\n"
+	err := UpdateSecretsWithCopy(p, cp, func(s *Secrets) error {
+		if err := os.WriteFile(p, []byte(theirs), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return setID(s)
+	})
+	if !errors.Is(err, fsutil.ErrConflict) {
+		t.Errorf("a concurrent change: %v", err)
+	}
+	if raw, _ := os.ReadFile(p); string(raw) != theirs {
+		t.Errorf("the other write was lost: %q", raw)
+	}
+	if _, err := os.Stat(cp); err == nil {
+		t.Error("a copy was left for a write that did not happen")
+	}
+
+	// The callback refuses: nothing written, no copy.
+	p = writeSecrets(t, before, 0o600)
+	cp = p + ".bak-20261210T120000Z"
+	if err := UpdateSecretsWithCopy(p, cp, func(*Secrets) error { return errors.New("nothing to do") }); err == nil {
+		t.Error("the callback's error was lost")
+	}
+	if _, err := os.Stat(cp); err == nil {
+		t.Error("a copy without a write")
+	}
+	if raw, _ := os.ReadFile(p); string(raw) != before {
+		t.Errorf("changed: %q", raw)
 	}
 }
 

@@ -33,15 +33,24 @@ keep_weekly = 4
 
 ## The backup identity
 
-Archives are encrypted with [age](https://age-encryption.org/). By default backsight generates an identity (a private key) during setup when backups are on (else on the first backup) and stores it in `secrets.toml`. **Save it somewhere else** (a password manager): if this machine's disk is lost, the backups cannot be decrypted without it.
+Archives are encrypted with [age](https://age-encryption.org/). By default backsight generates an identity (a private key) during setup when backups are on (else on the first backup) and stores it in `secrets.toml`. It is a post-quantum key (`AGE-SECRET-KEY-PQ-1…`): see [post-quantum keys](#post-quantum-keys). **Save it somewhere else** (a password manager): if this machine's disk is lost, the backups cannot be decrypted without it.
 
 ```sh
 backsight backup identity show | pass insert -m backsight/backup-identity
 ```
 
-It prints the identity alone on stdout (the advice goes to stderr), so it pipes into a password manager (`pass`, `gpg -e`, a file on an encrypted disk) or shows at a terminal (on Windows, where there is no `pass`, run it at a terminal and copy it into your password manager). It needs a person's shell, with a terminal on one side of the pipe: an agent's command, which has none, and `--json` are refused.
+It prints the identity alone on stdout (the advice goes to stderr), so it pipes into a password manager (`pass`, `gpg -e`, a file on an encrypted disk) or shows at a terminal (on Windows, where there is no `pass`, run it at a terminal and copy it into your password manager). When older keys are kept to read older backups (after a rotation), it prints one key per line, the current one first: keep every line. It needs a person's shell, with a terminal on one side of the pipe: an agent's command, which has none, and `--json` are refused.
 
-To encrypt to a key you already keep elsewhere, set `backup.recipient` in `config.toml` to one or more age recipients (`age1…`) or SSH public keys (`ssh-ed25519 …`), separated by commas. Backups are then encrypted to them, and you decrypt with your own key (`--identity <file>`, an age identity file or an SSH private key).
+To encrypt to a key you already keep elsewhere, set `backup.recipient` in `config.toml` to one or more age recipients, separated by commas: post-quantum ones (`age1pq1…`, made by `age-keygen` 1.4 or later) are best. Classic age recipients (`age1…`) and SSH public keys (`ssh-ed25519 …`) still work, with a doctor warning. Backups are then encrypted to them, and you decrypt with your own key (`--identity <file>`, an age identity file, post-quantum or classic, or an SSH private key).
+
+## Post-quantum keys
+
+age's classic keys (X25519 `age1…`, and SSH keys) could be broken by a future quantum computer: an archive encrypted to one today could be decrypted then by whoever kept a copy. backsight's archives hold your whole memory and are often copied elsewhere for years, so backsight uses age's post-quantum keys (ML-KEM-768 with X25519: recipients `age1pq1…`, identities `AGE-SECRET-KEY-PQ-1…`).
+
+- **A new install** generates a post-quantum identity.
+- **An install from before** keeps encrypting to its classic key, so the copy you saved still reads every archive; `backsight doctor` warns (`backup-key`). When you are ready to save a new key, run `backsight backup identity rotate`. It copies `secrets.toml` to `secrets.toml.bak-<date>` beside it, then puts a new post-quantum key first in `backup_identity` and keeps the old one after it. The next backups are encrypted to the new key only; the old key still reads the archives made before. Then save the keys again (`backsight backup identity show`): a copy saved before holds only the old key, which cannot read the next backups.
+- **Archives made before** are not re-encrypted. Retention replaces the ones in the backup folder within about five weeks; copies you made elsewhere stay classic: delete them once you no longer need them if that matters to you.
+- **Your own `backup.recipient`**: replace classic recipients with `age1pq1…` ones. age cannot encrypt one archive to both kinds, so a list mixing them is refused (the backup is not made, and the error says why). SSH keys have no post-quantum form.
 
 ## Making and checking a backup
 
@@ -128,5 +137,5 @@ If it fails after the move, it removes the new database (so that no start serves
 ## Restoring on a new machine
 
 1. Install backsight and run `backsight setup` with the **same bank name** as the old install (the `server.bank` value in the old `config.toml`: `backsight` for an install from v0.1.4-m5 on, `claude-memory` before, or when the file has no `bank` line). An archive taken before the bank rename restores with `server.bank = "claude-memory"`; run `backsight bank rename` after it.
-2. Import the old identity: `backsight backup identity import <file>` (or pipe it on stdin). With your own recipient, pass `--identity <file>` to restore instead.
+2. Import the old identity: `backsight backup identity import <file>` (or pipe it on stdin), every key it lists. With your own recipient, pass `--identity <file>` to restore instead.
 3. Copy the archive over and run `backsight restore <file>`.

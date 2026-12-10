@@ -21,8 +21,6 @@ import (
 	"strings"
 	"time"
 
-	"filippo.io/age"
-
 	"github.com/Barben360/backsight/internal/backup"
 	"github.com/Barben360/backsight/internal/buildinfo"
 	"github.com/Barben360/backsight/internal/claudecode"
@@ -282,7 +280,7 @@ func Run(ctx context.Context, env Env) Report {
 	add(checkGPU(gs))
 	writeOff := cfgErr == nil && !cfg.Components.Write
 	add(checkUsage(env.Dirs.TelemetryDir(), now(), writeOff)...)
-	add(checkBackup(env, now()))
+	add(checkBackup(env, now()), checkBackupKey(env))
 	add(checkJobs(env.Dirs, now(), env.Linger))
 	feedbackOn := cfgErr != nil || cfg.Feedback.Enabled // no config.toml: the default, on
 	shareOn := cfgErr != nil || cfg.Feedback.ShareLedger
@@ -792,7 +790,8 @@ func maintainLog(d paths.Dirs) string {
 }
 
 // backupRecipients are the recipients this install's backups are made
-// for: the configured ones and the public half of the backup identity.
+// for: the configured ones and the public half of every key of the backup
+// identity (the current one and those it replaced, decision 0097).
 func backupRecipients(env Env, cfg config.Config) map[string]bool {
 	out := map[string]bool{}
 	for _, r := range strings.Split(cfg.Backup.Recipient, ",") {
@@ -801,11 +800,76 @@ func backupRecipients(env Env, cfg config.Config) map[string]bool {
 		}
 	}
 	if sec, err := config.LoadSecrets(env.Dirs.SecretsFile()); err == nil && sec.BackupIdentity != "" {
-		if id, err := age.ParseX25519Identity(sec.BackupIdentity); err == nil {
-			out[id.Recipient().String()] = true
+		if ids, err := backup.Identities(sec.BackupIdentity); err == nil {
+			for _, id := range ids {
+				out[backup.RecipientOf(id)] = true
+			}
 		}
 	}
 	return out
+}
+
+// checkBackupKey warns when the next backup would be encrypted to a key
+// that is not post-quantum (decision 0097): such an archive, kept or synced
+// for years, could be decrypted by a future quantum computer.
+func checkBackupKey(env Env) Check {
+	c := Check{ID: "backup-key"}
+	cfg, err := config.Load(env.Dirs.ConfigFile(), env.Dirs, env.Home)
+	switch {
+	case err != nil:
+		c.Status, c.Summary = Info, "skipped: no backsight config"
+		return c
+	case cfg.Server.Mode == "remote":
+		c.Status, c.Summary = Info, "backups are made on the server's host: its doctor judges their key"
+		return c
+	case !cfg.Backup.Enabled:
+		c.Status, c.Summary = Info, "backups are off (backup.enabled = false)"
+		return c
+	}
+	why := "an archive encrypted to it could be decrypted by a future quantum computer, and archives are kept and copied for a long time"
+	if cfg.Backup.Recipient != "" {
+		classic := 0
+		for _, r := range strings.Split(cfg.Backup.Recipient, ",") {
+			if r = strings.TrimSpace(r); r != "" && !backup.PostQuantum(r) {
+				classic++
+			}
+		}
+		if classic == 0 {
+			c.Status, c.Summary = OK, "backups are encrypted to post-quantum recipients (backup.recipient)"
+			return c
+		}
+		c.Status, c.Summary = Warn, fmt.Sprintf("backup.recipient names %d recipient(s) that are not post-quantum (age1… or ssh-…)", classic)
+		c.Detail = why + "; they keep working"
+		c.Fix = "replace them in backup.recipient with post-quantum recipients (age1pq1…, made by age-keygen 1.4 or later), all of them: age cannot encrypt one file to both kinds"
+		return c
+	}
+	sec, err := config.LoadSecrets(env.Dirs.SecretsFile())
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		c.Status, c.Summary = Info, "skipped: secrets.toml cannot be read (the config check says why)"
+		return c
+	}
+	if sec.BackupIdentity == "" {
+		c.Status, c.Summary = Info, "no backup key yet: the first backup makes a post-quantum one"
+		return c
+	}
+	ids, err := backup.Identities(sec.BackupIdentity)
+	if err != nil {
+		c.Status, c.Summary = Warn, "backup_identity in secrets.toml cannot be read: backups fail"
+		c.Detail = err.Error()
+		c.Fix = "put the saved key back with backsight backup identity import --force"
+		return c
+	}
+	if !backup.PostQuantum(backup.RecipientOf(ids[0])) {
+		c.Status, c.Summary = Warn, "the backup key is not post-quantum"
+		c.Detail = why + "; the backups keep being made with it until you change it"
+		c.Fix = "backsight backup identity rotate (the current key stays, to read the older backups), then save the new key: backsight backup identity show"
+		return c
+	}
+	c.Status, c.Summary = OK, "backups are encrypted to a post-quantum key"
+	if n := len(ids) - 1; n > 0 {
+		c.Summary += fmt.Sprintf(" (%d older key(s) kept to read the backups made before)", n)
+	}
+	return c
 }
 
 // checkWrites reports what has not reached the server: queued notes and

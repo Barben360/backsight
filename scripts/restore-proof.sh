@@ -89,9 +89,13 @@ cp "$src" "$archive"
 cp "$src.json" "$archive.json"
 (
   umask 077
-  sed -n "s/^backup_identity *= *[\"']\(AGE-SECRET-KEY-1[0-9A-Z]*\)[\"'] *$/\1/p" "$live_secrets" > "$work/live/identity"
+  # One key or several (the current one first, then the ones a rotation
+  # kept), classic or post-quantum; TOML writes several with an escaped
+  # newline between them.
+  sed -n "s/^backup_identity *= *[\"']\(AGE-SECRET-KEY-[-0-9A-Z\\\\n]*\)[\"'] *$/\1/p" "$live_secrets" |
+    sed 's/\\n/\n/g' > "$work/live/identity"
 )
-grep -q '^AGE-SECRET-KEY-1' "$work/live/identity" || fail "no age identity in $live_secrets"
+grep -Eq '^AGE-SECRET-KEY-(PQ-)?1' "$work/live/identity" || fail "no age identity in $live_secrets"
 RESTORE_ARGS="--identity $work/live/identity"
 
 # Built before HOME moves: Go's caches stay the caller's.

@@ -29,6 +29,7 @@ var (
 	// Security review H1 and M1 shapes.
 	ageKey    = "AGE-" + "SECRET-KEY-1" + rep("QZ7X9KMPL2", 5) + "W3RTY4UV"
 	ageRecip  = "age1" + rep("qz7x9kmpl2", 5) + "w3rty4uv7a9s"
+	agePQKey  = "AGE-" + "SECRET-KEY-PQ-1" + rep("N30VDRVJKU", 5) + "PT6UDTY0"
 	hex64     = rep("3f9a1c7e5b2d4f60", 4)
 	hex32     = rep("9e8d7c6b5a4f3e2d", 2)
 	b64       = "Kq9/z" + "Lm+3XwP7rT0vN8yB2" + "cD/4eF6gH1jK5lM9nQ" + "+sU7wY0aZ3bE6iO/K1SZFPTOtr/KBHBeksoGMGw=="
@@ -123,6 +124,12 @@ func TestTruePositives(t *testing.T) {
 		{"age identity file", "# created: 2026-10-25T10:00:00Z\n# public key: " + ageRecip + "\n" + ageKey + "\n", "age_identity", ageKey},
 		{"age identity in secrets.toml", `backup_identity = "` + ageKey + `"`, "age_identity", ageKey},
 		{"age identity piped", "echo " + ageKey + " | backsight backup identity import", "age_identity", ageKey},
+		// A post-quantum identity, and the keys of a backup_identity that
+		// lists several, as secrets.toml writes it (an escaped newline).
+		{"post-quantum age identity bare", "here is my key " + agePQKey + " from the vault", "age_identity", agePQKey},
+		{"post-quantum age identity cut short", "AGE-" + "SECRET-KEY-PQ-1" + rep("N30VDRVJKU", 3), "age_identity", "N30VDRVJKUN30VDRVJKU"},
+		{"first of two keys in secrets.toml", `backup_identity = "` + agePQKey + `\n` + ageKey + `"`, "age_identity", agePQKey},
+		{"second of two keys in secrets.toml", `backup_identity = "` + agePQKey + `\n` + ageKey + `"`, "age_identity", ageKey[len(ageKey)-30:]},
 		{"age identity cut short", "AGE-" + "SECRET-KEY-1" + rep("QZ7X9KMPL2", 3), "age_identity", "QZ7X9KMPL2QZ7X9KMPL2"},
 		{"identity key random value", "SIGNING_IDENTITY=" + rep("q8Zr4Lm2Vn7T", 3), "secret_value", "q8Zr4Lm2Vn7T"},
 		// Security review M1.
