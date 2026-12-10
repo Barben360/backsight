@@ -5,6 +5,7 @@ package stats
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -113,6 +114,34 @@ type line struct {
 // Load reads the events in [from, to) from <state>/telemetry, skipping
 // lines that do not parse (a write cut short by a full disk).
 func Load(dir string, from, to time.Time) ([]Event, error) {
+	return load(dir, from, to, "")
+}
+
+// LoadEvent reads the events named name before to from every month file
+// <state>/telemetry keeps (jobs maintain rotates them): a line that does
+// not hold the name is skipped before it is decoded, so a rare event is
+// read from months of telemetry at little cost.
+func LoadEvent(dir, name string, to time.Time) ([]Event, error) {
+	files, err := filepath.Glob(filepath.Join(dir, "events-*.jsonl"))
+	if err != nil {
+		return nil, err
+	}
+	var from time.Time
+	for _, f := range files {
+		m, err := time.Parse("2006-01", strings.TrimSuffix(strings.TrimPrefix(filepath.Base(f), "events-"), ".jsonl"))
+		if err == nil && (from.IsZero() || m.Before(from)) {
+			from = m
+		}
+	}
+	if from.IsZero() {
+		return nil, nil
+	}
+	return load(dir, from, to, name)
+}
+
+// load reads the events in [from, to), those named only when it is set.
+func load(dir string, from, to time.Time, only string) ([]Event, error) {
+	quoted := []byte(`"` + only + `"`)
 	var out []Event
 	for m := time.Date(from.UTC().Year(), from.UTC().Month(), 1, 0, 0, 0, 0, time.UTC); m.Before(to); m = m.AddDate(0, 1, 0) {
 		f, err := os.Open(filepath.Join(dir, "events-"+m.Format("2006-01")+".jsonl"))
@@ -130,7 +159,7 @@ func Load(dir string, from, to time.Time) ([]Event, error) {
 				return nil, rerr
 			}
 			var l line
-			if raw == nil || json.Unmarshal(raw, &l) != nil {
+			if raw == nil || only != "" && !bytes.Contains(raw, quoted) || json.Unmarshal(raw, &l) != nil || only != "" && l.Event.Event != only {
 				if errors.Is(rerr, io.EOF) {
 					break
 				}
