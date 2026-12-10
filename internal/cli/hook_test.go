@@ -100,28 +100,6 @@ func TestHookPrintsTheChildAnswerAndCutsAHang(t *testing.T) {
 	}
 }
 
-// The gate's hits are shown to the agent with their short ids, and
-// journaled under the turn the prompt hook recorded.
-func TestGateJournalsItsHits(t *testing.T) {
-	home := hookHome(t)
-	recallAnswer = `[{"id":"0b4c2a52-0000-4000-8000-000000000001","text":"Billing keeps PostgreSQL 16.","type":"observation","tags":["project:billing"],"scores":{"reranker":0.8}},
-		{"id":"1c4c2a52-0000-4000-8000-000000000002","text":"Billing moved in October.","type":"observation","tags":["project:billing"],"scores":{"reranker":0.7}}]`
-	_ = sessions(home).Update("s1", func(st *session.State) error { st.Prompts = 2; return nil })
-	if err := feedback.SetTurn(pathsOf(home).FeedbackDir(), "s1", feedback.Turn{ID: "t-2", N: 2}); err != nil {
-		t.Fatal(err)
-	}
-	g := gate(t, home)
-	if g.Specific.Decision != "deny" || !strings.Contains(g.Specific.Reason, "\n- [billing · mixed · 0b4c2a52] Billing keeps PostgreSQL 16.") ||
-		!strings.Contains(g.Specific.Reason, "\n- [billing · mixed · 1c4c2a52] Billing moved in October.") {
-		t.Fatalf("%+v", g)
-	}
-	shows := eventsOf(journalEvents(t, home), "shows")
-	if len(shows) != 1 || shows[0].Path != "gate" || shows[0].Turn != "t-2" ||
-		itemsText(shows[0].Items) != "0b4c2a52-0000-4000-8000-000000000001:1:0.8,1c4c2a52-0000-4000-8000-000000000002:2:0.7" {
-		t.Errorf("shows %+v", shows)
-	}
-}
-
 const (
 	stopIDA = "0b4c2a52-0000-4000-8000-000000000001"
 	stopIDB = "1c4c2a52-0000-4000-8000-000000000002"
@@ -598,7 +576,7 @@ func TestHonestyFlags(t *testing.T) {
 }
 
 // The texts of the memories shown are kept in the session state where the
-// hooks have them: a prompt recall, the gate, a search's lines.
+// hooks have them: a prompt recall, a search's lines.
 func TestShownTextsAreKeptWhereShown(t *testing.T) {
 	home := hookHome(t)
 	recallAnswer = `[{"id":"` + stopIDA + `","text":"Billing keeps PostgreSQL 16.","type":"observation","tags":["project:billing"],"scores":{"reranker":0.8}}]`
@@ -606,13 +584,8 @@ func TestShownTextsAreKeptWhereShown(t *testing.T) {
 	res := recall.Result{Hits: []recall.Hit{{ID: stopIDB, Text: "trap, b, 0.9) not an id", Project: "billing", Age: "2d", Score: 0.9}}}
 	fire(t, "post-tool-use", map[string]any{"session_id": "s1", "tool_name": "mcp__plugin_backsight_memory__memory_search",
 		"tool_response": []map[string]string{{"type": "text", "text": mcpSearchText(res, true, nil)}}})
-	recallAnswer = `[{"id":"` + stopIDC + `","text":"Ask before merging.","type":"observation","tags":["project:billing"],"scores":{"reranker":0.8}}]`
-	_ = sessions(home).Update("s1", func(st *session.State) error { st.SearchedPromptID = 0; return nil })
-	if g := gate(t, home); g.Specific.Decision != "deny" {
-		t.Fatalf("gate %+v", g)
-	}
 	st, _ := sessions(home).Load("s1")
-	if st.ShownTexts[stopIDA] != "Billing keeps PostgreSQL 16." || st.ShownTexts[stopIDB] != "trap, b, 0.9) not an id" || st.ShownTexts[stopIDC] != "Ask before merging." {
+	if st.ShownTexts[stopIDA] != "Billing keeps PostgreSQL 16." || st.ShownTexts[stopIDB] != "trap, b, 0.9) not an id" {
 		t.Errorf("shown texts %v", st.ShownTexts)
 	}
 }
@@ -859,7 +832,7 @@ func TestPausedSessionJournalsNothing(t *testing.T) {
 		"tool_input": map[string]string{"id": stopIDC}, "tool_response": "third"})
 	fire(t, "post-tool-use", map[string]any{"session_id": "s1", "tool_name": "mcp__plugin_backsight_memory__memory_credit",
 		"tool_input": map[string]any{"verdict": "none"}, "tool_response": []map[string]string{{"type": "text", "text": "Noted: no memory used."}}})
-	_ = sessions(home).Update("s1", func(st *session.State) error { st.SearchedPromptID = 0; return nil })
+	_ = sessions(home).Update("s1", func(st *session.State) error { st.SearchedPromptID, st.TurnSearched = 0, false; return nil })
 	if g := gate(t, home); g.Specific.Decision != "deny" {
 		t.Fatalf("gate %+v", g)
 	}

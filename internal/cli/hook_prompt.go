@@ -789,9 +789,9 @@ var (
 // the wait by itself rather than by its disk's speed.
 var postToolUseLockWait = time.Second
 
-// postToolUse marks that a memory tool ran during this prompt (the gate's
-// flag), adds returned ids to the seen set and stores to the session, and
-// journals shows and credits.
+// postToolUse marks that a memory tool ran during this prompt and this
+// turn (the gate's flags), adds returned ids to the seen set and stores to
+// the session, and journals shows and credits.
 func (h *hookEnv) postToolUse() {
 	if !memoryToolRE.MatchString(h.in.ToolName) {
 		return
@@ -833,7 +833,7 @@ func (h *hookEnv) postToolUse() {
 		})
 		s.KeepShownTexts(shownTexts) // a subagent's too: the end of its turn asks about them
 		if !subagent {
-			s.SearchedPromptID = s.Prompts
+			s.SearchedPromptID, s.TurnSearched = s.Prompts, true
 			for _, id := range ids {
 				if !slices.Contains(s.Seen, id) {
 					s.Seen = append(s.Seen, id)

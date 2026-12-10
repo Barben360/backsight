@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Barben360/backsight/internal/feedback"
 	"github.com/Barben360/backsight/internal/hook"
 	"github.com/Barben360/backsight/internal/instructions"
 	"github.com/Barben360/backsight/internal/retain"
@@ -42,17 +43,28 @@ func gate(t *testing.T, home string) gateOut {
 	return g
 }
 
-func TestGateDeniesOncePerPromptWithHits(t *testing.T) {
+// A refused question carries the reason alone: the memories it used to
+// attach were all returned by the search it asks for (issue 400), so it
+// recalls nothing, shows nothing and journals no show.
+func TestGateDeniesOncePerPromptWithTheReasonAlone(t *testing.T) {
 	home := hookHome(t)
-	recallAnswer = `[{"id":"m1","text":"Billing keeps PostgreSQL 16 for partial indexes.","type":"observation","tags":["project:billing"],"scores":{"reranker":0.8}}]`
+	recallAnswer = `[{"id":"0b4c2a52-0000-4000-8000-000000000001","text":"Billing keeps PostgreSQL 16 for partial indexes.","type":"observation","tags":["project:billing"],"scores":{"reranker":0.8}}]`
 	_ = sessions(home).Update("s1", func(st *session.State) error { st.Prompts = 2; return nil })
+	if err := feedback.SetTurn(pathsOf(home).FeedbackDir(), "s1", feedback.Turn{ID: "t-2", N: 2}); err != nil {
+		t.Fatal(err)
+	}
 	g := gate(t, home)
-	if g.Specific.Event != "PreToolUse" || g.Specific.Decision != "deny" || !strings.HasPrefix(g.Specific.Reason, instructions.GateReason) ||
-		!strings.Contains(g.Specific.Reason, "PostgreSQL 16") {
+	if g.Specific.Event != "PreToolUse" || g.Specific.Decision != "deny" || g.Specific.Reason != instructions.GateReason {
 		t.Fatalf("%+v", g)
 	}
-	if !strings.Contains(strings.Join(recallQueries, "|"), "Which PostgreSQL version") {
-		t.Errorf("the question was not searched: %q", recallQueries)
+	if len(recallQueries) != 0 {
+		t.Errorf("the refusal recalled %q", recallQueries)
+	}
+	if shows := eventsOf(journalEvents(t, home), "shows"); len(shows) != 0 {
+		t.Errorf("the refusal journaled shows %+v", shows)
+	}
+	if st, _ := sessions(home).Load("s1"); len(st.ShownTexts) != 0 {
+		t.Errorf("the refusal kept shown texts %v", st.ShownTexts)
 	}
 	if g := gate(t, home); g.Specific.Decision != "" {
 		t.Errorf("denied twice in one prompt: %+v", g)
@@ -71,6 +83,107 @@ func TestGateAllowsAfterAMemorySearch(t *testing.T) {
 	_ = sessions(home).Update("s1", func(st *session.State) error { st.Prompts = 2; st.SearchedPromptID = 2; return nil })
 	if g := gate(t, home); g.Specific.Decision != "" {
 		t.Errorf("%+v", g)
+	}
+}
+
+// memorySearched fires the PostToolUse of a memory_search in session s1,
+// the subagent's when agent is set.
+func memorySearched(t *testing.T, agent string) {
+	t.Helper()
+	in := map[string]any{"session_id": "s1", "tool_name": "mcp__plugin_backsight_memory__memory_search",
+		"tool_response": []map[string]string{{"type": "text", "text": "No memories found."}}}
+	if agent != "" {
+		in["agent_id"] = agent
+	}
+	fire(t, "post-tool-use", in)
+}
+
+// A message the user queues while Claude works raises the prompt count,
+// not the turn: the search made before it still lets the question through
+// (it was refused a second time), until the turn ends at Stop.
+func TestGateAllowsAQuestionAfterASearchAndAQueuedMessage(t *testing.T) {
+	home := hookHome(t)
+	recallAnswer = "[]"
+	prompt(t, home, "s1", longPrompt)
+	if g := gate(t, home); g.Specific.Decision != "deny" {
+		t.Fatalf("a question before any search: %+v", g)
+	}
+	memorySearched(t, "")
+	prompt(t, home, "s1", "and check the staging database too") // queued during the turn
+	if g := gate(t, home); g.Specific.Decision != "" {
+		t.Errorf("the question after the search was refused again: %+v", g)
+	}
+	fire(t, "stop", map[string]any{"session_id": "s1", "cwd": home, "last_assistant_message": "Which database?"})
+	prompt(t, home, "s1", longPrompt)
+	if g := gate(t, home); g.Specific.Decision != "deny" {
+		t.Errorf("a new turn that searched nothing was let through: %+v", g)
+	}
+}
+
+// A Stop while the session is paused still ends the turn: the next turn
+// searches again before a question.
+func TestGateTurnEndsAtAPausedStop(t *testing.T) {
+	home := hookHome(t)
+	recallAnswer = "[]"
+	prompt(t, home, "s1", longPrompt)
+	memorySearched(t, "")
+	_ = sessions(home).Update("s1", func(st *session.State) error { st.Paused = true; return nil })
+	fire(t, "stop", map[string]any{"session_id": "s1", "cwd": home, "last_assistant_message": "Done."})
+	_ = sessions(home).Update("s1", func(st *session.State) error { st.Paused = false; return nil })
+	prompt(t, home, "s1", longPrompt)
+	if g := gate(t, home); g.Specific.Decision != "deny" {
+		t.Errorf("the search of a turn that ended paused let the next turn's question through: %+v", g)
+	}
+}
+
+// A Stop the end-of-turn check blocks does not end the turn: Claude goes
+// on in it, so its search still lets a question through after a queued
+// message.
+func TestGateTurnGoesOnAfterABlockedStop(t *testing.T) {
+	home := hookHome(t)
+	_ = sessions(home).Update("s1", func(st *session.State) error {
+		st.Prompts, st.GatedPrompt, st.SearchedPromptID, st.TurnSearched = 3, 2, 2, true
+		return nil
+	})
+	j := showTurn(t, home, "s1", "t-3", 3, false)
+	journalShow(t, j, "t-3", "", "search", stopIDA) // shown, never declared
+	if decision, _, _ := stopHook(t, "stop", map[string]any{"session_id": "s1", "cwd": home, "last_assistant_message": "Searching."}); decision != "block" {
+		t.Fatalf("the stop check did not block: %q", decision)
+	}
+	if g := gate(t, home); g.Specific.Decision != "" {
+		t.Errorf("a question after a blocked Stop was refused: %+v", g)
+	}
+}
+
+// A session starting cannot be mid-turn: a search flag left by a process
+// that ended without a Stop is dropped.
+func TestSessionStartupEndsTheLastTurn(t *testing.T) {
+	home := hookHome(t)
+	_ = sessions(home).Update("s1", func(st *session.State) error {
+		st.Prompts, st.SearchedPromptID, st.TurnSearched = 2, 2, true
+		return nil
+	})
+	fire(t, "session-start", map[string]any{"session_id": "s1", "source": "startup", "cwd": filepath.Join(home, "billing")})
+	if st, _ := sessions(home).Load("s1"); st.TurnSearched {
+		t.Error("startup kept the last process's search flag")
+	}
+	_ = sessions(home).Update("s1", func(st *session.State) error { st.TurnSearched = true; return nil })
+	fire(t, "session-start", map[string]any{"session_id": "s1", "source": "compact", "cwd": filepath.Join(home, "billing")})
+	if st, _ := sessions(home).Load("s1"); !st.TurnSearched {
+		t.Error("a compaction, mid-turn, dropped the search flag")
+	}
+}
+
+// A subagent's search is not the main agent's: a queued message after it
+// leaves the question refused.
+func TestGateIgnoresASubagentsSearchAcrossAQueuedMessage(t *testing.T) {
+	home := hookHome(t)
+	recallAnswer = "[]"
+	prompt(t, home, "s1", longPrompt)
+	memorySearched(t, "agent-7")
+	prompt(t, home, "s1", "and check the staging database too")
+	if g := gate(t, home); g.Specific.Decision != "deny" {
+		t.Errorf("a subagent's search let the question through: %+v", g)
 	}
 }
 

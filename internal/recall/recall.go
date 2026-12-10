@@ -92,7 +92,7 @@ type Query struct {
 	// SkipKinds: a hit whose every known kind is in the list is left out,
 	// its place going to the next hit (decision 0096 §3,
 	// recall.prompt_skip_kinds): the recalls injected unasked (prompt,
-	// gate, failure). A hit of unknown kinds is kept. Needs Provenance or
+	// failure). A hit of unknown kinds is kept. Needs Provenance or
 	// Kinds for an observation's kinds to be known. Empty: nothing left out.
 	SkipKinds []string
 }

@@ -2,8 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,14 +13,12 @@ import (
 	"github.com/Barben360/backsight/internal/instructions"
 	"github.com/Barben360/backsight/internal/paths"
 	"github.com/Barben360/backsight/internal/project"
-	"github.com/Barben360/backsight/internal/recall"
 	"github.com/Barben360/backsight/internal/retain"
 	"github.com/Barben360/backsight/internal/session"
 	"github.com/Barben360/backsight/internal/telemetry"
 )
 
 const (
-	gateRecallBudget = 6 * time.Second // SPEC §6.2: hits only when they arrive within 6 s
 	// subagentAttributionBudget bounds the path rule in SubagentStop (3 s
 	// for the whole hook): past it the report keeps its session's project.
 	subagentAttributionBudget = 1500 * time.Millisecond
@@ -31,7 +27,6 @@ const (
 	// (a write and its fsync, up to about 100 ms on a slow disk), the
 	// telemetry and the end-of-turn check.
 	subagentAppendMargin = 500 * time.Millisecond
-	gateHits             = 2
 	lastReplyChars       = 1000 // the end of the last reply, for the detector and outcomes
 )
 
@@ -92,8 +87,11 @@ func sessionEnd(ctx context.Context, event string, input []byte) ([]byte, error)
 	return nil, nil
 }
 
-// gate (SPEC §6.2): before AskUserQuestion, if no memory tool ran during
-// this prompt, deny once with the top hits for the question.
+// gate (SPEC §6.2): before AskUserQuestion, if the main agent ran no
+// memory tool during this prompt nor since the turn's start (a message
+// the user queued meanwhile raises the prompt count, not the turn), deny
+// once with the reason alone: no recall, nothing shown (issue 400: the
+// memories it used to attach were all returned by the search it asks for).
 func (h *hookEnv) gate() []byte {
 	if q := h.adapter.QuestionTool(); q == "" || h.in.ToolName != q {
 		return nil
@@ -105,7 +103,7 @@ func (h *hookEnv) gate() []byte {
 	n := st.Prompts
 	ev := telemetry.Gate{N: n, Decision: "allow"}
 	switch {
-	case st.SearchedPromptID == n && n > 0:
+	case st.SearchedPromptID == n && n > 0, st.TurnSearched:
 		ev.Reason = "searched"
 	case st.GatedPrompt == n:
 		ev.Reason = "already_gated"
@@ -117,39 +115,7 @@ func (h *hookEnv) gate() []byte {
 		return nil
 	}
 	h.updateSession(func(s *session.State) error { s.GatedPrompt = n; return nil })
-	reason := instructions.GateReason
-	if q := questionText(h.in.ToolInput); q != "" {
-		eng := &recall.Engine{Client: h.client, Bank: h.cfg.Server.Bank, Transverse: h.cfg.Projects.Transverse, Timeout: gateRecallBudget, Now: now,
-			Adjust: ledgerAdjust(h.dirs, h.cfg, now(), h.tw), DateTiebreak: h.cfg.Recall.DateTiebreak}
-		res := eng.Search(h.ctx, recall.Query{Queries: []string{h.recallQuery(q)}, Current: h.project, MinReranker: h.cfg.Recall.MinScore,
-			GlobalMinReranker: h.cfg.Recall.GlobalMinScore, Limit: gateHits, Provenance: true, SkipKinds: h.cfg.Recall.PromptSkipKinds})
-		if len(res.Hits) > 0 {
-			reason += "\n" + instructions.GateHitsHeader
-			for _, hit := range res.Hits {
-				reason += fmt.Sprintf("\n- %s %s%s", memoryTag(hit.Project, hit.Source, hit.ID), clip(hit.Text, briefingItemChars), dated(hit.DateLabel()))
-				if more := sameFactLine(hit); more != "" {
-					reason += "\n" + strings.TrimSuffix(more, "\n")
-				}
-			}
-			h.journalRecallShows("gate", itemsFromHits(res.Hits), res)
-			h.updateSession(func(s *session.State) error { s.KeepShownTexts(hitTexts(res.Hits)); return nil })
-		}
-	}
-	return h.adapter.EncodeHook(harness.HookOutput{Event: harness.EventPreToolUse, Deny: reason})
-}
-
-func questionText(raw json.RawMessage) string {
-	var in struct {
-		Questions []struct {
-			Question string `json:"question"`
-		} `json:"questions"`
-	}
-	_ = json.Unmarshal(raw, &in)
-	var qs []string
-	for _, q := range in.Questions {
-		qs = append(qs, q.Question)
-	}
-	return strings.Join(qs, " ")
+	return h.adapter.EncodeHook(harness.HookOutput{Event: harness.EventPreToolUse, Deny: instructions.GateReason})
 }
 
 // stop records the end of the last reply (the transcript can lag, C06):
@@ -157,6 +123,8 @@ func questionText(raw json.RawMessage) string {
 // end-of-turn check, whose block is its answer. No network.
 func (h *hookEnv) stop() []byte {
 	if paused, _ := session.Paused(h.dirs.SessionsDir(), h.in.SessionID); paused {
+		// nothing of the reply is kept, but the turn still ends for the gate
+		h.updateSession(func(s *session.State) error { s.TurnSearched = false; return nil })
 		return nil
 	}
 	full := strings.TrimSpace(h.in.LastAssistantMessage)
@@ -174,7 +142,13 @@ func (h *hookEnv) stop() []byte {
 	if ev.N > 0 {
 		h.tw.Emit(ev)
 	}
-	return h.creditCheck("", session.JournalMark{})
+	out := h.creditCheck("", session.JournalMark{})
+	if out == nil {
+		// The turn ends: the next one searches again before a question. A
+		// blocked Stop does not end it: Claude goes on in the same turn.
+		h.updateSession(func(s *session.State) error { s.TurnSearched = false; return nil })
+	}
+	return out
 }
 
 // subagentStop queues the subagent's final report (waiting for the outbox

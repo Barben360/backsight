@@ -299,26 +299,30 @@ func TestCodexSubagentStartGivesTheShortGuide(t *testing.T) {
 }
 
 // The question gate stops Codex's question tool (request_user_input) once
-// per prompt that searched nothing, with a denial Codex reads, and the
-// question's hits; Claude Code's question tool under Codex is not gated.
+// per prompt that searched nothing, with a denial Codex reads that
+// carries the reason alone; Claude Code's question tool under Codex is not
+// gated.
 func TestCodexQuestionGate(t *testing.T) {
 	home := hookHome(t)
 	cxHook(t, harness.EventUserPromptSubmit, cxPayload(t, home, "UserPromptSubmit", nil))
 	recallAnswer = `[{"id":"` + stopIDA + `","text":"Billing keeps PostgreSQL 16.","type":"observation","tags":["project:billing"],"scores":{"reranker":0.8}}]`
+	recallQueries = nil // the prompt's own recall
 	if out := cxHook(t, harness.EventPreToolUse, cxPayload(t, home, "PreToolUse.request_user_input", map[string]any{"tool_name": "AskUserQuestion"})); out != nil {
 		t.Errorf("AskUserQuestion under Codex answered %s", out)
 	}
 	out := cxHook(t, harness.EventPreToolUse, cxPayload(t, home, "PreToolUse.request_user_input", nil))
 	var g gateOut
-	if json.Unmarshal(out, &g) != nil || g.Specific.Decision != "deny" || !strings.HasPrefix(g.Specific.Reason, instructions.GateReason) ||
-		!strings.Contains(g.Specific.Reason, "[billing · mixed · 0b4c2a52] Billing keeps PostgreSQL 16.") || !strings.Contains(string(out), `"hookEventName":"PreToolUse"`) {
+	if json.Unmarshal(out, &g) != nil || g.Specific.Decision != "deny" || g.Specific.Reason != instructions.GateReason ||
+		!strings.Contains(string(out), `"hookEventName":"PreToolUse"`) {
 		t.Fatalf("gate answered %s", out)
 	}
-	if q := recallQueries[len(recallQueries)-1]; q != "Which one?" {
-		t.Errorf("the gate searched %q, not the question", q)
+	if len(recallQueries) != 0 {
+		t.Errorf("the gate recalled %q", recallQueries)
 	}
-	if shows := eventsOf(journalEvents(t, home), "shows"); len(shows) == 0 || shows[len(shows)-1].Path != "gate" || shows[len(shows)-1].Call != "call_fake_12_3" {
-		t.Errorf("gate shows %+v", shows)
+	for _, s := range eventsOf(journalEvents(t, home), "shows") {
+		if s.Path == "gate" {
+			t.Errorf("gate shows %+v", s)
+		}
 	}
 	if out := cxHook(t, harness.EventPreToolUse, cxPayload(t, home, "PreToolUse.request_user_input", nil)); out != nil {
 		t.Errorf("the second question of the prompt answered %s", out)

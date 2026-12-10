@@ -260,7 +260,7 @@ type Recall struct {
 	// newer first, the boosts added after (decision 0096 §3); 0 is off.
 	DateTiebreak float64 `toml:"date_tiebreak" json:"date_tiebreak"`
 	// PromptSkipKinds: a memory whose every known kind is listed is left
-	// out of the recalls injected unasked (prompt, gate, failure), never
+	// out of the recalls injected unasked (prompt, failure), never
 	// out of searches or the briefing (decision 0096 §3); [] is off, the
 	// default: on the nDCG@3 replay the states it left out were mostly
 	// current and useful (issue 391).

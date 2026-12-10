@@ -38,8 +38,12 @@ type State struct {
 	Stored           []string    `json:"stored"` // documents stored this session
 	GatedPrompt      int         `json:"gated_prompt"`
 	SearchedPromptID int         `json:"searched_prompt_id"` // last prompt during which a memory tool ran
-	CharsInjected    int         `json:"chars_injected"`     // hook-injected text after the briefing
-	Paused           bool        `json:"paused"`
+	// TurnSearched: the main agent ran a memory tool since the last Stop.
+	// A message the user queues while Claude works raises Prompts, not the
+	// turn: the question gate lets an ask after that search through.
+	TurnSearched  bool `json:"turn_searched,omitempty"`
+	CharsInjected int  `json:"chars_injected"` // hook-injected text after the briefing
+	Paused        bool `json:"paused"`
 	// PausedSpans are the stretches the user paused, kept after a resume:
 	// a flush that runs later must still skip the records typed in them.
 	PausedSpans []Span `json:"paused_spans,omitempty"`
