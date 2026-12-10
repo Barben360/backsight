@@ -1,9 +1,11 @@
 package index
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/Barben360/backsight/internal/feedback"
+	"github.com/Barben360/backsight/internal/telemetry"
 )
 
 // A memory or session id never holds whitespace; a project, a document
@@ -53,5 +55,13 @@ func TestLedgerSkipsIDsWithWhitespace(t *testing.T) {
 	e.catchUp(60e9)
 	if ids := e.ledgerIDs(); len(ids) != 1 || ids[0] != "m1" {
 		t.Errorf("ledger %v, want only m1", ids)
+	}
+}
+
+// The index keeps every store reason the binary writes, and maps any other
+// to other.
+func TestStoreReasonsAreTheTelemetrySet(t *testing.T) {
+	if !slices.Equal(storeReasons, telemetry.StoreReasons) {
+		t.Errorf("index %v, telemetry %v", storeReasons, telemetry.StoreReasons)
 	}
 }

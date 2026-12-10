@@ -60,7 +60,10 @@ var (
 	jobStatuses     = []string{"done", "skipped", "partial", "failed", "started"}
 	feedbackReasons = []string{"journal_read", "journal_write", "turn_pointer", "settle", "shared_combine",
 		"ledger_missing", "ledger_busy", "ledger_unreadable", "ledger_schema", "ledger_json", "ledger_export", "ledger_fold"}
-	storeResults    = []string{"saved", "updated", "refused"}
+	storeResults = []string{"saved", "updated", "refused"}
+	// telemetry.StoreReasons
+	storeReasons = []string{"kind", "empty", "write_off", "project", "no_project", "secret", "paused", "excluded",
+		"no_session", "pause_open", "outbox", "server", "other"}
 	dashActions     = []string{"start", "stop"}
 	verdicts        = []string{"used", "confirmed", "none", "wrong", "outdated", "invalid"}
 	checkOutcomes   = []string{"declared", "blocked", "undeclared", "check_skipped", "no_shows"}

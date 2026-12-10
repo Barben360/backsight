@@ -62,7 +62,9 @@ import (
 // v28 (epic 386 review): memory_store's description and the remember skill say the answer may retire the memory a fact
 // replaces (it does not where memory_credit is not offered); the page's open items have a plain heading when no check will run;
 // v29 (issue 400): a refused question carries the reason alone, its memories' header is gone.
-const Version = "v29"
+// v30 (issue 404): a session started in a directory of the transverse pool is told at its start that memory_store must
+// name the project there, with the exact argument, and memory_store's refusal names it too.
+const Version = "v30"
 
 // Credit is the citation format of instruction sets v4 to v6, still asked
 // for where memory_credit is not offered: with feedback.enabled off, and in
@@ -178,6 +180,13 @@ func ProjectsLine(current string, linked, others []string, more int) string {
 	}
 	return s + ". When the task involves one of them (shared code, infrastructure, a decision made there), pass its exact name in memory_search `projects`."
 }
+
+// PoolStoreLine ends the session-start guide of a session started in a
+// directory of the transverse pool (home, ~/.claude), where a store that
+// names no project is refused: said before the first store, not by its
+// refusal.
+const PoolStoreLine = "This session runs in a directory shared by every project (the transverse pool): each memory_store call here must name its project, " +
+	"`\"project\": \"transverse\"` for a user-wide rule, else `\"project\": \"<name>\"` with the exact name of the project the fact belongs to; a store without one is refused."
 
 // ProjectNamed is the prompt line when the prompt names other projects in
 // memory (#271), once per project per session.

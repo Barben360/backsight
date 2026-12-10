@@ -2,10 +2,12 @@ package views
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Barben360/backsight/internal/metrics"
+	"github.com/Barben360/backsight/internal/telemetry"
 )
 
 // A language of recall.by_lang reads by its name, on a page as in stats --dev: the known codes by their English
@@ -237,6 +239,30 @@ func TestIgnoredWordsAreTheDesigns(t *testing.T) {
 	for k, w := range want {
 		if got := IgnoredWords[k]; got != w {
 			t.Errorf("%s reads %q, want %q", k, got, w)
+		}
+	}
+}
+
+// notes.stored reads its refusals by reason, in words, the most frequent
+// first; the saved and updated stores add no line. Every reason the binary
+// records has its words.
+func TestNotesStoredReasonLine(t *testing.T) {
+	d, _ := metrics.DefOf("notes.stored")
+	m := metrics.Metric{Extra: map[string]any{
+		"by_result": map[string]int64{"saved": 9, "updated": 1, "refused": 6},
+		"by_reason": map[string]int64{"secret": 1, "no_project": 4, "unknown": 1},
+	}}
+	want := "refused: no project named in a shared directory 4, a secret 1, reason not recorded 1"
+	if got := ExtraLines(d, m); len(got) != 1 || got[0] != want {
+		t.Errorf("lines %q, want %q", got, want)
+	}
+	m.Extra["by_reason"] = map[string]int64{}
+	if got := ExtraLines(d, m); len(got) != 0 {
+		t.Errorf("no refusal: lines %q", got)
+	}
+	for _, k := range append(slices.Clone(telemetry.StoreReasons), "unknown") {
+		if w := StoreReasonWords[k]; w == "" || w == k && k != "other" {
+			t.Errorf("reason %q has no words", k)
 		}
 	}
 }

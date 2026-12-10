@@ -165,7 +165,7 @@ func (d mcpDeps) callDirsRefusal(cfg config.Config, found string) error {
 	res := project.New(d.home, cfg.Projects.Transverse)
 	for _, dir := range d.callDirs {
 		if out, why := res.OptedOut(dir, cfg.Privacy.ExcludePaths); out {
-			return &output.Error{Code: output.Blocked, Message: "a directory of this turn is excluded from memory (" + why + "): nothing stored"}
+			return refuse(telemetry.StoreReasonExcluded, &output.Error{Code: output.Blocked, Message: "a directory of this turn is excluded from memory (" + why + "): nothing stored"})
 		}
 	}
 	return nil
@@ -308,7 +308,8 @@ func (d mcpDeps) harnessOf() harness.Adapter {
 // server shared by several sessions files each call under its own. A
 // harness that keeps no by-pid pairing (Codex) names it in each call or
 // not at all: nothing of the server's stands in for a call naming none
-// (0085 D4). d is a copy: nothing of one call reaches another.
+// (0085 D4). d is a copy: nothing of one call reaches another. Its
+// telemetry names the call's session (callTelemetry).
 func (d mcpDeps) forCall(req *mcp.CallToolRequest) mcpDeps {
 	a := d.harnessOf()
 	var meta map[string]any
@@ -322,11 +323,21 @@ func (d mcpDeps) forCall(req *mcp.CallToolRequest) mcpDeps {
 		if cd, ok := a.(harness.CallDirs); ok {
 			d.callDirs = cd.MCPCallDirs(meta)
 		}
-		return d
+		return d.callTelemetry()
 	}
 	if s != "" {
 		d.sessionID = s
 	}
+	return d.callTelemetry()
+}
+
+// callTelemetry is d whose telemetry names the call's session, the one a
+// note of the call names (noteSession): the server's writer is built once,
+// before any call, and names none, so a refused store and the call that
+// stored it again could not be tied otherwise.
+func (d mcpDeps) callTelemetry() mcpDeps {
+	l, _ := d.live()
+	d.tw = d.tw.ForSession(noteSession(l.SessionID, d.sessionID))
 	return d
 }
 
@@ -447,7 +458,7 @@ func newMCPServer(deps mcpDeps) *mcp.Server {
 			if err == nil && found == "none" && !deps.harnessOf().PairsByPID() {
 				// A call naming no valid session (Codex) cannot be checked
 				// against its chat's pause or directory: refused outright.
-				err = &output.Error{Code: output.Blocked, Message: noCallSessionStore}
+				err = refuse(telemetry.StoreReasonNoSession, &output.Error{Code: output.Blocked, Message: noCallSessionStore})
 			}
 			if err == nil && !ownSession(found) && session.AnyPaused(deps.dirs.SessionsDir(), 48*time.Hour) {
 				// Without its session this server cannot honour a pause:
@@ -460,14 +471,14 @@ func newMCPServer(deps mcpDeps) *mcp.Server {
 				if !deps.harnessOf().PairsByPID() {
 					why = "the call names no session"
 				}
-				err = errors.New("not stored: a session is paused and this server cannot tell which session it belongs to (" + why + "); resume it, or store from the shell with backsight store")
+				err = refuse(telemetry.StoreReasonPauseOpen, errors.New("not stored: a session is paused and this server cannot tell which session it belongs to ("+why+"); resume it, or store from the shell with backsight store"))
 			}
 			var proj string
 			if err == nil {
-				proj, err = noteTarget(deps.cfg, a.Project, live.Project, `project "transverse"`)
+				proj, err = noteTarget(deps.cfg, a.Project, live.Project, mcpProjectArg)
 			}
 			if err != nil {
-				deps.tw.Emit(telemetry.Store{Result: "refused", Kind: noteKind(a.Kind)})
+				deps.tw.Emit(storeEvent(a.Kind, storeResult{}, false, err))
 				deps.tw.Emit(telemetry.Tool{Name: "memory_store", MS: int(time.Since(start).Milliseconds()), Live: found, ResultChars: utf8.RuneCountInString(err.Error())})
 				return errorResult(err.Error()), nil, nil
 			}
@@ -488,8 +499,8 @@ func newMCPServer(deps mcpDeps) *mcp.Server {
 				sec, eng = key.get()
 				similar = eng.Search(ctx, q)
 			}
-			res, err := storeNote(ctx, deps.dirs, deps.home, cfg, sec, deps.generation, noteSession(live.SessionID, deps.sessionID), live.Cwd, a.Kind, proj, a.Text)
-			deps.tw.Emit(storeEvent(a.Kind, res, false))
+			res, err := storeNote(ctx, deps.dirs, deps.home, cfg, sec, deps.generation, noteSession(live.SessionID, deps.sessionID), live.Cwd, a.Kind, proj, a.Text, noteOptions{projectArg: mcpProjectArg})
+			deps.tw.Emit(storeEvent(a.Kind, res, false, err))
 			var text string
 			if res.Document == "" {
 				text = err.Error()
@@ -864,8 +875,8 @@ func (d mcpDeps) correct(ctx context.Context, key *mcpKey, live session.Live, ve
 		return "", errors.New("nothing stored: the correction completed with the text it replaces holds a secret (" + strings.Join(kinds, ", ") + "): remove it, secrets never go to memory")
 	}
 	sec, _ := key.get()
-	res, err := storeNote(ctx, d.dirs, d.home, cfg, sec, d.generation, live.SessionID, live.Cwd, "correction", proj, text, noteOptions{Replaces: ids, Evidence: evidence, checked: true})
-	d.tw.Emit(storeEvent("correction", res, true))
+	res, err := storeNote(ctx, d.dirs, d.home, cfg, sec, d.generation, live.SessionID, live.Cwd, "correction", proj, text, noteOptions{Replaces: ids, Evidence: evidence, checked: true, projectArg: mcpProjectArg})
+	d.tw.Emit(storeEvent("correction", res, true, err))
 	if err != nil {
 		return "", err
 	}

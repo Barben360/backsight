@@ -239,3 +239,33 @@ func TestClientFieldOnEveryEvent(t *testing.T) {
 		t.Errorf("clients %v, want claude-code then codex", got)
 	}
 }
+
+// ForSession names the call's session on its events, keeps the rest of the
+// writer's common fields, and leaves the writer it came from unchanged; an
+// empty session keeps the writer's own.
+func TestForSessionNamesTheCallsSession(t *testing.T) {
+	dir := t.TempDir()
+	w := New(dir, Common{V: "v1", Project: "backsight"})
+	w.now = fixedClock("2026-12-09T10:00:00Z")
+	w.ForSession("call-s").Emit(Store{Result: "refused", Kind: "decision", Reason: StoreReasonNoProject})
+	w.Emit(Store{Result: "saved", Kind: "decision"})
+	w.ForSession("").Emit(Store{Result: "saved", Kind: "lesson"})
+	got := lines(t, filepath.Join(dir, "telemetry", "events-2026-12.jsonl"))
+	if len(got) != 3 {
+		t.Fatalf("%d lines", len(got))
+	}
+	if got[0]["session"] != "call-s" || got[0]["project"] != "backsight" || got[0]["v"] != "v1" || got[0]["reason"] != "no_project" {
+		t.Errorf("call's event %v", got[0])
+	}
+	for _, e := range got[1:] {
+		if e["session"] != "" {
+			t.Errorf("the server's writer changed: %v", e)
+		}
+		if _, ok := e["reason"]; ok {
+			t.Errorf("a saved store carries a reason: %v", e)
+		}
+	}
+	if (*Writer)(nil).ForSession("s") != nil {
+		t.Error("nil writer")
+	}
+}

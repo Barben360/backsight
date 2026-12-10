@@ -128,7 +128,7 @@ func (h *hookEnv) sessionStart() []byte {
 		h.writeEnvFile()
 		guide := h.texts().Guide
 		if h.in.Source == "clear" { // its context starts empty; resume and fork keep theirs
-			guide = withLine(guide, h.projectsLine())
+			guide = withLine(guide, h.startLines())
 		}
 		return h.answer(harness.EventSessionStart, guide, "")
 	}
@@ -224,7 +224,7 @@ func (h *hookEnv) sessionStart() []byte {
 		// cross-session sticky muted them in sessions that never got the
 		// briefing (resume, clear, fork).
 	}
-	context := withLine(h.texts().Guide, h.projectsLine())
+	context := withLine(h.texts().Guide, h.startLines())
 	if text != "" {
 		context += "\n\n" + text
 	}
@@ -490,7 +490,32 @@ func (h *hookEnv) compactStart() []byte {
 		}
 		return nil
 	})
-	return h.answer(harness.EventSessionStart, withLine(h.texts().Guide, h.projectsLine())+strings.TrimRight(b.String(), "\n"), "")
+	return h.answer(harness.EventSessionStart, withLine(h.texts().Guide, h.startLines())+strings.TrimRight(b.String(), "\n"), "")
+}
+
+// startLines end the guide at a session's start, after a clear and after
+// a compaction: in a directory of the transverse pool, where a store must
+// name its project, the line that says so (poolStoreLine), then the
+// projects in memory.
+func (h *hookEnv) startLines() string {
+	if !h.poolStoreLine() {
+		return h.projectsLine()
+	}
+	return withLine(instructions.PoolStoreLine, h.projectsLine())
+}
+
+// poolStoreLine: the session runs in a directory of the transverse pool
+// and could store there: stores on, the directory not excluded, the
+// session not paused (a store would be refused for that anyway).
+func (h *hookEnv) poolStoreLine() bool {
+	if !h.cfg.Components.Write || !isPool(h.cfg, h.project) {
+		return false
+	}
+	if out, _ := h.resolver.OptedOut(h.in.Cwd, h.cfg.Privacy.ExcludePaths); out {
+		return false
+	}
+	paused, _ := session.Paused(h.dirs.SessionsDir(), h.in.SessionID)
+	return !paused
 }
 
 // projectsLine names the projects in memory (#271): this one, those

@@ -46,6 +46,30 @@ type storeResult struct {
 	Warning  string `json:"warning,omitempty"`
 }
 
+// storeRefusal is the error of a refused store and the reason its store
+// event records (telemetry.StoreReasons): the error's text is never
+// recorded.
+type storeRefusal struct {
+	reason string
+	err    error
+}
+
+func (r *storeRefusal) Error() string { return r.err.Error() }
+func (r *storeRefusal) Unwrap() error { return r.err }
+
+// refuse is err as a store refused for reason.
+func refuse(reason string, err error) error { return &storeRefusal{reason: reason, err: err} }
+
+// refusalReason is the reason of a refused store's error, other when it
+// names none.
+func refusalReason(err error) string {
+	var r *storeRefusal
+	if errors.As(err, &r) {
+		return r.reason
+	}
+	return telemetry.StoreReasonOther
+}
+
 // noteKind is kind when it is a real note kind, else "": telemetry never
 // holds what a caller typed.
 func noteKind(kind string) string {
@@ -56,13 +80,16 @@ func noteKind(kind string) string {
 }
 
 // storeEvent is the telemetry of one store call: refused when nothing was
-// queued or the server quarantined the note, updated when the note replaces
-// memories, else saved. The kind is kept only when it is a real note kind.
-func storeEvent(kind string, res storeResult, replaces bool) telemetry.Store {
+// queued (why: err's reason) or the server quarantined the note, updated
+// when the note replaces memories, else saved. The kind is kept only when
+// it is a real note kind.
+func storeEvent(kind string, res storeResult, replaces bool, err error) telemetry.Store {
 	kind = noteKind(kind)
 	switch {
-	case res.Document == "" || res.Status == "rejected":
-		return telemetry.Store{Result: "refused", Kind: kind}
+	case res.Status == "rejected":
+		return telemetry.Store{Result: "refused", Kind: kind, Reason: telemetry.StoreReasonServer}
+	case res.Document == "":
+		return telemetry.Store{Result: "refused", Kind: kind, Reason: refusalReason(err)}
 	case replaces:
 		return telemetry.Store{Result: "updated", Kind: kind}
 	}
@@ -97,7 +124,7 @@ func newStoreCmd(e *env) *cobra.Command {
 			cwd, _ := os.Getwd()
 			sid := noteSession(shellSessionHere(), os.Getenv("CLAUDE_CODE_SESSION_ID"))
 			res, failed := storeNote(cmd.Context(), d, home, cfg, sec, generation, sid, cwd, kind, proj, strings.Join(args, " "))
-			telemetry.New(d.State, telemetry.Common{Session: sid, BinaryVersion: buildinfo.Version}).Emit(storeEvent(kind, res, false))
+			telemetry.New(d.State, telemetry.Common{Session: sid, BinaryVersion: buildinfo.Version}).Emit(storeEvent(kind, res, false, failed))
 			if res.Document == "" {
 				return failed // refused before anything was queued
 			}
@@ -154,6 +181,9 @@ type noteOptions struct {
 	Replaces []string
 	Evidence string
 	checked  bool
+	// projectArg names the project argument in the caller's syntax for a
+	// refusal (noteTarget); nil: backsight store's, --project.
+	projectArg func(string) string
 }
 
 // storeNote validates and queues one note, then tries to send it now (the
@@ -167,7 +197,13 @@ func storeNote(ctx context.Context, d paths.Dirs, home string, cfg config.Config
 		}
 	}
 	text = strings.TrimSpace(text)
-	proj, err := noteTarget(cfg, proj, project.New(home, cfg.Projects.Transverse).Project(cwd), "--project transverse")
+	arg := cliProjectArg
+	for _, o := range opts {
+		if o.projectArg != nil {
+			arg = o.projectArg
+		}
+	}
+	proj, err := noteTarget(cfg, proj, project.New(home, cfg.Projects.Transverse).Project(cwd), arg)
 	if err != nil {
 		return storeResult{}, err
 	}
@@ -179,7 +215,7 @@ func storeNote(ctx context.Context, d paths.Dirs, home string, cfg config.Config
 	ob := notesOutboxFor(d, cfg)
 	warn, err := ob.Append(n)
 	if err != nil {
-		return storeResult{}, blocked(err)
+		return storeResult{}, refuse(telemetry.StoreReasonOutbox, blocked(err))
 	}
 	res := storeResult{Status: "queued", Document: n.DocumentID, Project: proj, Kind: kind}
 	var failed error
@@ -271,27 +307,27 @@ func checkNote(d paths.Dirs, home string, cfg config.Config, sid, cwd, kind, pro
 		noteChecked()
 	}
 	if !retain.Kinds[kind] {
-		return &output.Error{Code: output.Usage, Message: fmt.Sprintf("kind %q: one of %s", kind, kindList())}
+		return refuse(telemetry.StoreReasonKind, &output.Error{Code: output.Usage, Message: fmt.Sprintf("kind %q: one of %s", kind, kindList())})
 	}
 	if strings.TrimSpace(text) == "" {
-		return &output.Error{Code: output.Usage, Message: "empty text"}
+		return refuse(telemetry.StoreReasonEmpty, &output.Error{Code: output.Usage, Message: "empty text"})
 	}
 	if !cfg.Components.Write {
-		return &output.Error{Code: output.Blocked, Message: "components.write is off in config.toml: another integration writes to this bank; nothing stored"}
+		return refuse(telemetry.StoreReasonWriteOff, &output.Error{Code: output.Blocked, Message: "components.write is off in config.toml: another integration writes to this bank; nothing stored"})
 	}
 	if !validProject(proj) {
-		return &output.Error{Code: output.Usage, Message: "project: one line, at most 64 characters, no control characters"}
+		return refuse(telemetry.StoreReasonProject, &output.Error{Code: output.Usage, Message: "project: one line, at most 64 characters, no control characters"})
 	}
 	if _, kinds := redact.Text(text); len(kinds) > 0 {
-		return &output.Error{Code: output.Usage, Message: "the text holds a secret (" + strings.Join(kinds, ", ") + "): remove it, secrets never go to memory"}
+		return refuse(telemetry.StoreReasonSecret, &output.Error{Code: output.Usage, Message: "the text holds a secret (" + strings.Join(kinds, ", ") + "): remove it, secrets never go to memory"})
 	}
 	if sid != "" {
 		if paused, why := session.Paused(d.SessionsDir(), sid); paused {
-			return &output.Error{Code: output.Blocked, Message: "memory is paused for this session (" + why + "): nothing stored"}
+			return refuse(telemetry.StoreReasonPaused, &output.Error{Code: output.Blocked, Message: "memory is paused for this session (" + why + "): nothing stored"})
 		}
 	}
 	if out, why := project.New(home, cfg.Projects.Transverse).OptedOut(cwd, cfg.Privacy.ExcludePaths); out {
-		return &output.Error{Code: output.Blocked, Message: "this directory is excluded from memory (" + why + "): nothing stored"}
+		return refuse(telemetry.StoreReasonExcluded, &output.Error{Code: output.Blocked, Message: "this directory is excluded from memory (" + why + "): nothing stored"})
 	}
 	return nil
 }
@@ -340,18 +376,24 @@ func validProject(p string) bool {
 // current one. The transverse pool is shown in every project, so a note
 // goes there only when asked for by name (the keyword or an alias, mapped
 // to the first alias: one pool, SPEC §4); a note without a project in a
-// directory of the pool (home, ~/.claude) is refused, naming how to ask
-// (decision 0072 M6).
-func noteTarget(cfg config.Config, asked, current, how string) (string, error) {
+// directory of the pool (home, ~/.claude) is refused, naming the exact
+// argument to add, arg of the project (decision 0072 M6).
+func noteTarget(cfg config.Config, asked, current string, arg func(string) string) (string, error) {
 	switch {
 	case asked != "":
 		return canonicalProject(cfg, asked), nil
 	case isPool(cfg, current):
-		return "", &output.Error{Code: output.Usage, Message: "this directory belongs to the transverse pool, whose notes reach every project: " +
-			"add " + how + " for a user-wide rule, or name the project the fact belongs to; nothing stored"}
+		return "", refuse(telemetry.StoreReasonNoProject, &output.Error{Code: output.Usage,
+			Message: "nothing stored: this directory belongs to the transverse pool, whose notes reach every project, so the note must name its project. " +
+				"Store it again with " + arg(TransverseKeyword) + " for a user-wide rule, else with " + arg("<project>") + ", the exact name of the project the fact belongs to"})
 	}
 	return current, nil
 }
+
+// cliProjectArg and mcpProjectArg are the argument naming project p in
+// backsight store and in a memory_store call.
+func cliProjectArg(p string) string { return "--project " + p }
+func mcpProjectArg(p string) string { return `"project": "` + p + `"` }
 
 // isPool: p names the transverse pool (the keyword or an alias).
 func isPool(cfg config.Config, p string) bool {

@@ -102,7 +102,7 @@ Before anything is written to memory, backsight replaces secrets with `[redacted
 
 Bare hex stays, because commits, sha256 digests and checksums look the same; so do UUIDs. A password written in a sentence ("my password is …") is not recognised.
 
-This applies to session text, tool action lines, subagent reports, stored facts and recall queries. Where only the start of a text is kept (a recall query, a failed command), it is redacted before it is cut, so a key across the cut never leaves as its first characters. `memory_store` and `backsight store` refuse text that still looks like a secret.
+This applies to session text, tool action lines, subagent reports, stored facts and recall queries. Where only the start of a text is kept (a recall query, a failed command), it is redacted before it is cut, so a key across the cut never leaves as its first characters. `memory_store` and `backsight store` refuse text that still looks like a secret: the whole note, nothing of it stored or searched.
 
 Redaction can miss a secret in an unusual format. `backsight memory scan` re-checks what is already stored, with the same rules, and gives the purge command for each match.
 
