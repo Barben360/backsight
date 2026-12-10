@@ -35,13 +35,18 @@ type staleMemory struct {
 type staleResult struct {
 	NeverUsed []staleMemory `json:"never_used"`
 	Hidden    []staleMemory `json:"hidden"`
-	Reported  []staleMemory `json:"reported"`
+	// Reported: the memories reported wrong or outdated, already retired;
+	// always listed in --json (the agent contract), a count in the text
+	// unless --reported (textReported).
+	Reported      []staleMemory `json:"reported"`
+	ReportedCount int           `json:"reported_count"`
+	textReported  bool
 }
 
-// ids are the memories r lists, in the order it shows them.
+// ids are the memories r's text lists, in the order it shows them.
 func (r staleResult) ids() []string {
 	var out []string
-	for _, ms := range [][]staleMemory{r.NeverUsed, r.Hidden, r.Reported} {
+	for _, ms := range [][]staleMemory{r.NeverUsed, r.Hidden, r.textList()} {
 		for _, m := range ms {
 			out = append(out, m.ID)
 		}
@@ -52,12 +57,15 @@ func (r staleResult) ids() []string {
 // newMemoryStaleCmd is `memory stale`: what the ledger (with what was
 // journaled since its last settle) says needs the user's review. This
 // machine's ledger only: the other machines' counts and hidings, which
-// recall weighs, are theirs to list. Local files only, the ledger never
-// written; it journals what it listed, best effort.
+// recall weighs, are theirs to list. A listing: it reads local files and
+// writes nothing, neither the ledger nor the journal. The memories
+// reported wrong or outdated are already retired and only grow: they are
+// a count unless --reported lists them.
 func newMemoryStaleCmd(e *env) *cobra.Command {
-	return &cobra.Command{
+	var listReported bool
+	cmd := &cobra.Command{
 		Use:   "stale",
-		Short: "List the memories to review: shown often and never used, hidden for 7 days, or reported wrong or outdated, with the command for each",
+		Short: "List the memories to review: shown often and never used, or hidden for 7 days, with the command for each, and count those reported wrong or outdated (already retired)",
 		Args:  usageArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, _, err := loadServerConfig()
@@ -77,17 +85,17 @@ func newMemoryStaleCmd(e *env) *cobra.Command {
 			res := staleOf(l, cfg.Feedback.StaleShows, at)
 			events, _, _ := feedback.Read(d.FeedbackDir(), time.Time{}) // what it could read
 			markCrossProject(&res, events)
-			if ids := res.ids(); len(ids) > 0 && cfg.Feedback.Enabled {
-				_ = feedback.NewJournal(d.FeedbackDir(), feedback.Common{Binary: buildinfo.Version}).Append(feedback.Event{Kind: feedback.KindStale, IDs: ids})
-			}
+			res.textReported = listReported
 			return e.emit("memory stale", res, func() string { return staleText(res, at) })
 		},
 	}
+	cmd.Flags().BoolVar(&listReported, "reported", false, "also list in the text the memories reported wrong or outdated, already retired, each with the command that deletes it for good (--json always lists them)")
+	return cmd
 }
 
 // staleOf is feedback.Stale's three lists (the one definition, shared with
 // the dashboard's stale counts), each memory with its counts and the
-// command that moves it on.
+// command that moves it on, and how many were reported.
 func staleOf(l feedback.Ledger, shows int, at time.Time) staleResult {
 	lists := feedback.Stale(l, shows, at)
 	memory := func(id string) staleMemory {
@@ -105,6 +113,7 @@ func staleOf(l feedback.Ledger, shows int, at time.Time) staleResult {
 		s.HiddenSince, s.Command = l.Memories[id].Hidden.Since, "backsight forget --restore "+id
 		res.Hidden = append(res.Hidden, s)
 	}
+	res.ReportedCount = len(lists.Reported)
 	for _, id := range lists.Reported {
 		// Already invalidated: a plain forget changes nothing on the
 		// server. --purge lists what deleting it for good takes, and
@@ -136,11 +145,23 @@ func markCrossProject(r *staleResult, events []feedback.Event) {
 	}
 }
 
+// textList is the reported memories the text lists: all with --reported,
+// none otherwise (a count line stands for them).
+func (r staleResult) textList() []staleMemory {
+	if r.textReported {
+		return r.Reported
+	}
+	return nil
+}
+
 func staleText(r staleResult, at time.Time) string {
-	if len(r.ids()) == 0 {
+	if len(r.ids()) == 0 && r.ReportedCount == 0 {
 		return "Nothing needs review: no memory shown often and never used, hidden for 7 days, or reported wrong or outdated.\n"
 	}
 	var b strings.Builder
+	if len(r.ids()) == 0 {
+		b.WriteString("Nothing needs review: no memory shown often and never used, or hidden for 7 days.\n")
+	}
 	cross := false
 	for _, sec := range []struct {
 		title, footer string
@@ -148,7 +169,7 @@ func staleText(r staleResult, at time.Time) string {
 	}{
 		{"Shown often, never used", "", r.NeverUsed},
 		{"Hidden, not rewritten for 7 days", "Hidden on this machine, so recall here skips them, until the server rewrites them; `backsight forget <id>` retires one for good once the server lists its source facts.", r.Hidden},
-		{"Reported wrong or outdated", "", r.Reported},
+		{"Reported wrong or outdated", "", r.textList()},
 	} {
 		if len(sec.ms) == 0 {
 			continue
@@ -172,11 +193,23 @@ func staleText(r staleResult, at time.Time) string {
 			b.WriteString(sec.footer + "\n")
 		}
 	}
+	if !r.textReported && r.ReportedCount > 0 {
+		// The retired only grow (a retirement stays until a restore): a
+		// count, so they never bury the few that need a look.
+		them := "them"
+		if r.ReportedCount == 1 {
+			them = "it"
+		}
+		if len(r.ids()) > 0 {
+			b.WriteString("\n")
+		}
+		fmt.Fprintf(&b, "%d reported wrong or outdated, already retired: `backsight memory stale --reported` lists %s.\n", r.ReportedCount, them)
+	}
 	if cross {
 		b.WriteString("\n<session's project> → <memory's project>: a session of one project retired a memory of the other.")
 	}
 	b.WriteString("\nbacksight forget --restore <id> undoes a retirement")
-	if len(r.Reported) > 0 {
+	if len(r.textList()) > 0 {
 		b.WriteString("; --purge alone only lists what deleting for good would remove, and adding --yes deletes it")
 	}
 	b.WriteString(".\n")

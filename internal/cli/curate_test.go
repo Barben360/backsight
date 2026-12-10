@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -728,9 +730,10 @@ func walSize(t *testing.T, path string) int64 {
 
 type staleOut struct {
 	Data struct {
-		NeverUsed []staleMemory `json:"never_used"`
-		Hidden    []staleMemory `json:"hidden"`
-		Reported  []staleMemory `json:"reported"`
+		NeverUsed     []staleMemory `json:"never_used"`
+		Hidden        []staleMemory `json:"hidden"`
+		Reported      []staleMemory `json:"reported"`
+		ReportedCount *int          `json:"reported_count"`
 	} `json:"data"`
 }
 
@@ -742,29 +745,38 @@ func staleIDs(ms []staleMemory) string {
 	return strings.Join(out, " ")
 }
 
-// memory stale lists, once each, what was shown often and never used,
-// what stayed hidden 7 days without a rewrite and what was reported wrong
-// or outdated, each with the command that moves it on; a credited memory,
-// one shown fewer than stale_shows times and one hidden for less than 7
-// days are not listed.
+// memory stale lists, once each, what was shown often and never used and
+// what stayed hidden 7 days without a rewrite, each with the command that
+// moves it on, and counts in the text what was reported wrong or outdated
+// (already retired); --reported lists those too, and --json always does. A credited memory, one shown
+// fewer than stale_shows times and one hidden for less than 7 days are
+// not listed.
 func TestMemoryStaleListsTheThreeKinds(t *testing.T) {
 	home := devInstall(t, true)
 	pointAt(t, home, fakeHindsight(t))
 	writeStaleLedger(t, home)
-	code, out, errOut := run(t, "memory", "stale")
-	want := "Shown often, never used\n" +
+	head := "Shown often, never used\n" +
 		"22222222  shown 15  1d ago  backsight forget " + staleID(2) + "\n" +
 		"11111111  shown 12  3d ago  backsight forget " + staleID(1) + "\n" +
 		"\nHidden, not rewritten for 7 days\n" +
 		"55555555  shown 3  2w ago  backsight forget --restore " + staleID(5) + "\n" +
 		"99999999  shown 1  -  backsight forget --restore " + staleID(9) + "\n" +
-		"Hidden on this machine, so recall here skips them, until the server rewrites them; `backsight forget <id>` retires one for good once the server lists its source facts.\n" +
+		"Hidden on this machine, so recall here skips them, until the server rewrites them; `backsight forget <id>` retires one for good once the server lists its source facts.\n"
+	code, out, errOut := run(t, "memory", "stale")
+	want := head +
+		"\n2 reported wrong or outdated, already retired: `backsight memory stale --reported` lists them.\n" +
+		"\nbacksight forget --restore <id> undoes a retirement.\n"
+	if code != output.OK || out != want {
+		t.Fatalf("exit %d\n%s%s\nwant\n%s", code, out, errOut, want)
+	}
+	code, out, errOut = run(t, "memory", "stale", "--reported")
+	want = head +
 		"\nReported wrong or outdated\n" +
 		"77777777  shown 11  5d ago  backsight forget " + staleID(7) + " --purge\n" +
 		"88888888  shown 2  4d ago  backsight forget " + staleID(8) + " --purge\n" +
 		"\nbacksight forget --restore <id> undoes a retirement; --purge alone only lists what deleting for good would remove, and adding --yes deletes it.\n"
 	if code != output.OK || out != want {
-		t.Fatalf("exit %d\n%s%s\nwant\n%s", code, out, errOut, want)
+		t.Fatalf("--reported: exit %d\n%s%s\nwant\n%s", code, out, errOut, want)
 	}
 
 	code, out, _ = run(t, "memory", "stale", "--json")
@@ -778,8 +790,18 @@ func TestMemoryStaleListsTheThreeKinds(t *testing.T) {
 	if got, want := staleIDs(s.Data.Hidden), "55555555|backsight forget --restore "+staleID(5)+" 99999999|backsight forget --restore "+staleID(9); got != want {
 		t.Errorf("hidden %q, want %q", got, want)
 	}
-	if got, want := staleIDs(s.Data.Reported), "77777777|backsight forget "+staleID(7)+" --purge 88888888|backsight forget "+staleID(8)+" --purge"; got != want {
-		t.Errorf("reported %q, want %q", got, want)
+	// --json lists the reported ones whatever --reported says (the agent
+	// contract), and counts them
+	wantReported := "77777777|backsight forget " + staleID(7) + " --purge 88888888|backsight forget " + staleID(8) + " --purge"
+	if got := staleIDs(s.Data.Reported); got != wantReported {
+		t.Errorf("reported %q, want %q", got, wantReported)
+	}
+	if s.Data.ReportedCount == nil || *s.Data.ReportedCount != 2 {
+		t.Errorf("reported_count missing or not 2:\n%s", out)
+	}
+	_, withFlag, _ := run(t, "memory", "stale", "--json", "--reported")
+	if withFlag != out {
+		t.Errorf("--json --reported differs from --json:\n%s\nwant\n%s", withFlag, out)
 	}
 	if h := s.Data.Hidden[0]; h.Shown != 3 || h.HiddenSince.IsZero() || s.Data.Reported[0].Wrong != 1 || s.Data.NeverUsed[0].LastShown.IsZero() {
 		t.Errorf("fields %+v %+v %+v", h, s.Data.Reported[0], s.Data.NeverUsed[0])
@@ -793,14 +815,17 @@ func TestMemoryStaleListsTheThreeKinds(t *testing.T) {
 		t.Errorf("stale_shows = 9 leaves out the memory shown 9 times:\n%s", out)
 	}
 
-	// a reported fact restored is no longer listed as reported: shown
+	// a reported fact restored is no longer counted as reported: shown
 	// often and never used, it is listed with a plain forget
 	memories[staleID(7)] = fact(staleID(7), "conversation:s1")
 	if code, out, errOut := run(t, "forget", "--restore", staleID(7)); code != output.OK {
 		t.Fatalf("restore: exit %d\n%s%s", code, out, errOut)
 	}
-	if _, out, _ := run(t, "memory", "stale"); strings.Contains(out, staleID(7)+" --purge") || !strings.Contains(out, "77777777  shown 11  5d ago  backsight forget "+staleID(7)+"\n") {
+	if _, out, _ := run(t, "memory", "stale", "--reported"); strings.Contains(out, staleID(7)+" --purge") || !strings.Contains(out, "77777777  shown 11  5d ago  backsight forget "+staleID(7)+"\n") {
 		t.Errorf("a restored fact is still listed as reported:\n%s", out)
+	}
+	if _, out, _ := run(t, "memory", "stale"); !strings.Contains(out, "\n1 reported wrong or outdated, already retired: `backsight memory stale --reported` lists it.\n") {
+		t.Errorf("the count after a restore:\n%s", out)
 	}
 	// a hidden memory restored as its line says leaves the list
 	if code, out, errOut := run(t, "forget", "--restore", staleID(5)); code != output.OK {
@@ -813,26 +838,103 @@ func TestMemoryStaleListsTheThreeKinds(t *testing.T) {
 	// nothing to review: one line
 	empty := devInstall(t, true)
 	pointAt(t, empty, fakeHindsight(t))
-	if code, out, _ := run(t, "memory", "stale"); code != output.OK || out != "Nothing needs review: no memory shown often and never used, hidden for 7 days, or reported wrong or outdated.\n" {
-		t.Errorf("empty: exit %d\n%s", code, out)
+	for _, args := range [][]string{{"memory", "stale"}, {"memory", "stale", "--reported"}} {
+		if code, out, _ := run(t, args...); code != output.OK || out != "Nothing needs review: no memory shown often and never used, hidden for 7 days, or reported wrong or outdated.\n" {
+			t.Errorf("empty %v: exit %d\n%s", args, code, out)
+		}
 	}
-	if code, out, _ := run(t, "memory", "stale", "--json"); code != output.OK || !strings.Contains(out, `"never_used": []`) || !strings.Contains(out, `"reported": []`) {
+	if code, out, _ := run(t, "memory", "stale", "--json"); code != output.OK || !strings.Contains(out, `"never_used": []`) || !strings.Contains(out, `"reported": []`) || !strings.Contains(out, `"reported_count": 0`) {
 		t.Errorf("empty json: exit %d\n%s", code, out)
 	}
 }
 
-// memory stale writes no ledger and journals one stale event naming every
-// memory it listed; a journal it cannot write changes nothing it prints.
-func TestMemoryStaleIsReadOnlyButJournals(t *testing.T) {
+// A ledger of 100 retired memories and 3 shown often and never used: the
+// listing is the 3 rows and the count of the retired ones, not 103 rows.
+func TestMemoryStaleCountsRetiredMemories(t *testing.T) {
+	home := devInstall(t, true)
+	pointAt(t, home, fakeHindsight(t))
+	now := time.Now().UTC()
+	l := feedback.Ledger{Schema: feedback.LedgerSchema, Watermark: now, Memories: map[string]feedback.Entry{}}
+	for i := range 100 {
+		l.Memories[fmt.Sprintf("%08x-0000-4000-8000-000000000000", i)] = feedback.Entry{Wrong: 1}
+	}
+	for i := range 3 {
+		l.Memories[fmt.Sprintf("ffffff%02x-0000-4000-8000-000000000000", i)] = feedback.Entry{Shown: 12 + i, LastShown: now.Add(-time.Hour)}
+	}
+	ledgerdbtest.Seed(t, pathsOf(home), l)
+	rows := func(out string) int { return strings.Count(out, "  shown ") }
+	code, out, errOut := run(t, "memory", "stale")
+	if code != output.OK || rows(out) != 3 || !strings.Contains(out, "\n100 reported wrong or outdated, already retired: `backsight memory stale --reported` lists them.\n") {
+		t.Fatalf("exit %d, %d rows\n%s%s", code, rows(out), out, errOut)
+	}
+	if _, out, _ := run(t, "memory", "stale", "--reported"); rows(out) != 103 {
+		t.Errorf("--reported: %d rows, want 103", rows(out))
+	}
+	code, out, _ = run(t, "memory", "stale", "--json")
+	var s staleOut
+	if err := json.Unmarshal([]byte(out), &s); err != nil || code != output.OK {
+		t.Fatalf("--json: exit %d %v\n%s", code, err, out)
+	}
+	if len(s.Data.NeverUsed) != 3 || len(s.Data.Reported) != 100 || s.Data.ReportedCount == nil || *s.Data.ReportedCount != 100 {
+		t.Errorf("--json: %d never used, %d reported; want 3 and 100, and reported_count 100", len(s.Data.NeverUsed), len(s.Data.Reported))
+	}
+
+	// the retired alone: nothing needs review, and the count says why
+	for id, m := range l.Memories {
+		if m.Wrong == 0 {
+			delete(l.Memories, id)
+		}
+	}
+	r := staleOf(l, 10, now)
+	want := "Nothing needs review: no memory shown often and never used, or hidden for 7 days.\n" +
+		"100 reported wrong or outdated, already retired: `backsight memory stale --reported` lists them.\n" +
+		"\nbacksight forget --restore <id> undoes a retirement.\n"
+	if got := staleText(r, now); got != want {
+		t.Errorf("retired only:\n%s\nwant\n%s", got, want)
+	}
+}
+
+// memory stale is a listing: it writes no ledger and no journal line,
+// with feedback on, whatever it lists; a journal holding the stale line
+// earlier versions wrote is read as before.
+func TestMemoryStaleIsReadOnly(t *testing.T) {
 	home := devInstall(t, true)
 	pointAt(t, home, fakeHindsight(t))
 	before := writeStaleLedger(t, home)
 	dir := pathsOf(home).FeedbackDir()
 	wal := filepath.Join(dir, ledgerdb.FileName+"-wal")
 	walBefore := walSize(t, wal)
-	code, out, _ := run(t, "memory", "stale")
-	if code != output.OK {
-		t.Fatalf("exit %d\n%s", code, out)
+	journals := func() map[string]string {
+		t.Helper()
+		files, _ := filepath.Glob(filepath.Join(dir, "journal-*.jsonl"))
+		out := map[string]string{}
+		for _, f := range files {
+			raw, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out[f] = string(raw)
+		}
+		if len(out) == 0 {
+			t.Fatal("the fixture journaled nothing")
+		}
+		return out
+	}
+	journalBefore := journals()
+	outs := map[string]string{}
+	for _, args := range [][]string{{"memory", "stale"}, {"memory", "stale", "--reported"}, {"memory", "stale", "--json"}, {"memory", "stale", "--json", "--reported"}} {
+		code, out, errOut := run(t, args...)
+		if code != output.OK || !strings.Contains(out, "22222222") {
+			t.Fatalf("%v: exit %d\n%s%s", args, code, out, errOut)
+		}
+		outs[strings.Join(args, " ")] = out
+	}
+	if after := journals(); !maps.Equal(after, journalBefore) {
+		for f, raw := range after {
+			if raw != journalBefore[f] {
+				t.Errorf("memory stale wrote %s: %d bytes, was %d", filepath.Base(f), len(raw), len(journalBefore[f]))
+			}
+		}
 	}
 	if after, _ := os.ReadFile(filepath.Join(dir, ledgerdb.FileName)); !bytes.Equal(after, before) {
 		t.Errorf("ledger.db was written (%d bytes, was %d)", len(after), len(before))
@@ -844,23 +946,16 @@ func TestMemoryStaleIsReadOnlyButJournals(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "ledger.json")); err == nil {
 		t.Error("memory stale wrote ledger.json")
 	}
-	stale := eventsOf(journalEvents(t, home), "stale")
-	want := strings.Join([]string{staleID(2), staleID(1), staleID(5), staleID(9), staleID(7), staleID(8)}, ",")
-	if len(stale) != 1 || strings.Join(stale[0].IDs, ",") != want {
-		t.Fatalf("stale events %+v, want one with %s", stale, want)
-	}
 
-	// an unwritable journal: the same output, still a success
-	files, _ := filepath.Glob(filepath.Join(dir, "journal-*.jsonl"))
-	for _, f := range files {
-		_ = os.Chmod(f, 0o400)
-		t.Cleanup(func() { _ = os.Chmod(f, 0o600) })
+	// the stale line an earlier version journaled changes nothing listed
+	old := feedback.NewJournal(dir, feedback.Common{Session: "s1"})
+	if err := old.Append(feedback.Event{Kind: "stale", IDs: []string{staleID(2), staleID(7)}}); err != nil {
+		t.Fatal(err)
 	}
-	if code, again, errOut := run(t, "memory", "stale"); code != output.OK || again != out || errOut != "" {
-		t.Errorf("unwritable journal: exit %d\n%s\nstderr %q", code, again, errOut)
-	}
-	if n := len(eventsOf(journalEvents(t, home), "stale")); n != 1 {
-		t.Errorf("%d stale events, the journal was not read-only", n)
+	for args, want := range outs {
+		if code, out, errOut := run(t, strings.Fields(args)...); code != output.OK || out != want || errOut != "" {
+			t.Errorf("%s with an old stale line: exit %d\n%s\nwant\n%s\nstderr %q", args, code, out, want, errOut)
+		}
 	}
 }
 
@@ -885,26 +980,16 @@ func TestMemoryStaleBoundaryAndOrder(t *testing.T) {
 	}
 }
 
-// Nothing listed, or feedback off: no stale event, and the list is still
-// shown with feedback off.
-func TestMemoryStaleJournalsNothingWhenEmptyOrOff(t *testing.T) {
+// With feedback off the list is still shown.
+func TestMemoryStaleListsWithFeedbackOff(t *testing.T) {
 	home := devInstall(t, true)
 	pointAt(t, home, fakeHindsight(t))
-	if code, out, _ := run(t, "memory", "stale"); code != output.OK || !strings.HasPrefix(out, "Nothing needs review") {
-		t.Fatalf("exit %d\n%s", code, out)
-	}
-	if n := len(eventsOf(journalEvents(t, home), "stale")); n != 0 {
-		t.Errorf("%d stale events for an empty list", n)
-	}
 	writeStaleLedger(t, home)
 	cfgPath := pathsOf(home).ConfigFile()
 	raw, _ := os.ReadFile(cfgPath)
 	_ = os.WriteFile(cfgPath, append(raw, []byte("\n[feedback]\nenabled = false\n")...), 0o600)
 	if code, out, _ := run(t, "memory", "stale"); code != output.OK || !strings.Contains(out, "22222222  shown 15") {
 		t.Fatalf("feedback off: exit %d\n%s", code, out)
-	}
-	if n := len(eventsOf(journalEvents(t, home), "stale")); n != 0 {
-		t.Errorf("%d stale events with feedback off", n)
 	}
 }
 

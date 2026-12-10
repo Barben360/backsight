@@ -545,7 +545,7 @@ func TestRightFallsBackTo28Days(t *testing.T) {
 			turns(x, "p", day29, 25, "declared", firstK(10, "wrong", "used"))
 		}, axes{okay, attn, early, okay}, func(t *testing.T, a assessment) {
 			r := a.Verdict.Axes["right"]
-			want := Reason{Metric: "verdict.wrong_rate", Severity: SeverityBad, Text: "10 memories reported wrong or out of date in the last 28 days.", Command: "backsight memory stale"}
+			want := Reason{Metric: "verdict.wrong_rate", Severity: SeverityBad, Text: "10 memories reported wrong or out of date in the last 28 days.", Command: "backsight memory stale --reported"}
 			if r.WindowDays != 28 || len(r.Reasons) != 2 || r.Reasons[0] != want || r.Reasons[1].Text != judged28Sentence {
 				t.Errorf("right = %+v, want 28 days, %+v then the info reason", r, want)
 			}
@@ -782,7 +782,7 @@ func TestInfoItems(t *testing.T) {
 	}
 	x.ledger(l)
 	a := x.assess(x.query(7))
-	want := []InfoItem{{Metric: "stale.never_used", Count: 7, Command: "backsight memory stale"}, {Metric: "stale.reported", Count: 2, Command: "backsight memory stale"}}
+	want := []InfoItem{{Metric: "stale.never_used", Count: 7, Command: "backsight memory stale"}, {Metric: "stale.reported", Count: 2, Command: "backsight memory stale --reported"}}
 	if !reflect.DeepEqual(a.Info, want) {
 		t.Errorf("info = %+v, want %+v", a.Info, want)
 	}

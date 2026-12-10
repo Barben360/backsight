@@ -44,7 +44,7 @@ var catalogRows = []catalogRow{
 	{"verdict.wrong_rate", "Memories reported wrong or out of date", "ratio", "down", 20, 0.05, 0.15, "lo", false, false, "wilson_approx", "machine", false, "quality", "daily", "backsight stats sessions --has wrong", "wrong,outdated,used,confirmed"},
 	{"stale.never_used", "Often shown, never used", "count", "none", 0, none, none, "", false, false, "none", "machine", false, "quality", "none", "backsight memory stale", "min_shows"},
 	{"stale.hidden", "Hidden", "count", "none", 0, none, none, "", false, false, "none", "machine", false, "quality", "none", "backsight memory stale", ""},
-	{"stale.reported", "Reported wrong", "count", "none", 0, none, none, "", false, false, "none", "machine", false, "quality", "none", "backsight memory stale", ""},
+	{"stale.reported", "Reported wrong", "count", "none", 0, none, none, "", false, false, "none", "machine", false, "quality", "none", "backsight memory stale --reported", ""},
 	{"context.per_session", "Context added per session", "chars", "down", 100, none, none, "p95", false, false, "none", "machine", false, "cost", "daily", "backsight stats sessions", "p50,p95,tokens_p50,tokens_p95,histogram,average"},
 	{"context.per_prompt", "Context added per prompt that got memory", "chars", "down", 20, none, none, "", false, false, "none", "machine", false, "cost", "none", "backsight stats cost", "p50,p95"},
 	{"recall.latency", "Time memory adds to a prompt", "ms", "down", 100, 2000, 2500, "p95", false, false, "none", "machine", false, "cost", "daily", "backsight stats days", "p50,p95,range_ms,p50_range_ms,buckets"},

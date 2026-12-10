@@ -201,11 +201,13 @@ It lists the memories worth a look, from this machine's record of what was shown
 |---|---|---|
 | Shown often, never used | Memories shown at least 10 times (`feedback.stale_shows`) that Claude never reported using. Only the shows recorded live count, not those imported from earlier history, nor a `memory_store` answer showing it as the similar memory. | `backsight forget <id>` retires one. |
 | Hidden, not rewritten for 7 days | Observations hidden after a report, because the server could not list the facts they are drawn from, and not rewritten since. One hidden for less is not listed: the server may still rewrite it. | `backsight forget --restore <id>` clears the mark. Until the server rewrites them they stay hidden on this machine, and recall here skips them (your other machines on the same server follow a hiding from their next fetch of the shared counts; a restore applies on the machine where it is run); `backsight forget <id>` retires one for good once the server lists its source facts. |
-| Reported wrong or outdated | Raw facts Claude reported, already invalidated. | `backsight forget <id> --purge` alone only lists what deleting one for good would remove; adding `--yes` deletes it. |
+| Reported wrong or outdated | Raw facts Claude reported, already invalidated. In the text, listed with `--reported` only; otherwise one line counts them (`12 reported wrong or outdated, already retired`). | `backsight forget <id> --purge` alone only lists what deleting one for good would remove; adding `--yes` deletes it. |
 
-A hidden or reported memory that a session of another project retired shows both projects, `<session's project> → <memory's project>`; `backsight stats` lists them too, on its `Across projects` line.
+The reported facts need nothing more: they are already out of recall, and their number only grows (a retirement stays until you restore it). So the plain command counts them and lists the few that need a look; `backsight memory stale --reported` lists them too, with the times each was shown before it was retired.
 
-`backsight forget --restore <id>` undoes a retirement. The command reads local files only and changes nothing in the memory; `--json` gives the same lists.
+A hidden or reported memory that a session of another project retired shows both projects, `<session's project> → <memory's project>` (a reported one with `--reported`, and always in `--json` as `session_project` and `memory_project`); `backsight stats` lists them too, on its `Across projects` line.
+
+`backsight forget --restore <id>` undoes a retirement. The command is a listing: it reads local files only and writes nothing, neither the memory nor this machine's records of what was shown and used. `--json` gives the three lists in full, the reported facts included with or without `--reported`, and their number in `reported_count`.
 
 ## Checking memories of pull requests and issues
 

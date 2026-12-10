@@ -274,7 +274,7 @@ func TestStaleChainWithTheDB(t *testing.T) {
 	if out, isErr := call(t, cs, "memory_credit", verdict("outdated", "aaaaaaaa")); isErr || !strings.HasPrefix(out, "Retired.") {
 		t.Fatalf("%v %s", isErr, out)
 	}
-	code, out, errOut := run(t, "memory", "stale")
+	code, out, errOut := run(t, "memory", "stale", "--reported")
 	if code != output.OK || !strings.Contains(out, "Reported wrong or outdated\naaaaaaaa ") {
 		t.Fatalf("stale after the verdict: exit %d\n%s%s", code, out, errOut)
 	}

@@ -955,7 +955,7 @@
         "mdc": null,
         "previous": 0,
         "delta": 0,
-        "drill": "backsight memory stale"
+        "drill": "backsight memory stale --reported"
       },
       "used.turn_rate": {
         "value": 0.5051546391752577,
