@@ -38,7 +38,7 @@ body{margin:0}
   <details class="tblfb">
     <summary>Show as a table</summary>
     <table class="tbl">
-      <thead><tr><th>Day</th><th class="r">summary</th><th class="r">fact about you and your work</th><th class="r">fact from a session</th></tr></thead>
+      <thead><tr><th>Day</th><th class="r">summary</th><th class="r">fact</th><th class="r">agent action</th></tr></thead>
       <tbody><sc-for list="{{rows}}" as="r" hint-placeholder-count="5"><tr><td>{{r.day}}</td><td class="r">{{r.a}}</td><td class="r">{{r.b}}</td><td class="r">{{r.c}}</td></tr></sc-for></tbody>
     </table>
   </details>
@@ -51,7 +51,7 @@ class Component extends DCLogic {
     const theme = this.props.theme ?? 'light';
     const r = (i, s) => { const x = Math.sin((i + 1) * 12.9898 + s * 78.233) * 43758.5453; return x - Math.floor(x); };
     const N = 30, L = 44, R = 672, T = 10, B = 200;
-    const kinds = [['summary', 'f-summary'], ['fact about you and your work', 'f-about'], ['fact from a session', 'f-session']];
+    const kinds = [['summary', 'f-summary'], ['fact', 'f-about'], ['agent action', 'f-session']];
     const v = [...Array(N)].map((_, i) => [Math.round(r(i, 1) * 3), Math.round(1 + r(i, 2) * 5), Math.round(2 + r(i, 3) * 7)]);
     const ymax = 20;
     const X = (i) => L + 4 + i * ((R - L - 8) / (N - 1));
@@ -66,7 +66,7 @@ class Component extends DCLogic {
     const yt = [0, 5, 10, 15, 20].map((k) => ({ y: Y(k).toFixed(1), ty: (Y(k) + 4).toFixed(1), label: String(k) }));
     const step = (R - L - 8) / (N - 1);
     const day = (i) => (i < 30 ? 'Oct ' + (i + 1) : '');
-    const hits = v.map((d, i) => ({ x: (X(i) - step / 2).toFixed(1), w: step.toFixed(1), t: day(i) + ': ' + d[0] + ' summaries, ' + d[1] + ' facts about you and your work, ' + d[2] + ' facts from a session' }));
+    const hits = v.map((d, i) => ({ x: (X(i) - step / 2).toFixed(1), w: step.toFixed(1), t: day(i) + ': ' + d[0] + ' summaries, ' + d[1] + ' facts, ' + d[2] + ' agent actions' }));
     const xt = [2, 9, 16, 23, 29].map((i) => ({ x: X(i).toFixed(1), label: day(i) }));
     return {
       theme, rootCls: theme === 'inherit' ? 'dc-in' : 'page dc-solo pad', areas, yt, hits, xt,

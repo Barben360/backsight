@@ -742,7 +742,7 @@ func TestStatsBlockText(t *testing.T) {
 	wantLines(t, "overview", text("overview"),
 		"Helped most",
 		"Memory Project Kind Used Shown",
-		idText("mem-long-1")+" p1 facts about you and your work 1 2",
+		idText("mem-long-1")+" p1 facts 1 2",
 	)
 
 	wantLines(t, "memory page", text("memories", "mem-long-1"),

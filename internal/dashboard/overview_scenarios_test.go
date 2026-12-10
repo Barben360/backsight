@@ -123,10 +123,10 @@ func TestGlance(t *testing.T) {
 		if w := num(t, rects[0].attr("width")); math.Abs(w-99*212.0/1284) > 0.02 {
 			t.Errorf("summaries are %v wide, want their share %v", w, 99*212.0/1284)
 		}
-		if got, want := c.first("svg.kbar-svg").attr("aria-label"), "Memories by kind: 212 summaries, 431 facts about you and your work, 641 facts from a session"; got != want {
+		if got, want := c.first("svg.kbar-svg").attr("aria-label"), "Memories by kind: 212 summaries, 431 facts, 641 agent actions"; got != want {
 			t.Errorf("aria-label %q, want %q", got, want)
 		}
-		want := []string{"summary 212", "fact about you and your work 431", "fact from a session 641"}
+		want := []string{"summary 212", "fact 431", "agent action 641"}
 		if got := texts(c.find(".legend span")); !slices.Equal(got, want) {
 			t.Errorf("legend %q, want %q", got, want)
 		}
@@ -195,7 +195,7 @@ func TestGlance(t *testing.T) {
 		r := scenarioNamed(t, "healthy")
 		r.Metrics["bank.size"] = scBank(1, 2, 3, 0, [3]int64{})[0].m
 		g := glanceOf(r, en, r.Window.Loc, "")
-		if want := "Memories by kind: 1 summary, 2 facts about you and your work, 3 facts from a session"; g.Aria != want {
+		if want := "Memories by kind: 1 summary, 2 facts, 3 agent actions"; g.Aria != want {
 			t.Errorf("aria %q, want %q", g.Aria, want)
 		}
 		if strings.Contains(g.Growth, "documents") {

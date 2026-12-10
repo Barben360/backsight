@@ -40,8 +40,8 @@ const kindGap = 0.5
 // bank's stored key, the word for one, the word for several and the class.
 var glanceKinds = []struct{ key, one, many, class string }{
 	{"observation", "summary", "summaries", "f-summary"},
-	{"world", "fact about you and your work", "facts about you and your work", "f-about"},
-	{"experience", "fact from a session", "facts from a session", "f-session"},
+	{"world", "fact", "facts", "f-about"},
+	{"experience", "agent action", "agent actions", "f-session"},
 }
 
 // glanceHead is the card's frame.

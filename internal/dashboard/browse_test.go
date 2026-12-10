@@ -440,7 +440,7 @@ func TestBrowseTablesShowWordsNotStoredValues(t *testing.T) {
 			m.Row.State = "wrong"
 			m.Shows = []metrics.ShowMark{{At: now, Path: "search", Outcome: "confident_miss", Session: "sess-1", Rank: &one}}
 			m.Retirements = []metrics.RetireMark{{At: now, Kind: "unhide"}, {At: now, Kind: "hide"}}
-		}, []string{"fact about you and your work", "forgotten", "reported wrong", "Claude's search", "shown, then ignored", "restored", "hidden"}, notStored},
+		}, []string{"p1 · fact forgotten", "forgotten", "reported wrong", "Claude's search", "shown, then ignored", "restored", "hidden"}, notStored},
 		{"day", func(d *PageData) { sessions(&metrics.Tables{Sessions: d.V["days"].Tables.Day.Sessions}, "failed") }, []string{"failed"}, notStored},
 		{"project", func(d *PageData) {
 			for i := range d.V["projects"].Tables.Project.Sessions {

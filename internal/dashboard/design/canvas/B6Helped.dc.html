@@ -61,8 +61,8 @@ class Component extends DCLogic {
     const theme = p.theme ?? 'light';
     const st = p.state ?? 'normal';
     const all = [
-      { rank: '1', id: '7f3a9c21', proj: 'backsight', kind: 'fact about you and your work', kindCls: 'f-about', used: 6, shown: 9 },
-      { rank: '2', id: 'b20e5d47', proj: 'project-d-shared-frontend-tools', kind: 'fact from a session', kindCls: 'f-session', used: 4, shown: 11 },
+      { rank: '1', id: '7f3a9c21', proj: 'backsight', kind: 'fact', kindCls: 'f-about', used: 6, shown: 9 },
+      { rank: '2', id: 'b20e5d47', proj: 'project-d-shared-frontend-tools', kind: 'agent action', kindCls: 'f-session', used: 4, shown: 11 },
       { rank: '3', id: '4c81f0a3', proj: 'project-a', kind: 'summary', kindCls: 'f-summary', used: 3, shown: 3 },
     ];
     const rows = (st === 'few' ? all.slice(0, 2) : (st === 'none' ? [] : all)).map((m) => ({ ...m, full: m.id + '9d2c4e1b0a7f63e85b1d0c4a', projShort: m.proj.length > 24 ? m.proj.slice(0, 24) + '…' : m.proj }));

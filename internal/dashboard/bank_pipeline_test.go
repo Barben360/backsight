@@ -54,7 +54,7 @@ func mainOf(t *testing.T, n *node) *node {
 }
 
 // richBank gives every bank metric a number: 1,284 memories (212 summaries,
-// 431 facts about you, 641 facts from sessions) of which 186 were added
+// 431 facts, 641 agent actions) of which 186 were added
 // over six days, three projects, four summaries waiting, three weeks of
 // churn and a review queue.
 func richBank(r *metrics.Result) {
@@ -121,8 +121,8 @@ func TestBankCards(t *testing.T) {
 		}
 		strip := strips[0]
 		got := figsOf(strip)
-		w := [][3]string{{"Memories", "1,284", "+186 in the last 30 days"}, {"summary", "212", "+21"}, {"fact about you and your work", "431", "+64"},
-			{"fact from a session", "641", "+101"}, {"Documents", "286", "sessions and notes sent"}}
+		w := [][3]string{{"Memories", "1,284", "+186 in the last 30 days"}, {"summary", "212", "+21"}, {"fact", "431", "+64"},
+			{"agent action", "641", "+101"}, {"Documents", "286", "sessions and notes sent"}}
 		if !slices.Equal(got, w) {
 			t.Errorf("strip %q, want %q", got, w)
 		}
@@ -168,7 +168,7 @@ func TestBankCards(t *testing.T) {
 		for _, s := range c.find("figure.chart .legend span") {
 			legend = append(legend, s.text())
 		}
-		if w := []string{"summary", "fact about you and your work", "fact from a session"}; !slices.Equal(legend, w) {
+		if w := []string{"summary", "fact", "agent action"}; !slices.Equal(legend, w) {
 			t.Errorf("legend %v, want %v", legend, w)
 		}
 		for _, class := range []string{"f-summary", "f-about", "f-session"} {
@@ -176,10 +176,10 @@ func TestBankCards(t *testing.T) {
 				t.Errorf("no area of %s", class)
 			}
 		}
-		if got := c.first("rect.hit title").text(); got != "Oct 5 · summary: 1, fact about you and your work: 1" {
+		if got := c.first("rect.hit title").text(); got != "Oct 5 · summary: 1, fact: 1" {
 			t.Errorf("first day %q", got)
 		}
-		if !strings.Contains(c.text(), "added over the period: 64 facts about you and your work, 101 facts from sessions, 21 summaries") {
+		if !strings.Contains(c.text(), "added over the period: 64 facts, 101 agent actions, 21 summaries") {
 			t.Errorf("the per-kind line: %q", c.text())
 		}
 		if lead := c.first("div.row.lead"); lead == nil || !strings.HasPrefix(lead.text(), "31 ") {

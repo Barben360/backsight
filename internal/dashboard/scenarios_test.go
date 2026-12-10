@@ -252,7 +252,7 @@ func scReachOK() scPart {
 }
 
 // scBank is bank.size and bank.growth: the memories by kind (summaries,
-// facts about you and your work, facts from a session), the documents, and
+// facts, agent actions), the documents, and
 // the memories added in the window by kind.
 func scBank(summaries, world, sessionFacts, documents int64, added [3]int64) []scPart {
 	size := map[string]any{"world": world, "experience": sessionFacts, "observation": summaries, "documents": documents}

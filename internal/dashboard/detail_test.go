@@ -514,7 +514,7 @@ func TestMemoryHeaderAndFigures(t *testing.T) {
 	})
 	m := mainOf(t, n)
 	meta := m.first("div.memory-meta")
-	for _, want := range []string{"backsight", "fact about you and your work", "created", "forgotten"} {
+	for _, want := range []string{"backsight", "· fact · created", "created", "forgotten"} {
 		if !strings.Contains(meta.text(), want) {
 			t.Errorf("the header %q lacks %q", meta.text(), want)
 		}

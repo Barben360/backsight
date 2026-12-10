@@ -83,7 +83,7 @@ sess-lon  p1       2026-10-08 02:00  1        1            0      0     0      0
 s1        p1       2026-10-07 08:00  3        1            0      0     0      0              —
 
 Helped most
-Memory    Project  Kind                           Used  Shown
-mem-long  p1       facts about you and your work  1     1
+Memory    Project  Kind   Used  Shown
+mem-long  p1       facts  1     1
 
 Activity on all PCs on this server (3) · other PCs up to 2026-10-04 · 1 document ignored · other PCs not filtered · memory on 127.0.0.1:PORT · --json for every field

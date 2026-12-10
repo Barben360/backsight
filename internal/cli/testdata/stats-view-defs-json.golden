@@ -818,7 +818,7 @@
           "id": "bank.size",
           "label": "Memories",
           "question": "How many memories are stored?",
-          "definition": "Memories by kind (facts about you and your work, facts from sessions, summaries) and the documents they come from.",
+          "definition": "Memories by kind (facts, agent actions, summaries) and the documents they come from. Agent actions are the facts the server's model read as something the agent did itself; the split follows that model, not where a fact came from.",
           "unit": "count",
           "aggregation": "raw",
           "direction": "none",

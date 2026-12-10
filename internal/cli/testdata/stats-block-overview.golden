@@ -26,7 +26,7 @@ Time memory adds to a prompt                 —                        (n=9, to
 
 Memory
 Memories                                     0                        (ok, no history)
-  0 facts about you and your work, 0 facts from sessions, 0 summaries
+  0 facts, 0 agent actions, 0 summaries
 New memories per day                         —                        (no data: nothing recorded yet)
 Summaries waiting                            0                        (ok, no history)
 
@@ -82,7 +82,7 @@ s2        p1       2026-10-08 04:00  1        1            0      0     0      0
 sess-lon  p1       2026-10-08 02:00  1        1            0      0     0      0              sent
 
 Helped most
-Memory    Project  Kind                           Used  Shown
-mem-long  p1       facts about you and your work  1     2
+Memory    Project  Kind   Used  Shown
+mem-long  p1       facts  1     2
 
 Activity on this PC · memory on 127.0.0.1:PORT · --json for every field

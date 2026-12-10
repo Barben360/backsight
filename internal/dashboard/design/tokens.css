@@ -53,8 +53,8 @@
 
   /* the three kinds of memory */
   --k-summary: #7A4FD0;     /* summary */
-  --k-about: #138A72;       /* fact about you and your work */
-  --k-session: #C76A1A;     /* fact from a session */
+  --k-about: #138A72;       /* fact */
+  --k-session: #C76A1A;     /* agent action */
 
   /* pipeline categories */
   --p-ok: #2A78D6;          /* sent */

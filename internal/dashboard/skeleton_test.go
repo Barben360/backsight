@@ -579,7 +579,7 @@ func TestExtraBreakdownsAreShown(t *testing.T) {
 		m, rate := d.V["bank"].Metrics["bank.growth"], 0.3 // a number to stand beside the lines
 		m.Value = &rate
 		d.V["bank"].Metrics["bank.growth"] = m
-	}, "added over the period: 5 facts about you and your work, 2 facts from sessions, 1 summaries", "the server keeps only 30 days of history")
+	}, "added over the period: 5 facts, 2 agent actions, 1 summaries", "the server keeps only 30 days of history")
 	check("pipeline", func(d *PageData) {
 		r := d.V["pipeline"]
 		set(r, "retain.outcomes", map[string]any{"by_status": map[string]int64{"ok": 7, "failed": 2, "queued": 0}})
