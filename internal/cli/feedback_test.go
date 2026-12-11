@@ -91,6 +91,34 @@ func lineIndex(lines []string, parts ...string) int {
 	return -1
 }
 
+// What a prompt recall's floor cut was never shown: a short id resolves
+// over the memories shown only (no ambiguity with a cut one, a cut one
+// alone is no memory shown: see TestReadResolvesAShortID), and the
+// session's timeline names the line for what it is.
+func TestFeedbackLogLeavesTheFloorCutApart(t *testing.T) {
+	home := isolate(t)
+	t.Setenv("BACKSIGHT_SESSION", "")
+	dir := feedbackJournal(t, home)
+	j := feedback.NewJournal(dir, feedback.Common{Session: "s1-abcdef12"})
+	for _, e := range []feedback.Event{
+		{Kind: "turn", Turn: "p3", N: 3, TS: logStart.Add(50 * time.Minute)},
+		{Kind: feedback.KindRecall, Turn: "p3", Path: "prompt", Flags: []string{feedback.FlagBelowFloor}, TS: logStart.Add(50 * time.Minute),
+			Items: []feedback.Item{{ID: logM1[:8] + "-9999-4999-8999-999999999999", Reranker: 0.45}, {ID: "c0ffee00-3333-4333-8333-333333333333", Reranker: 0.41}, {ID: "d00d0000-4444-4444-8444-444444444444", Reranker: 0.33}}},
+	} {
+		if err := j.Append(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, out, errOut := run(t, "feedback", "log", "--id", logM1[:8], "--json")
+	if code != output.OK || !strings.Contains(out, `"id": "`+logM1+`"`) {
+		t.Errorf("a cut candidate made the short id ambiguous: exit %d\n%s%s", code, out, errOut)
+	}
+	_, out, _ = run(t, "feedback", "log", "--session", "s1-abcdef12")
+	if lineIndex(strings.Split(out, "\n"), "turn 3", "recall", "prompt floor cut: 3 candidates (0b4c2a52 0.45, c0ffee00 0.41, d00d0000 0.33)") < 0 {
+		t.Errorf("session timeline:\n%s", out)
+	}
+}
+
 func TestFeedbackLogShowsAMemorysTimeline(t *testing.T) {
 	home := isolate(t)
 	t.Setenv("BACKSIGHT_SESSION", "")
@@ -546,8 +574,8 @@ func TestReplayCountsSignChangesAndMovers(t *testing.T) {
 // recall's and a gate's order, reorders a prompt that injected 4 (all
 // still injected: up to recall.prompt_hits_max, issue 328) and brings m2
 // into the top 5 of a 6-hit prompt. A recall without scores (an earlier
-// version) is not comparable, one with a score of 0 is; a failure show is
-// not counted.
+// version) is not comparable, one with a score of 0 is; a failure show and
+// what a prompt recall's floor cut are not counted.
 func TestReplayCountsChangedRecalls(t *testing.T) {
 	home := isolate(t)
 	at := logStart.Add(6 * time.Hour)
@@ -567,6 +595,9 @@ func TestReplayCountsChangedRecalls(t *testing.T) {
 		feedback.Event{Kind: feedback.KindRecall, Path: "search", TS: at, Items: scored(repM2, 0.90, repB, 0.70)},
 		feedback.Event{Kind: "shows", Path: "failure", TS: at, Items: scored(repB, 0.80, repM2, 0.785)},
 		feedback.Event{Kind: feedback.KindRecall, Path: "search", TS: at, Items: scored(repM2, 0.01, repC, 0.0)}, // a score of 0 is a score
+		// what a prompt recall's floor cut was never shown: no recall to order again
+		feedback.Event{Kind: feedback.KindRecall, Path: "prompt", TS: at, Items: []feedback.Item{{ID: repB, Reranker: 0.45}, {ID: repM2, Reranker: 0.4}},
+			Flags: []string{feedback.FlagBelowFloor}},
 	)
 	if r := replayJSON(t).Data.Recalls; r.Compared != 21 || r.SetChanged != 0 || r.OrderChanged != 0 || r.NotComparable != 1 {
 		t.Errorf("current parameters: %+v", r)

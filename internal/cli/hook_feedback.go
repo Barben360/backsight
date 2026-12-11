@@ -228,6 +228,28 @@ func (h *hookEnv) journalRecallShows(path string, items []feedback.Item, res rec
 		Moved: res.Moved, Skipped: res.Skipped}))
 }
 
+// belowFloorItems is how many of the candidates a prompt recall's floor
+// cut are journaled, the best ones.
+const belowFloorItems = 3
+
+// journalBelowFloor journals the best candidates the prompt recall's
+// floors cut (issue 401) as a recall record of path prompt, flagged
+// below_floor: ids and scores only, as for searches. They were never
+// shown: no shows line, so no credit check, no miss, and memory_credit
+// refuses them as not shown.
+func (h *hookEnv) journalBelowFloor(cut []recall.Candidate) {
+	if !h.feedbackOn() || len(cut) == 0 {
+		return
+	}
+	cut = cut[:min(len(cut), belowFloorItems)]
+	items := make([]feedback.Item, 0, len(cut))
+	for _, c := range cut {
+		items = append(items, feedback.Item{ID: c.ID, Reranker: c.Reranker})
+	}
+	h.feedbackError(telemetry.FeedbackReasonJournalWrite, h.journal.Append(feedback.Event{Kind: feedback.KindRecall, Turn: h.turnID(), Agent: h.in.AgentID,
+		Path: "prompt", Items: items, Flags: []string{feedback.FlagBelowFloor}}))
+}
+
 // journalStoreShows journals the similar memories a memory_store answer
 // showed (path store) with the note it stored and that note's kind, from
 // the call's input: a memory_credit outdated on one of them is then

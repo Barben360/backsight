@@ -162,7 +162,8 @@ func compareReplays(events []feedback.Event, before, after feedback.Ledger, p, q
 
 	for _, e := range events {
 		prompt := e.Kind == "shows" && e.Path == "prompt"
-		recalled := prompt || e.Kind == feedback.KindRecall || e.Kind == "shows" && e.Path == "gate"
+		// what a prompt recall's floor cut was never shown: nothing to order again
+		recalled := prompt || e.Kind == feedback.KindRecall && !belowFloor(e) || e.Kind == "shows" && e.Path == "gate"
 		if !recalled || e.TS.After(t) || len(e.Items) == 0 {
 			continue
 		}

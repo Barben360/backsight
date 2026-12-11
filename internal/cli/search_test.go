@@ -105,6 +105,17 @@ func TestReadResolvesAShortID(t *testing.T) {
 	if code, out, errOut := run(t, "read", "cdcdcdcd"); code != output.Usage || !strings.Contains(out+errOut, "full id") {
 		t.Errorf("unknown short id: exit %d\n%s%s", code, out, errOut)
 	}
+	// A candidate a prompt recall's floor cut was never shown: its short
+	// id names nothing.
+	cut := "c0ffee00-0000-4000-8000-000000000004"
+	memories[cut] = `{"id":"` + cut + `","text":"Never shown.","type":"observation","tags":["project:billing"]}`
+	if err := j.Append(feedback.Event{Kind: feedback.KindRecall, Turn: "p-2", Path: "prompt", Flags: []string{feedback.FlagBelowFloor},
+		Items: []feedback.Item{{ID: cut, Reranker: 0.45}}}); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errOut := run(t, "read", "c0ffee00"); code != output.Usage || !strings.Contains(out+errOut, "no memory shown on this PC starts with c0ffee00") {
+		t.Errorf("a cut candidate's short id: exit %d\n%s%s", code, out, errOut)
+	}
 }
 
 func TestJobsTickRebuildsAStaleEntityIndex(t *testing.T) {

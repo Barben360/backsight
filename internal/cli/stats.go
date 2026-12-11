@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"math"
 	"net/url"
 	"path/filepath"
 	"slices"
@@ -364,12 +365,20 @@ func sharedMachines(d paths.Dirs) int {
 func journalCounts(d paths.Dirs, r *stats.Report, client string) {
 	events, _, _ := feedback.Read(d.FeedbackDir(), r.From)
 	f := &r.Feedback
+	var used usedAfterSearch
 	for _, e := range events {
-		if e.TS.Before(r.From) || !e.TS.Before(r.To) || client != "" && harnessid.Or(e.Client) != client {
+		if client != "" && harnessid.Or(e.Client) != client {
+			continue
+		}
+		in := !e.TS.Before(r.From) && e.TS.Before(r.To)
+		used.add(e, in)
+		if !in {
 			continue
 		}
 		changed := slices.Contains(e.Flags, feedback.FlagSetChanged)
 		switch {
+		case belowFloor(e):
+			// what a prompt recall's floor cut: no search (counted by used)
 		case e.Kind == "shows" && e.Path == "prompt":
 			f.Boost.Prompts++
 			if changed {
@@ -394,6 +403,67 @@ func journalCounts(d paths.Dirs, r *stats.Report, client string) {
 			}
 		}
 	}
+	f.BelowFloor.UsedAfterSearch, f.BelowFloor.AmongCut = used.n, used.cut
+	if f.BelowFloor.Bands == nil {
+		f.BelowFloor.Bands = map[string]int{}
+	}
+	maps.Copy(f.BelowFloor.Bands, used.bands)
+}
+
+// usedAfterSearch counts, from the journal in order, in the turns whose
+// prompt recall's floor cut candidates (a below_floor record), the
+// memories used after a search (a used or confirmed credit, in the
+// window, of a memory a memory_search of the same turn had shown before
+// it), each once per turn, and those among the turn's recorded cut
+// candidates (the 3 best), by score band (issue 401). A turn is its
+// session and turn ids.
+type usedAfterSearch struct {
+	cutTurn  map[string]bool    // turn key: its prompt recall recorded cut candidates
+	cutScore map[string]float64 // turn key + id → the cut candidate's score
+	searched map[string]bool    // turn key + id: a search of the turn showed it
+	counted  map[string]bool
+	n, cut   int
+	bands    map[string]int
+}
+
+func (u *usedAfterSearch) add(e feedback.Event, inWindow bool) {
+	if e.Turn == "" {
+		return
+	}
+	if u.cutScore == nil {
+		u.cutTurn, u.cutScore, u.searched, u.counted, u.bands = map[string]bool{}, map[string]float64{}, map[string]bool{}, map[string]bool{}, map[string]int{}
+	}
+	turn := e.Session + "|" + e.Turn + "|"
+	switch {
+	case belowFloor(e):
+		u.cutTurn[turn] = true
+		for _, it := range e.Items {
+			u.cutScore[turn+it.ID] = it.Reranker
+		}
+	case e.Kind == "shows" && e.Path == "search":
+		for _, it := range e.Items {
+			u.searched[turn+it.ID] = true
+		}
+	case e.Kind == "credit" && (e.Verdict == "used" || e.Verdict == "confirmed") && inWindow && u.cutTurn[turn]:
+		for _, id := range e.IDs {
+			k := turn + id
+			if !u.searched[k] || u.counted[k] {
+				continue
+			}
+			u.counted[k] = true
+			u.n++
+			if score, ok := u.cutScore[k]; ok {
+				u.cut++
+				u.bands[scoreBand(score)]++
+			}
+		}
+	}
+}
+
+// scoreBand is the tenth a score falls in: "0.4-0.5".
+func scoreBand(score float64) string {
+	lo := math.Floor(score*10+1e-9) / 10
+	return fmt.Sprintf("%.1f-%.1f", lo, lo+0.1)
 }
 
 // parseWhen reads a window bound; a date alone is midnight UTC.
@@ -553,6 +623,9 @@ func statsLines(st termstyle.Style, r statsResult) string {
 	bo := f.Boost
 	fmt.Fprintf(&b, "Boost        changed the shown set of %d of %d prompt recalls (%s) and %d of %d searches (%s)\n",
 		bo.PromptsSetChanged, bo.Prompts, pct(bo.PromptsSetChanged, bo.Prompts), bo.SearchesSetChanged, bo.Searches, pct(bo.SearchesSetChanged, bo.Searches))
+	bf := f.BelowFloor
+	fmt.Fprintf(&b, "Floor cuts   in turns whose prompt recall cut candidates under its floor, %d of %d (%s) memories used after a search were among the %d best cut candidates; by score: %s\n",
+		bf.AmongCut, bf.UsedAfterSearch, pct(bf.AmongCut, bf.UsedAfterSearch), belowFloorItems, counts(bf.Bands))
 	fmt.Fprintf(&b, "Hook failures %s; unknown transcript records: %s\n", counts(r.HookFailures), counts(r.Unknown))
 	if len(r.ByClient) > 0 {
 		parts := make([]string, 0, len(r.ByClient))

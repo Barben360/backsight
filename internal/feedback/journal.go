@@ -234,11 +234,14 @@ const (
 // KindRecall: what a memory_search returned, with each hit's boost and
 // rank without it, and whether the boost changed the set or the order
 // (FlagSetChanged, FlagOrderChanged). An audit: neither settled nor
-// folded; the hook journals the same hits as shows.
+// folded; the hook journals the same hits as shows. Path prompt with
+// FlagBelowFloor: the best candidates a prompt recall's score floor cut,
+// ids and scores only (issue 401); never shown, so never shows.
 const (
 	KindRecall       = "recall"
 	FlagSetChanged   = "set_changed"
 	FlagOrderChanged = "order_changed"
+	FlagBelowFloor   = "below_floor"
 )
 
 // Common fields Append puts on every event that leaves them empty.

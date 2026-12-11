@@ -424,6 +424,7 @@ func (h *hookEnv) userPrompt() []byte {
 		h.breakerRecord(failed, res.TimedOut && budget >= probeBudget)
 		ev.Above = len(res.Hits)
 		ev.Moved, ev.Skipped = res.Moved, res.Skipped
+		ev.BestBelow, ev.NearFloor = floorCut(res.Below)
 		if len(res.Hits) > 0 {
 			ev.Top = res.Hits[0].Reranker
 		}
@@ -436,6 +437,7 @@ func (h *hookEnv) userPrompt() []byte {
 			memoryChars = len([]rune(text))
 			h.journalRecallShows("prompt", itemsFromHits(chosen), res, flags...)
 		}
+		h.journalBelowFloor(res.Below)
 	}
 	switch {
 	case refs != nil:
@@ -562,6 +564,9 @@ func (h *hookEnv) promptRecall(st session.State, prompt, rule string, budget tim
 		return slices.Contains(st.Seen, hit.ID) || session.Muted(counts, hit.ID, hit.Reranker, rc.StickyMax, rc.StickyBypass)
 	}
 	sel = selectHits(res.Hits, rc, skip)
+	// A cut candidate already seen or muted could not have been injected
+	// either: it says nothing of the floor.
+	res.Below = slices.DeleteFunc(res.Below, func(c recall.Candidate) bool { return skip(recall.Hit{ID: c.ID, Reranker: c.Reranker}) })
 	chosen := sel.Chosen
 	if len(chosen) == 0 {
 		switch {
@@ -588,6 +593,21 @@ func (h *hookEnv) promptRecall(st session.State, prompt, rule string, budget tim
 			Date: hit.Date, Mentioned: hit.Mentioned})
 	}
 	return sel, flags, items, res, ""
+}
+
+// floorCut is what the prompt event says of the candidates the floors cut
+// (best first): the best score, and how many scored at least
+// telemetry.NearFloorFrom.
+func floorCut(cut []recall.Candidate) (best float64, near int) {
+	if len(cut) == 0 {
+		return 0, 0
+	}
+	for _, c := range cut {
+		if c.Reranker >= telemetry.NearFloorFrom {
+			near++
+		}
+	}
+	return cut[0].Reranker, near
 }
 
 // searchFailed: every scope failed (server error, timeout, refused key), so

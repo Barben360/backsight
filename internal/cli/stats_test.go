@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -328,8 +329,9 @@ func journalIn(t *testing.T, home string, events ...feedback.Event) {
 
 // Under the feedback lines, the share of the window's prompt recalls and
 // searches whose shown set the boost changed, from the journal: a gate
-// show, a search's shows (its audit counts) and what lies outside the
-// window are not counted, nor is an order changed alone.
+// show, a search's shows (its audit counts), what a prompt recall's floor
+// cut and what lies outside the window are not counted, nor is an order
+// changed alone.
 func TestStatsBoostChangedShare(t *testing.T) {
 	home := devInstall(t, true)
 	pointAt(t, home, fakeHindsight(t))
@@ -345,6 +347,8 @@ func TestStatsBoostChangedShare(t *testing.T) {
 		feedback.Event{Kind: "shows", Path: "search", TS: hour, Items: items},
 		feedback.Event{Kind: feedback.KindRecall, Path: "search", TS: hour, Items: items, Flags: []string{feedback.FlagSetChanged, feedback.FlagOrderChanged}},
 		feedback.Event{Kind: feedback.KindRecall, Path: "search", TS: hour, Items: items, Flags: order},
+		// what a prompt recall's floor cut is no search
+		feedback.Event{Kind: feedback.KindRecall, Path: "prompt", TS: hour, Items: items, Flags: []string{feedback.FlagBelowFloor}},
 	)
 	if _, out, _ := run(t, "stats", "1"); !strings.Contains(out, "\nBoost        changed the shown set of 1 of 3 prompt recalls (33%) and 1 of 2 searches (50%)\n") {
 		t.Errorf("1 day:\n%s", out)
@@ -610,5 +614,81 @@ func TestByInjectedText(t *testing.T) {
 	}
 	if got := byInjectedText(nil); got != "none" {
 		t.Errorf("empty: %q", got)
+	}
+}
+
+// In the turns whose prompt recall's floor cut candidates (a below_floor
+// record), of the memories used after a search (a used or confirmed
+// credit of a memory a memory_search of the same turn showed), the stats
+// count those among the turn's recorded cut candidates, by score band
+// (issue 401). Each memory once per turn; a turn with no record, a
+// credit without a search or a wrong one, another session's record for
+// the same turn id, and anything outside the window are not counted.
+func TestStatsCountsUsedMemoriesTheFloorCut(t *testing.T) {
+	home := devInstall(t, true)
+	pointAt(t, home, fakeHindsight(t))
+	hour, old := time.Now().UTC().Add(-time.Hour), time.Now().UTC().Add(-3*24*time.Hour)
+	below := func(sess, turn string, at time.Time, items ...feedback.Item) feedback.Event {
+		return feedback.Event{Kind: feedback.KindRecall, Path: "prompt", Session: sess, Turn: turn, TS: at, Items: items, Flags: []string{feedback.FlagBelowFloor}}
+	}
+	shown := func(turn, path string, at time.Time, ids ...string) feedback.Event {
+		items := make([]feedback.Item, 0, len(ids))
+		for i, id := range ids {
+			items = append(items, feedback.Item{ID: id, Rank: i + 1})
+		}
+		return feedback.Event{Kind: "shows", Path: path, Turn: turn, TS: at, Items: items}
+	}
+	credit := func(turn, verdict string, at time.Time, ids ...string) feedback.Event {
+		return feedback.Event{Kind: "credit", Turn: turn, Verdict: verdict, TS: at, IDs: ids}
+	}
+	journalIn(t, home, // session s1 unless named
+		below("s1", "t1", hour, feedback.Item{ID: "m1", Reranker: 0.45}, feedback.Item{ID: "m2", Reranker: 0.35}, feedback.Item{ID: "m3", Reranker: 0.2}),
+		below("s2", "t1", hour, feedback.Item{ID: "m9", Reranker: 0.47}), // another session's turn of the same id
+		below("s2", "t2", hour, feedback.Item{ID: "m10", Reranker: 0.44}),
+		shown("t1", "search", hour, "m1", "m2", "m4", "m9"),
+		credit("t1", "used", hour, "m1", "m4", "m9"),
+		credit("t1", "confirmed", hour, "m2"),
+		credit("t1", "used", hour, "m1"),
+		shown("t2", "search", hour, "m3"),
+		credit("t2", "used", hour, "m3"), // t2 cut nothing (m3 was cut in t1)
+		below("s1", "t3", hour, feedback.Item{ID: "m5", Reranker: 0.48}),
+		shown("t3", "read", hour, "m5"),
+		credit("t3", "used", hour, "m5"), // no search
+		below("s1", "t4", hour, feedback.Item{ID: "m6", Reranker: 0.41}),
+		shown("t4", "search", hour, "m6"),
+		credit("t4", "wrong", hour, "m6"),
+		below("s1", "t5", old, feedback.Item{ID: "m7", Reranker: 0.4}),
+		shown("t5", "search", old, "m7"),
+		credit("t5", "used", old, "m7"),
+	)
+	line := "\nFloor cuts   in turns whose prompt recall cut candidates under its floor, %s memories used after a search were among the 3 best cut candidates; by score: %s\n"
+	if _, out, _ := run(t, "stats", "1"); !strings.Contains(out, fmt.Sprintf(line, "2 of 4 (50%)", "0.3-0.4 1, 0.4-0.5 1")) {
+		t.Errorf("1 day:\n%s", out)
+	}
+	_, raw, _ := run(t, "stats", "1", "--json")
+	var env struct {
+		Data struct {
+			Feedback struct {
+				BelowFloor struct {
+					UsedAfterSearch int            `json:"used_after_search"`
+					AmongCut        int            `json:"among_cut"`
+					Bands           map[string]int `json:"bands"`
+				} `json:"below_floor"`
+			} `json:"feedback"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(raw), &env); err != nil {
+		t.Fatal(err)
+	}
+	if b := env.Data.Feedback.BelowFloor; b.UsedAfterSearch != 4 || b.AmongCut != 2 || b.Bands["0.3-0.4"] != 1 || b.Bands["0.4-0.5"] != 1 || len(b.Bands) != 2 {
+		t.Errorf("json below_floor %+v", b)
+	}
+	if _, out, _ := run(t, "stats", "7"); !strings.Contains(out, fmt.Sprintf(line, "3 of 5 (60%)", "0.3-0.4 1, 0.4-0.5 2")) {
+		t.Errorf("7 days:\n%s", out)
+	}
+	empty := devInstall(t, true)
+	pointAt(t, empty, fakeHindsight(t))
+	if _, out, _ := run(t, "stats", "1"); !strings.Contains(out, fmt.Sprintf(line, "0 of 0 (-)", "none")) {
+		t.Errorf("empty journal:\n%s", out)
 	}
 }
