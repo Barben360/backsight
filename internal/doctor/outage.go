@@ -246,6 +246,17 @@ func checkReplaceUnconfirmed(d paths.Dirs, failed *failedOps, now time.Time) Che
 		}
 		return c
 	}
+	since := left[0].At.UTC().Format("2006-01-02")
+	c.Status = Warn
+	c.Summary = fmt.Sprintf("%d session(s) of this PC had a send fail on the server, neither sent again nor dismissed since: some of their turns may be missing from memory", len(left))
+	c.Detail = strings.Join(append([]string{"since " + since + ": " + sessionNames(left)}, notes...), "; ")
+	c.Fix = "backsight retain resend-failed --plan --since " + since + " lists them, with what sending each again whole costs; one that cannot go: backsight retain resend-failed --since " + since + " --session <id> --dismiss (backsight guide troubleshooting#doctor-a-session-part-was-never-confirmed)"
+	return c
+}
+
+// sessionNames names the oldest sessions of left (unconfirmedListed) by
+// their first 8 characters, what --session takes.
+func sessionNames(left []retain.Failure) string {
 	names := make([]string, 0, unconfirmedListed+1)
 	for i, f := range left {
 		if i == unconfirmedListed {
@@ -258,10 +269,34 @@ func checkReplaceUnconfirmed(d paths.Dirs, failed *failedOps, now time.Time) Che
 		}
 		names = append(names, session)
 	}
+	return strings.Join(names, ", ")
+}
+
+// checkResyncHeld names the sessions of this PC whose turns of a
+// directory removed since a resync held back (retain.GoneHeld: nothing
+// shows they were not kept out of memory when they ran), that this PC can
+// still send again and that were neither sent again nor dismissed since
+// (retain.Unrecovered): the user decides where they go, or dismisses
+// them.
+func checkResyncHeld(d paths.Dirs) Check {
+	c := Check{ID: "resync-held", Status: OK, Summary: "no session of this PC holds back turns of a removed directory"}
+	held, err := retain.GoneHeld(d.State)
+	if err != nil {
+		c.Status, c.Summary, c.Detail = Warn, "the record of the sessions held back is unreadable", err.Error()
+		return c
+	}
+	left, err := retain.Unrecovered(d, held)
+	if err != nil {
+		c.Status, c.Summary, c.Detail = Warn, "the record of the sessions sent again or dismissed is unreadable", err.Error()
+		return c
+	}
+	if len(left) == 0 {
+		return c
+	}
 	since := left[0].At.UTC().Format("2006-01-02")
 	c.Status = Warn
-	c.Summary = fmt.Sprintf("%d session(s) of this PC had a send fail on the server, neither sent again nor dismissed since: some of their turns may be missing from memory", len(left))
-	c.Detail = strings.Join(append([]string{"since " + since + ": " + strings.Join(names, ", ")}, notes...), "; ")
-	c.Fix = "backsight retain resend-failed --plan --since " + since + " lists them, with what sending each again whole costs; one that cannot go: backsight retain resend-failed --since " + since + " --session <id> --dismiss (backsight guide troubleshooting#doctor-a-session-part-was-never-confirmed)"
+	c.Summary = fmt.Sprintf("%d session(s) of this PC hold back turns of a directory removed since: this PC cannot tell whether they were kept out of memory when they ran", len(left))
+	c.Detail = "since " + since + ": " + sessionNames(left)
+	c.Fix = "backsight retain resend-failed --plan --since " + since + " lists them; to leave the held turns out of memory for good: backsight retain resend-failed --since " + since + " --session <id> --dismiss; to send them under today's rules (the session is sent again whole; refused while their project is kept out of memory): backsight retain resend-failed --since " + since + " --session <id> --release-held (backsight guide troubleshooting#doctor-a-session-holds-back-turns-of-a-removed-directory)"
 	return c
 }

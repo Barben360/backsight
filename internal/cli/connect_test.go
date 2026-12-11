@@ -426,7 +426,7 @@ func TestConnectToAnotherServerResendsHistory(t *testing.T) {
 	}
 	var meta connectMeta
 	raw, _ := os.ReadFile(filepath.Join(runs[0], "meta.json"))
-	if err := json.Unmarshal(raw, &meta); err != nil || meta.URL != oldURL || meta.Mode != "remote" || meta.RemoteServer == nil || meta.RemoteServer.ID != oldID ||
+	if err := json.Unmarshal(raw, &meta); err != nil || meta.URL != oldURL || meta.Mode != "remote" || meta.Bank != config.DefaultBank || meta.RemoteServer == nil || meta.RemoteServer.ID != oldID ||
 		meta.RetainSince == nil || !meta.RetainSince.Equal(since) {
 		t.Errorf("meta.json %v:\n%s", err, raw)
 	}

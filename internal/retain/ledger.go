@@ -43,6 +43,10 @@ type TurnEntry struct {
 	// Provisional: decided without the evidence (a transcript behind its
 	// report, unreadable, or no time left): a later reader decides again.
 	Provisional bool `json:"provisional,omitempty"`
+	// Gone: a directory of the turn no longer existed when it was
+	// recorded, so its Base is today's guess, no proof of how the turn was
+	// filed when it ran (filedTurns leaves it out).
+	Gone bool `json:"gone,omitempty"`
 }
 
 // Subagent says whether e is a subagent's report.
@@ -519,6 +523,18 @@ func (f *Flusher) recordTurns(sid, path string, force bool) []TurnEntry {
 			starts = append(starts, i)
 		}
 	}
+	var gone map[string]bool // read once a turn is complete
+	goneIn := func(turn []transcript.Record) bool {
+		if gone == nil {
+			gone = goneDirs(recs)
+		}
+		for _, r := range turn {
+			if gone[r.CWD] {
+				return true
+			}
+		}
+		return false
+	}
 	var repos *attribution.Repos
 	var out []TurnEntry
 	advance := func(last transcript.Record) {
@@ -550,7 +566,10 @@ func (f *Flusher) recordTurns(sid, path string, force bool) []TurnEntry {
 		if repos == nil {
 			repos, _ = a.repos(st.Launch, path) // no deadline in a flush
 		}
-		e := TurnEntry{Session: sid, Turn: turn[0].UUID, At: turn[0].Timestamp.UTC(), Base: baseOf(turn, attrs)}
+		// A turn of a directory removed since is marked: today's rules can
+		// no longer say it was retained when it ran, and a resync takes a
+		// recorded turn as that proof (keepGoneOut).
+		e := TurnEntry{Session: sid, Turn: turn[0].UUID, At: turn[0].Timestamp.UTC(), Base: baseOf(turn, attrs), Gone: goneIn(turn)}
 		e.Applied = e.Base
 		e.Votes = attribution.Tally(attribution.Calls(turn, st.Launch, a.Resolver.Home()), repos)
 		e.Mentions = attribution.Mentions(attribution.PromptText(turn[0]), a.names(repos.Launch(), st.Names, e.Votes))
@@ -686,7 +705,8 @@ func (a Attributor) Turns(since time.Time) ([]TurnEntry, error) {
 // filedTurns is what this PC recorded of session sid's main turns as they
 // were filed: by its prompt record's uuid, the project each turn was filed
 // under (the last record of a turn wins). Only turns retained whole are
-// recorded; none when the ledger is off or unreadable.
+// recorded, and a turn recorded once a directory of it was gone is left
+// out; none when the ledger is off or unreadable.
 func (a Attributor) filedTurns(sid string) map[string]string {
 	out := map[string]string{}
 	if a.Dir == "" || !session.ValidID(sid) {
@@ -702,7 +722,7 @@ func (a Attributor) filedTurns(sid string) map[string]string {
 	sc.Buffer(make([]byte, 64<<10), 4<<20)
 	for sc.Scan() {
 		var e TurnEntry
-		if json.Unmarshal(sc.Bytes(), &e) == nil && e.Turn != "" && e.Base != "" && !e.Subagent() {
+		if json.Unmarshal(sc.Bytes(), &e) == nil && e.Turn != "" && e.Base != "" && !e.Subagent() && !e.Gone {
 			out[e.Turn] = e.Base
 		}
 	}

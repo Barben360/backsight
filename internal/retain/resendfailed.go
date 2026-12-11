@@ -117,6 +117,25 @@ func (f *Flusher) planFailedSession(sid, path string, docs []hindsight.DocumentI
 	}
 	attrs := f.attribute(sid, recs, attr{})
 	gone, why, held := f.goneFiledAsBefore(sid, recs, attrs, nil)
+	var release []string
+	if f.Release[sid] {
+		// Those held now (as a resync would hold them without the
+		// release) go under today's rules, unless their project is kept
+		// out today; one held later is not released.
+		g := *f
+		g.Release = nil
+		heldAttrs := g.attribute(sid, recs, attr{})
+		g.keepGoneOut(sid, recs, heldAttrs, func() bool { return true })
+		for _, r := range recs {
+			if heldAttrs[r.End].why == keptOutGone {
+				release = append(release, r.UUID)
+			}
+		}
+		if v := f.keepGoneOut(sid, recs, attrs, func() bool { return true }); len(v.today) > 0 {
+			return nil, HeldKeptOutToday + " (" + strings.Join(v.today, "; ") + ")"
+		}
+		why = ""
+	}
 	var named map[string]string
 	if p := f.NameGone[sid]; why != "" && p != "" {
 		// the user named a project: the directories held go under it, each
@@ -138,7 +157,7 @@ func (f *Flusher) planFailedSession(sid, path string, docs []hindsight.DocumentI
 			return nil, HeldElsewhere
 		}
 	}
-	r := &Resend{Session: sid, Transcript: path, Reason: ResendFailed, Documents: []string{}, Projects: []string{}, Gone: gone, Named: named}
+	r := &Resend{Session: sid, Transcript: path, Reason: ResendFailed, Documents: []string{}, Projects: []string{}, Gone: gone, Named: named, Release: release}
 	for _, d := range docs {
 		r.Documents = append(r.Documents, d.ID)
 	}

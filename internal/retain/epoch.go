@@ -508,9 +508,11 @@ type dropped struct {
 
 func droppedPath(cursorDir, sid string) string { return filepath.Join(cursorDir, sid+".dropped") }
 
-func (f *Flusher) loadDropped(sid string) dropped {
+func (f *Flusher) loadDropped(sid string) dropped { return droppedIn(f.Dirs.CursorsDir(), sid) }
+
+func droppedIn(cursorDir, sid string) dropped {
 	d := dropped{Records: map[string]bool{}}
-	raw, err := os.ReadFile(droppedPath(f.Dirs.CursorsDir(), sid))
+	raw, err := os.ReadFile(droppedPath(cursorDir, sid))
 	if err == nil {
 		_ = json.Unmarshal(raw, &d)
 	}

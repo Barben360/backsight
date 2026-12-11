@@ -143,7 +143,7 @@ const (
 // sessions, notes and recall. A server-only host (server.role = "server")
 // has none: each reads "not a client" there.
 var ClientChecks = []string{"attribution", "backfill", "backsight-toml", "client", "feedback-journal", "feedback-ledger", "feedback-shared", "latency", "learning", "machines-share", "metrics-index", "noise-headless", "noise-subagent",
-	"noise-transverse", "notes", "own-owners", "recall", "reference", "remotes", "replace-unconfirmed", "restore-epoch", "retention", "searches", "server-reach", "split-session", "states-check", "transcripts",
+	"noise-transverse", "notes", "own-owners", "recall", "reference", "remotes", "replace-unconfirmed", "restore-epoch", "resync-held", "retention", "searches", "server-reach", "split-session", "states-check", "transcripts",
 	"transverse-keyword", "usage", "version-skew", "writes"}
 
 // Run performs every check in a fixed order.
@@ -254,6 +254,7 @@ func Run(ctx context.Context, env Env) Report {
 	now := nowFn
 	add(checkSplit(env.Dirs))
 	add(checkReplaceUnconfirmed(env.Dirs, bank.failed, now()))
+	add(checkResyncHeld(env.Dirs))
 	add(checkDisk(env))
 	add(checkReference(ref, refErr))
 	add(checkRetention(loc, env.ManagedDir))

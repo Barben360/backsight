@@ -182,7 +182,7 @@ func TestResendFailedSendsAHeldSessionUnderTheProjectNamed(t *testing.T) {
 	home := heldGoneSession(t)
 	d := pathsOf(home)
 	code, out, _ := run(t, "retain", "resend-failed", "--plan")
-	if code != output.OK || !strings.Contains(out, "left alone: session settled (directory gone") || !strings.Contains(out, "backsight retain resend-failed --since 2026-09-24 --session <id> --project <name>") {
+	if code != output.OK || !strings.Contains(out, "left alone: session settled (directory gone") || !strings.Contains(out, "--session <id> --release-held sends them under today's rules; --session <id> --project <name>") {
 		t.Fatalf("held: exit %d\n%s", code, out)
 	}
 	code, out, errOut := run(t, "retain", "resend-failed", "--plan", "--session", "settled", "--project", "ledger")
@@ -300,6 +300,94 @@ func TestResendFailedDismissesASession(t *testing.T) {
 	}
 }
 
+// A session a resync held back for a removed directory's turns (issue
+// 448) is named like a failed one, with no failure: --plan lists it, left
+// alone for that directory, and --session takes it, to dismiss it (or
+// name a project). Before it is held, --session refuses it.
+func TestResendFailedNamesASessionAResyncHeldBack(t *testing.T) {
+	home := heldGoneSession(t)
+	fakeOperations = nil
+	d := pathsOf(home)
+	if code, _, errOut := run(t, "retain", "resend-failed", "--plan", "--session", "settled", "--dismiss"); code != output.Usage || !strings.Contains(errOut, "--session settled") {
+		t.Fatalf("not held yet: exit %d\n%s", code, errOut)
+	}
+	if err := retain.RecordGoneHeld(d.State, "settled", time.Date(2026, 10, 24, 10, 20, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ := run(t, "retain", "resend-failed", "--plan")
+	if code != output.OK || !strings.Contains(out, "0 failed retain(s) on the server, 0 part(s) given up on this PC, 1 session(s) whose turns of a removed directory were held back; 1 session(s) named") ||
+		!strings.Contains(out, "left alone: session settled (directory gone") {
+		t.Fatalf("plan: exit %d\n%s", code, out)
+	}
+	if code, out, _ := run(t, "retain", "resend-failed", "--session", "settled", "--dismiss"); code != output.OK || !strings.Contains(out, "dismissed session settled") {
+		t.Fatalf("dismiss: exit %d\n%s", code, out)
+	}
+	// dismissed, it is no longer recorded as held
+	if m, err := retain.GoneHeld(d.State); err != nil || len(m) != 0 {
+		t.Errorf("still recorded as held: %v %v", m, err)
+	}
+	if code, out, _ := run(t, "retain", "resend-failed", "--plan"); code != output.OK || !strings.Contains(out, "0 session(s) named") || strings.Contains(out, "left alone") {
+		t.Errorf("after: exit %d\n%s", code, out)
+	}
+}
+
+// A session held back for a removed directory's turns goes with
+// --release-held, those turns under today's rules: the plan says so and
+// records nothing; applied, the release is recorded for the flush that
+// sends it again, and the session is no longer named as held. Refused,
+// nothing changed, while the turns' project is kept out of memory.
+func TestResendFailedReleasesAHeldSession(t *testing.T) {
+	home := heldGoneSession(t)
+	d := pathsOf(home)
+	// nothing on this PC says its turn was sent: a resync holds it
+	if err := os.RemoveAll(d.SentIndexDir()); err != nil {
+		t.Fatal(err)
+	}
+	if err := retain.RecordGoneHeld(d.State, "settled", time.Date(2026, 10, 24, 10, 20, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	cfg := d.ConfigFile()
+	raw, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// another directory named billing, excluded: the project is kept out
+	other := filepath.Join(home, "elsewhere", "billing")
+	_ = os.MkdirAll(other, 0o700)
+	if err := os.WriteFile(cfg, []byte(string(raw)+"\n[privacy]\nexclude_paths = ["+testtool.TOMLStr(other)+"]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"--plan"}, {"--answer", "resend=yes"}} {
+		code, out, errOut := run(t, append([]string{"retain", "resend-failed", "--session", "settled", "--release-held"}, args...)...)
+		if code != output.Usage || !strings.Contains(errOut, "kept out of memory") {
+			t.Errorf("%v, kept out today: exit %d\n%s%s", args, code, out, errOut)
+		}
+	}
+	if m, _ := retain.ReleasedHeld(d.State); len(m) != 0 || len(deletedDocs()) != 0 {
+		t.Fatalf("a refused release changed: %v, deleted %v", m, deletedDocs())
+	}
+	if err := os.WriteFile(cfg, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := run(t, "retain", "resend-failed", "--plan", "--session", "settled", "--release-held")
+	if code != output.OK || !strings.Contains(out, "send again session settled: 1 record(s) to billing") || strings.Contains(out, "left alone") {
+		t.Fatalf("plan: exit %d\n%s%s", code, out, errOut)
+	}
+	if m, _ := retain.ReleasedHeld(d.State); len(m) != 0 {
+		t.Fatalf("--plan recorded a release: %v", m)
+	}
+	code, out, errOut = run(t, "retain", "resend-failed", "--session", "settled", "--release-held", "--answer", "resend=yes")
+	if code != output.OK || !strings.Contains(out, "sent again session settled: 1 record(s) to billing") || len(deletedDocs()) != 1 {
+		t.Fatalf("applied: exit %d, deleted %v\n%s%s", code, deletedDocs(), out, errOut)
+	}
+	if m, err := retain.ReleasedHeld(d.State); err != nil || len(m["settled"]) != 1 {
+		t.Errorf("release not recorded: %v %v", m, err)
+	}
+	if m, err := retain.GoneHeld(d.State); err != nil || len(m) != 0 {
+		t.Errorf("still named as held: %v %v", m, err)
+	}
+}
+
 // --project and --dismiss need --session, which must name a session a
 // failure names; a project kept out of memory is refused; nothing changes.
 func TestResendFailedRefusesBadSessionFlags(t *testing.T) {
@@ -318,6 +406,8 @@ func TestResendFailedRefusesBadSessionFlags(t *testing.T) {
 		"both":                {[]string{"--session", "settled", "--project", "ledger", "--dismiss"}, output.Usage},
 		"forget and dismiss":  {[]string{"--session", "settled", "--forget-project", "--dismiss"}, output.Usage},
 		"forget alone":        {[]string{"--forget-project"}, output.Usage},
+		"release alone":       {[]string{"--release-held"}, output.Usage},
+		"release and project": {[]string{"--session", "settled", "--release-held", "--project", "ledger"}, output.Usage},
 		"dismiss and answer":  {[]string{"--session", "settled", "--dismiss", "--answer", "resend=yes"}, output.Usage},
 		"control in project":  {[]string{"--session", "settled", "--project", "led\x1bger"}, output.Usage},
 		"not a session":       {[]string{"--session", "../x", "--dismiss"}, output.Usage},

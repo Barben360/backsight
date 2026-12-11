@@ -106,6 +106,15 @@ type Flusher struct {
 	// ReportProject names a rebuilt report's project from its directory as
 	// SubagentStop does; nil: Resolver.Project.
 	ReportProject func(cwd string) string
+	// ProjectKeptOut says whether a project is kept out of memory on this
+	// PC today, and why: a resync asks it of a removed directory's records
+	// (keepGoneOut). nil: ExcludedProject of Exclude.
+	ProjectKeptOut func(project string) (bool, string)
+	// Release: the sessions whose held records a re-send's plan sends
+	// under today's rules (retain resend-failed --release-held); nil: none.
+	Release map[string]bool
+	// moved: what connect moved aside, read once (allSends).
+	moved []sends
 	// NameGone names, by session, the project for the removed
 	// directories a failed re-send's plan would hold (retain resend-failed
 	// --project); nil: none.
@@ -304,6 +313,8 @@ func (f *Flusher) flushLocked(ctx context.Context, res Result, sid, path string,
 		if recs, res, done = f.resync(ctx, res, &cur, sid, recs, attrs, opt, now, lostTo); done {
 			return res
 		}
+	} else {
+		cur.GoneOut = cur.keepGoneOut(recs, attrs)
 	}
 
 	if len(recs) == 0 {
@@ -450,11 +461,20 @@ func (f *Flusher) resync(ctx context.Context, res Result, cur *Cursor, sid strin
 	lostOwn := f.loadDropped(sid)
 	cur.Generation = max(cur.Generation, lostOwn.Generation, f.generation(sid))
 	own := func(u string) bool { return ownKey(f.Index, f.Bank, sid, u) != "" }
-	sent := func(u string) bool { return f.Index.Has(u) && (!lostOwn.Records[u] || own(u)) }
+	// a record held for a removed directory, released by the user, is no
+	// fork's copy: its bare uuid does not count (heldKey)
+	free := f.released(sid)
+	sent := func(u string) bool {
+		return f.Index.Has(u) && (!lostOwn.Records[u] || own(u)) && (!free(u) || !hasHeld(f.Index, f.Bank, sid, u))
+	}
 	tombs, err := f.tombstones()
 	if err != nil {
 		return retry(err.Error())
 	}
+	// Before any read, so that a record kept out names no project the
+	// server is asked about, when this PC's records show the session
+	// handled; below, when only the server's documents do.
+	gone := f.keepGoneOut(sid, recs, attrs, func() bool { return f.handledBefore(sid, recs) })
 	known := map[string]serverDoc{}
 	if cur.Home == "" {
 		// No cursor to keep the home from: conversation:<sid> says which
@@ -505,6 +525,9 @@ func (f *Flusher) resync(ctx context.Context, res Result, cur *Cursor, sid strin
 		}
 	}
 	cur.Legacy = pos.legacyUUID
+	if pos.found && len(gone.out) == 0 {
+		gone = f.keepGoneOut(sid, recs, attrs, func() bool { return true })
+	}
 	// Released from quarantine after a first segment the server never
 	// stored: that document is resent whole, from its segment 1.
 	resend := f.pendingMark(sid) == resendMark
@@ -605,6 +628,22 @@ func (f *Flusher) resync(ctx context.Context, res Result, cur *Cursor, sid strin
 		cur.Backfill = true
 		return nil, f.save(res, *cur, Backfill, "started before live retain began; backfill sends it"), true
 	}
+	// Records of a removed directory kept out that would have gone out:
+	// the flushes that follow keep them out until the cursor is past them,
+	// and those held for want of proof name the session (doctor, retain
+	// resend-failed).
+	named := false
+	for _, r := range recs {
+		if gone.out[r.End] {
+			cur.GoneOut = append(cur.GoneOut, r.UUID)
+		}
+		named = named || gone.held[r.End]
+	}
+	if named {
+		if err := RecordGoneHeld(f.Dirs.State, sid, now); err != nil {
+			return retry("the record of the sessions held for a removed directory cannot be written: " + err.Error())
+		}
+	}
 	return recs, res, false
 }
 
@@ -648,8 +687,14 @@ func (f *Flusher) sendRuns(ctx context.Context, res Result, cur Cursor, sid stri
 			// Handled for good: a fork's copy of these records skips them
 			// with the ones already sent (the fork guard's leading run),
 			// instead of sending them or stopping its run there.
-			handled := make([]string, 0, len(run))
+			// A record held for a removed directory gets its held key too,
+			// but not one whose bare uuid already says it was kept out.
+			handled := make([]string, 0, 2*len(run)+1)
+			handled = append(handled, heldKey(f.Bank, sid, "")) // the session's
 			for _, r := range run {
+				if k.reason == keptOutGone && !f.Index.Has(r.UUID) {
+					handled = append(handled, heldKey(f.Bank, sid, r.UUID))
+				}
 				handled = append(handled, r.UUID)
 			}
 			_ = f.Index.Add(handled...)

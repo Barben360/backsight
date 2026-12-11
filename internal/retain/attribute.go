@@ -3,7 +3,6 @@ package retain
 import (
 	"context"
 	"errors"
-	"os"
 	"strconv"
 	"strings"
 
@@ -61,7 +60,8 @@ const keptOutGone = "a removed directory's record this PC never sent"
 // project for (named: a plan's, ahead of the record; goneNames) filed
 // under it: only the records of it this PC provably sent before (the sent
 // index, or the .dropped mark of a re-send) go there, the others are kept
-// out, as they may have been kept out of memory when they ran.
+// out, as they may have been kept out of memory when they ran, unless the
+// user released the session's held records.
 func (f *Flusher) attributeNamed(sid string, recs []transcript.Record, prev attr, named map[string]string) map[int64]attr {
 	type dir struct {
 		name   string
@@ -72,17 +72,7 @@ func (f *Flusher) attributeNamed(sid string, recs []transcript.Record, prev attr
 	}
 	pauses := f.pauses(sid)
 	var name func(string) string // read only once a directory is missing
-	var lost *dropped
-	sentBefore := func(u string) bool {
-		if f.Index != nil && ownKey(f.Index, f.Bank, sid, u) != "" {
-			return true
-		}
-		if lost == nil {
-			d := f.loadDropped(sid)
-			lost = &d
-		}
-		return lost.Records[u]
-	}
+	did, released := f.proofs(sid), f.released(sid)
 	dirs := map[string]dir{}
 	out := make(map[int64]attr, len(recs))
 	for _, r := range recs {
@@ -91,7 +81,7 @@ func (f *Flusher) attributeNamed(sid string, recs []transcript.Record, prev attr
 			d.out, d.why = f.Resolver.OptedOut(r.CWD, f.Exclude)
 			if strings.TrimSpace(r.CWD) != "" {
 				d.name, d.strong = f.Resolver.Named(r.CWD)
-				if fi, err := os.Stat(r.CWD); err != nil || !fi.IsDir() {
+				if goneDir(r.CWD) {
 					if name == nil {
 						name = f.goneNames(sid, named)
 					}
@@ -120,8 +110,13 @@ func (f *Flusher) attributeNamed(sid string, recs []transcript.Record, prev attr
 		}
 		out[r.End] = a
 		prev = a
-		if d.named && !a.out && !sentBefore(r.UUID) {
-			a.out, a.why = true, keptOutGone
+		if d.named && !a.out {
+			switch p := did(r.UUID); {
+			case p == wasOut:
+				a.out, a.why = true, keptOutBefore
+			case p == unproven && !released(r.UUID):
+				a.out, a.why = true, keptOutGone
+			}
 			out[r.End] = a
 		}
 	}
