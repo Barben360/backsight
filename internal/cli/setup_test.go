@@ -1515,7 +1515,7 @@ func TestSetupGeneratesTheBackupIdentity(t *testing.T) {
 		t.Fatalf("exit %d\n%s", code, out)
 	}
 	sec, err := config.LoadSecrets(secretsFile(home))
-	if err != nil || !strings.HasPrefix(sec.BackupIdentity, "AGE-SECRET-KEY-1") {
+	if err != nil || !strings.HasPrefix(sec.BackupIdentity, "AGE-SECRET-KEY-PQ-1") {
 		t.Fatalf("no identity after setup: %v", err)
 	}
 	if strings.Contains(out, sec.BackupIdentity) {
@@ -1525,7 +1525,7 @@ func TestSetupGeneratesTheBackupIdentity(t *testing.T) {
 	// One already there is kept.
 	home, _ = setupMachine(t)
 	withLLMKey(t, home)
-	id, _ := agelib.GenerateX25519Identity()
+	id, _ := agelib.GenerateX25519Identity() //nolint:staticcheck // an install's key from before decision 0097 is kept as it is
 	mine := id.String()
 	if err := config.UpdateSecrets(secretsFile(home), func(s *config.Secrets) error { return s.Set("backup_identity", mine) }); err != nil {
 		t.Fatal(err)

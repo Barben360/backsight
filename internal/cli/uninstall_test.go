@@ -430,7 +430,7 @@ func TestUninstallRefusesWhileBusy(t *testing.T) {
 func TestUninstallPurgeLocalKeepsBackupsAndTheirKey(t *testing.T) {
 	m := installMachine(t)
 	d := pathsOf(m.home)
-	id, _ := agelib.GenerateX25519Identity()
+	id, _ := agelib.GenerateHybridIdentity()
 	_ = config.UpdateSecrets(d.SecretsFile(), func(s *config.Secrets) error { return s.Set("backup_identity", id.String()) })
 	// A backup directory chosen inside the state directory survives too.
 	inState := filepath.Join(d.State, "my-backups", "backsight-1.tar.gz.age")

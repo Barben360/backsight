@@ -29,6 +29,7 @@ client
 gpu
 usage
 backup
+backup-key
 jobs
 feedback-journal
 feedback-ledger

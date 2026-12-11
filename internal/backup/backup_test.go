@@ -46,7 +46,7 @@ func (f fakeDB) Dump(_ context.Context, dst string, tables []string) (map[string
 
 func TestCreateOpenRoundTrip(t *testing.T) {
 	dir := t.TempDir()
-	id, _ := age.GenerateX25519Identity()
+	id, _ := age.GenerateHybridIdentity()
 	at := time.Date(2026, 10, 25, 4, 0, 0, 0, time.UTC)
 	staging := t.TempDir()
 	var dumped string // the clear dump, as afterDump sees it
@@ -77,7 +77,7 @@ func TestCreateOpenRoundTrip(t *testing.T) {
 	if s, _ := os.ReadFile(filepath.Join(out, "secrets.toml")); !strings.Contains(string(s), "s3cr3t-value") {
 		t.Error("secrets not in the archive")
 	}
-	other, _ := age.GenerateX25519Identity()
+	other, _ := age.GenerateHybridIdentity()
 	if _, err := Open(path, []age.Identity{other}, t.TempDir(), nil); err == nil || !strings.Contains(err.Error(), "identity import") {
 		t.Errorf("a wrong identity: %v", err)
 	}
@@ -86,16 +86,82 @@ func TestCreateOpenRoundTrip(t *testing.T) {
 	}
 }
 
+const sshRecipient = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHsKLqeplhpW+uObz5dvMgjz1OxfM/XXUB+VHtZ6isGN"
+
+// Post-quantum recipients are accepted, and so are the classic ones a user
+// configured before (they keep working, doctor warns); a list mixing both
+// is refused with the reason, since age cannot encrypt one file to both.
 func TestRecipients(t *testing.T) {
-	id, _ := age.GenerateX25519Identity()
-	if r, err := Recipients([]string{" " + id.Recipient().String() + " ", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHsKLqeplhpW+uObz5dvMgjz1OxfM/XXUB+VHtZ6isGN"}); err != nil || len(r) != 2 {
-		t.Errorf("%v %v", r, err)
+	pq, _ := age.GenerateHybridIdentity()
+	pq2, _ := age.GenerateHybridIdentity()
+	classic, _ := age.GenerateX25519Identity() //nolint:staticcheck // a classic key a user configured before decision 0097
+	r, err := Recipients([]string{" " + pq.Recipient().String() + " ", pq2.Recipient().String()})
+	if err != nil || len(r) != 2 {
+		t.Fatalf("post-quantum: %v %v", r, err)
+	}
+	// What it parsed encrypts: an archive to them opens with either key.
+	var buf strings.Builder
+	w, err := age.Encrypt(&buf, r...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = w.Write([]byte("x"))
+	_ = w.Close()
+	if _, err := age.Decrypt(strings.NewReader(buf.String()), pq2); err != nil {
+		t.Errorf("the second recipient cannot read it: %v", err)
+	}
+	if r, err := Recipients([]string{classic.Recipient().String(), sshRecipient}); err != nil || len(r) != 2 {
+		t.Errorf("classic: %v %v", r, err)
+	}
+	_, err = Recipients([]string{pq.Recipient().String(), classic.Recipient().String()})
+	if err == nil || !strings.Contains(err.Error(), "post-quantum") || !strings.Contains(err.Error(), "both") {
+		t.Errorf("a post-quantum and an age1 recipient: %v", err)
+	}
+	if _, err := Recipients([]string{sshRecipient, pq.Recipient().String()}); err == nil || !strings.Contains(err.Error(), "post-quantum") {
+		t.Errorf("an SSH and a post-quantum recipient: %v", err)
+	}
+	// A damaged post-quantum recipient is refused without quoting its
+	// 1,960 characters.
+	bad := pq.Recipient().String()[:1500]
+	if _, err := Recipients([]string{bad}); err == nil || strings.Contains(err.Error(), bad) || !strings.Contains(err.Error(), bad[:20]) {
+		t.Errorf("a damaged recipient: %v", err)
 	}
 	if _, err := Recipients([]string{"not-a-key"}); err == nil {
 		t.Error("a bad recipient is refused")
 	}
 	if _, err := Recipients(nil); err == nil {
 		t.Error("no recipient is refused")
+	}
+}
+
+// backup_identity is an age identity list: the current key first, the ones
+// it replaced after it; every one of them decrypts.
+func TestIdentities(t *testing.T) {
+	pq, _ := age.GenerateHybridIdentity()
+	old, _ := age.GenerateX25519Identity() //nolint:staticcheck // the identity of an install from before decision 0097
+	ids, err := Identities(pq.String() + "\n" + old.String() + "\n")
+	if err != nil || len(ids) != 2 {
+		t.Fatalf("%d %v", len(ids), err)
+	}
+	if got := RecipientOf(ids[0]); got != pq.Recipient().String() || !PostQuantum(got) {
+		t.Errorf("the current key's recipient: %.20s", got)
+	}
+	if got := RecipientOf(ids[1]); got != old.Recipient().String() || PostQuantum(got) {
+		t.Errorf("the old key's recipient: %.20s", got)
+	}
+	if ids, err := Identities("  " + old.String() + "  "); err != nil || len(ids) != 1 || RecipientOf(ids[0]) != old.Recipient().String() {
+		t.Errorf("one classic key with spaces: %v %v", ids, err)
+	}
+	for _, v := range []string{"", "\n\n", pq.String() + "\nAGE-SECRET-KEY-1NOTAKEY"} {
+		_, err := Identities(v)
+		if err == nil {
+			t.Errorf("%q accepted", v)
+		} else if strings.Contains(err.Error(), "AGE-SECRET-KEY") {
+			t.Errorf("the error quotes a key: %v", err)
+		}
+	}
+	if PostQuantum(sshRecipient) || PostQuantum("age1qqq") || !PostQuantum(" age1pq1xyz") {
+		t.Error("PostQuantum")
 	}
 }
 
@@ -259,7 +325,7 @@ func baseNames(paths []string) []string {
 // backups that still hold what it deletes.
 func TestBeforeListsAnArchiveInProgress(t *testing.T) {
 	dir := t.TempDir()
-	id, _ := age.GenerateX25519Identity()
+	id, _ := age.GenerateHybridIdentity()
 	at := time.Date(2026, 10, 25, 4, 0, 0, 0, time.UTC)
 	final := filepath.Join(dir, Name(at))
 	var during []Entry
@@ -317,7 +383,7 @@ func TestDeadVerifiesAreRemoved(t *testing.T) {
 		}
 	}
 	plant()
-	id, _ := age.GenerateX25519Identity()
+	id, _ := age.GenerateHybridIdentity()
 	if _, _, err := Create(context.Background(), fakeDB{dump: "PGDMP"}, t.TempDir(), staging, Manifest{CreatedAt: time.Now()}, nil, []age.Recipient{id.Recipient()}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -344,7 +410,7 @@ type entry struct {
 }
 
 // forge writes an archive with arbitrary entries, encrypted to id.
-func forge(t *testing.T, id *age.X25519Identity, entries []entry) string {
+func forge(t *testing.T, id *age.HybridIdentity, entries []entry) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "forged.tar.gz.age")
 	f, _ := os.Create(path)
@@ -373,7 +439,7 @@ func manifestJSON(format int, dump string) string {
 
 // Open refuses what a forged or damaged archive could carry.
 func TestOpenRefusesHostileArchives(t *testing.T) {
-	id, _ := age.GenerateX25519Identity()
+	id, _ := age.GenerateHybridIdentity()
 	ok := []entry{{name: "manifest.json", body: manifestJSON(1, "PGDMP")}, {name: "db.dump", body: "PGDMP"}}
 	if _, err := Open(forge(t, id, ok), []age.Identity{id}, t.TempDir(), nil); err != nil {
 		t.Fatalf("a well-formed archive: %v", err)
@@ -409,7 +475,7 @@ func TestOpenRefusesHostileArchives(t *testing.T) {
 // fails the backup and leaves no archive.
 func TestCreateStopsWhenAfterDumpFails(t *testing.T) {
 	dir := t.TempDir()
-	id, _ := age.GenerateX25519Identity()
+	id, _ := age.GenerateHybridIdentity()
 	_, _, err := Create(context.Background(), fakeDB{dump: "PGDMP"}, dir, t.TempDir(), Manifest{CreatedAt: time.Now()}, nil, []age.Recipient{id.Recipient()},
 		func(string) error { return os.ErrPermission })
 	if !errors.Is(err, os.ErrPermission) {

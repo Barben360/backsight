@@ -378,7 +378,7 @@ func questionIDs(env uninstallEnvelope) []string {
 func TestUninstallPurgeLocalAsksFirst(t *testing.T) {
 	m := installMachine(t)
 	d := pathsOf(m.home)
-	id, _ := agelib.GenerateX25519Identity()
+	id, _ := agelib.GenerateHybridIdentity()
 	_ = config.UpdateSecrets(d.SecretsFile(), func(s *config.Secrets) error { return s.Set("backup_identity", id.String()) })
 	// A recipient set since: older archives still open only with the identity.
 	configure(t, m.home, "[backup]\nrecipient = "+strconvQuote(id.Recipient().String()))
@@ -467,6 +467,10 @@ func TestUninstallPurgeLocalKeepsForeignStateEntries(t *testing.T) {
 		_ = os.WriteFile(filepath.Join(d.State, n), []byte("{}\n"), 0o600)
 	}
 	_ = os.WriteFile(d.FamiliesFile(), []byte("{}"), 0o600)
+	// The copy backup identity rotate keeps of secrets.toml holds the same
+	// keys: it goes with it.
+	rotated := d.SecretsFile() + ".bak-20261210T093000Z"
+	_ = os.WriteFile(rotated, []byte("api_key = \"fakevalue1\"\n"), 0o600)
 	_ = os.MkdirAll(filepath.Join(d.FeedbackDir(), "turns"), 0o700)
 	_ = os.WriteFile(filepath.Join(d.FeedbackDir(), "journal-2026-10.jsonl"), []byte("{}\n"), 0o600)
 	// The ledger database, its companions and a side file beside a newer one.
@@ -488,7 +492,7 @@ func TestUninstallPurgeLocalKeepsForeignStateEntries(t *testing.T) {
 	if code != output.OK {
 		t.Fatalf("exit %d\n%s", code, out)
 	}
-	for _, p := range []string{d.IndexDir(), d.MetricsDir(), d.DashboardDir()} {
+	for _, p := range []string{d.IndexDir(), d.MetricsDir(), d.DashboardDir(), rotated} {
 		if onDisk(p) {
 			t.Errorf("not purged: %s", p)
 		}

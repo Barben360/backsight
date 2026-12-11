@@ -74,9 +74,56 @@ const prefix, suffix = "backsight-", ".tar.gz.age"
 // Name is the archive file name for a backup taken at t.
 func Name(t time.Time) string { return prefix + t.UTC().Format("20060102T150405Z") + suffix }
 
-// Recipients parses age (age1…) and SSH (ssh-ed25519, ssh-rsa) recipients.
+// Identities parses backup_identity (decision 0097): an age identity list,
+// one key per line (classic AGE-SECRET-KEY-1… or hybrid
+// AGE-SECRET-KEY-PQ-1…), the current key first and the ones it replaced
+// after it. Every one of them decrypts. Its errors never quote a key.
+func Identities(value string) ([]age.Identity, error) {
+	var lines []string
+	for _, l := range strings.Split(value, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			lines = append(lines, l)
+		}
+	}
+	if len(lines) == 0 {
+		return nil, errors.New("no age identity")
+	}
+	ids, err := age.ParseIdentities(strings.NewReader(strings.Join(lines, "\n")))
+	if err != nil {
+		// ParseIdentities names the line, never the key.
+		return nil, err
+	}
+	return ids, nil
+}
+
+// RecipientOf is the public recipient of an identity Identities returns
+// ("" for another kind).
+func RecipientOf(id age.Identity) string {
+	switch i := id.(type) {
+	case *age.HybridIdentity:
+		return i.Recipient().String()
+	case *age.X25519Identity:
+		return i.Recipient().String()
+	}
+	return ""
+}
+
+// PostQuantum reports whether a recipient is post-quantum (age1pq1…): an
+// archive encrypted to it stays confidential against a future quantum
+// computer, one to a classic age1… or SSH key may not.
+func PostQuantum(recipient string) bool {
+	return strings.HasPrefix(strings.TrimSpace(recipient), "age1pq1")
+}
+
+// Recipients parses age (age1pq1… post-quantum, age1… classic) and SSH
+// (ssh-ed25519, ssh-rsa) recipients.
+// A classic recipient a user configured keeps working (decision 0097:
+// refusing it would stop every backup; doctor's backup-key check warns).
+// age cannot encrypt one file to both kinds, so a list mixing them is
+// refused here, before anything is dumped.
 func Recipients(lines []string) ([]age.Recipient, error) {
 	var out []age.Recipient
+	pq, classic := 0, 0
 	for _, l := range lines {
 		l = strings.TrimSpace(l)
 		if l == "" {
@@ -84,20 +131,39 @@ func Recipients(lines []string) ([]age.Recipient, error) {
 		}
 		var r age.Recipient
 		var err error
-		if strings.HasPrefix(l, "ssh-") {
-			r, err = agessh.ParseRecipient(l)
-		} else {
-			r, err = age.ParseX25519Recipient(l)
+		switch {
+		case PostQuantum(l):
+			r, err = age.ParseHybridRecipient(l)
+			pq++
+		case strings.HasPrefix(l, "ssh-"):
+			r, err = agessh.ParseRecipient(l) //nolint:staticcheck // a classic recipient the user configured keeps working (decision 0097)
+			classic++
+		default:
+			r, err = age.ParseX25519Recipient(l) //nolint:staticcheck // a classic recipient the user configured keeps working (decision 0097)
+			classic++
 		}
 		if err != nil {
-			return nil, fmt.Errorf("backup recipient %q: %w", l, err)
+			// age quotes the recipient whole: a post-quantum one is about
+			// 1,960 characters.
+			return nil, fmt.Errorf("backup recipient %q: %s", short(l), strings.ReplaceAll(err.Error(), l, short(l)))
 		}
 		out = append(out, r)
 	}
 	if len(out) == 0 {
 		return nil, errors.New("no backup recipient")
 	}
+	if pq > 0 && classic > 0 {
+		return nil, fmt.Errorf("backup.recipient mixes %d post-quantum recipient(s) (age1pq1…) with %d classic one(s) (age1…, ssh-…): age cannot encrypt one file to both, so keep only the post-quantum ones", pq, classic)
+	}
 	return out, nil
+}
+
+// short is a recipient cut for a message: its start names it.
+func short(r string) string {
+	if len(r) <= 40 {
+		return r
+	}
+	return r[:40] + "…"
 }
 
 // Create dumps the database and writes the encrypted archive and its

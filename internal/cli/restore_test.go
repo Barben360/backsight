@@ -467,7 +467,7 @@ func TestRestoreRefusals(t *testing.T) {
 			return []string{writeArchive(t, home, backup.Manifest{HindsightImage: server.HindsightImage, Bank: "claude-memory"})}
 		}},
 		{"identity that does not decrypt it", output.Usage, "--identity", func(t *testing.T, _, archive string) []string {
-			other, _ := agelib.GenerateX25519Identity()
+			other, _ := agelib.GenerateHybridIdentity()
 			f := filepath.Join(t.TempDir(), "key.txt")
 			_ = os.WriteFile(f, []byte(other.String()+"\n"), 0o600)
 			return []string{archive, "--identity", f}
@@ -522,13 +522,17 @@ func TestRestoreRefusals(t *testing.T) {
 func writeArchive(t *testing.T, home string, m backup.Manifest) string {
 	t.Helper()
 	sec, _ := config.LoadSecrets(secretsFile(home))
-	id, err := agelib.ParseX25519Identity(sec.BackupIdentity)
+	ids, err := backup.Identities(sec.BackupIdentity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipients, err := backup.Recipients([]string{backup.RecipientOf(ids[0])})
 	if err != nil {
 		t.Fatal(err)
 	}
 	m.CreatedAt = time.Date(2026, 10, 24, 4, 0, 0, 0, time.UTC)
 	dir := t.TempDir()
-	path, _, err := backup.Create(context.Background(), server.DB{Compose: composeFor(config.Config{})}, dir, t.TempDir(), m, nil, []agelib.Recipient{id.Recipient()}, nil)
+	path, _, err := backup.Create(context.Background(), server.DB{Compose: composeFor(config.Config{})}, dir, t.TempDir(), m, nil, recipients, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

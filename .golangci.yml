@@ -31,15 +31,6 @@ linters:
       - path-except: _test\.go$
         linters:
           - forbidigo
-      # age 1.4.0 deprecates its classic keys (X25519, SSH) for not being
-      # post-quantum. backsight keeps them: the backup identity it generates
-      # and the recipients users configure are X25519 or SSH, existing
-      # backups are encrypted to them, and age cannot mix post-quantum and
-      # classic recipients in one file. Moving to post-quantum keys is a
-      # design change tracked in its own issue; drop this rule with it.
-      - linters:
-          - staticcheck
-        text: 'SA1019: filippo\.io/age(/agessh)?\.\w+ is deprecated: (X25519|SSH) keys are not post-quantum\.'
 formatters:
   enable:
     - gofmt

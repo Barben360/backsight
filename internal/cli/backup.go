@@ -46,6 +46,8 @@ func newBackupCmd(e *env) *cobra.Command {
 // identities this machine can decrypt with. Without a configured
 // recipient, an identity is generated once into secrets.toml (decision
 // 0023: shown with `backup identity show`, to keep elsewhere).
+// backup_identity lists every key, the current one first (decision 0097):
+// all of them decrypt, the first one's recipient encrypts.
 func backupKeys(d paths.Dirs, cfg config.Config, sec config.Secrets, create bool) ([]agelib.Recipient, []string, []agelib.Identity, error) {
 	var lines []string
 	if cfg.Backup.Recipient != "" {
@@ -68,13 +70,13 @@ func backupKeys(d paths.Dirs, cfg config.Config, sec config.Secrets, create bool
 		sec.BackupIdentity = fresh.BackupIdentity
 	}
 	if sec.BackupIdentity != "" {
-		id, err := agelib.ParseX25519Identity(sec.BackupIdentity)
+		parsed, err := backup.Identities(sec.BackupIdentity)
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("backup_identity in secrets.toml: %w", err)
 		}
-		ids = append(ids, id)
+		ids = append(ids, parsed...)
 		if len(lines) == 0 {
-			lines = []string{id.Recipient().String()}
+			lines = []string{backup.RecipientOf(parsed[0])}
 		}
 	}
 	recipients, err := backup.Recipients(lines)
@@ -85,10 +87,10 @@ func backupKeys(d paths.Dirs, cfg config.Config, sec config.Secrets, create bool
 }
 
 // ensureBackupIdentity generates the backup identity into secrets.toml
-// when it has none (setup, the first backup); one set meanwhile is kept,
-// never replaced. made reports a new one.
+// when it has none (setup, the first backup): a post-quantum one (decision
+// 0097). One set meanwhile is kept, never replaced. made reports a new one.
 func ensureBackupIdentity(d paths.Dirs) (made bool, err error) {
-	id, err := agelib.GenerateX25519Identity()
+	id, err := agelib.GenerateHybridIdentity()
 	if err != nil {
 		return false, err
 	}
@@ -100,6 +102,34 @@ func ensureBackupIdentity(d paths.Dirs) (made bool, err error) {
 		return s.Set("backup_identity", id.String())
 	})
 	return made, err
+}
+
+// secretsRead is secrets.toml as one read gave it: parsed, and its bytes
+// (nil when the file does not exist).
+type secretsRead struct {
+	sec config.Secrets
+	raw []byte
+}
+
+// lockedSecrets reads secrets.toml for a backup, under the maintenance
+// lock the caller holds, generating the backup identity first when the
+// backups need one and it has none.
+func lockedSecrets(d paths.Dirs, cfg config.Config) (secretsRead, error) {
+	read := func() (secretsRead, error) {
+		sec, raw, err := config.LoadSecretsRaw(d.SecretsFile())
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return secretsRead{}, &output.Error{Code: output.Blocked, Message: err.Error()}
+		}
+		return secretsRead{sec: sec, raw: raw}, nil
+	}
+	r, err := read()
+	if err != nil || r.sec.BackupIdentity != "" || cfg.Backup.Recipient != "" {
+		return r, err
+	}
+	if _, err := ensureBackupIdentity(d); err != nil {
+		return r, err
+	}
+	return read()
 }
 
 type backupCreateResult struct {
@@ -210,7 +240,15 @@ func createBackup(ctx context.Context, safety *safetyCopy) (backupCreateResult, 
 		defer release()
 		afterDump = func(string) error { release(); return nil }
 	}
-	recipients, lines, _, err := backupKeys(d, cfg, sec, true)
+	// The keys and the archived secrets.toml come from one read made under
+	// the lock: a key changed since the start (a rotate, an import while the
+	// bank config was read) cannot leave an archive encrypted to the old
+	// key that holds the new one.
+	rawSecrets, err := lockedSecrets(d, cfg)
+	if err != nil {
+		return res, err
+	}
+	recipients, lines, _, err := backupKeys(d, cfg, rawSecrets.sec, false)
 	if err != nil {
 		return res, err
 	}
@@ -223,7 +261,10 @@ func createBackup(ctx context.Context, safety *safetyCopy) (backupCreateResult, 
 	if bankConfig != nil {
 		extras["bank-config.json"] = bankConfig
 	}
-	files := map[string]string{"config.toml": d.ConfigFile(), "secrets.toml": d.SecretsFile(), "state.json": d.StateFile()}
+	if rawSecrets.raw != nil {
+		extras["secrets.toml"] = rawSecrets.raw
+	}
+	files := map[string]string{"config.toml": d.ConfigFile(), "state.json": d.StateFile()}
 	if rt.Kind() == "docker" { // the native server has no compose file (ruling R26)
 		files["compose.override.yaml"] = filepath.Join(cfg.Server.ComposeDir, "compose.override.yaml")
 	}
@@ -560,10 +601,14 @@ func newBackupIdentityCmd(e *env) *cobra.Command {
 			// The key alone on stdout, the advice on stderr: a pipe gets the
 			// key and nothing else.
 			fmt.Fprintln(e.stdout, sec.BackupIdentity)
-			fmt.Fprintln(e.stderr, "Keep it somewhere safe and apart from this machine: without it the backups cannot be read.")
+			if strings.Contains(sec.BackupIdentity, "\n") {
+				fmt.Fprintln(e.stderr, "The first line is the current key; the others read the backups made before it. Keep them all somewhere safe and apart from this machine: without them the backups cannot be read.")
+			} else {
+				fmt.Fprintln(e.stderr, "Keep it somewhere safe and apart from this machine: without it the backups cannot be read.")
+			}
 			return nil
 		},
-	}, lookPlain), importCmd)
+	}, lookPlain), importCmd, newBackupIdentityRotateCmd(e))
 	return cmd
 }
 
@@ -571,7 +616,7 @@ func newBackupIdentityImportCmd(e *env) *cobra.Command {
 	var force bool
 	c := &cobra.Command{
 		Use:   "import [file|-]",
-		Short: "Store a backup identity (age) in secrets.toml, from a file or stdin",
+		Short: "Store a backup identity (age, one key or several) in secrets.toml, from a file or stdin",
 		Args:  usageArgs(cobra.MaximumNArgs(1)),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			d, _, err := machine()
@@ -587,13 +632,27 @@ func newBackupIdentityImportCmd(e *env) *cobra.Command {
 			if err != nil {
 				return blocked(err)
 			}
-			var key string
-			for _, l := range strings.Split(string(raw), "\n") {
-				if l = strings.TrimSpace(l); strings.HasPrefix(l, "AGE-SECRET-KEY-") {
-					key = l
+			// Every key, in its order: backup identity show prints the
+			// current one first, then the ones that read older backups.
+			// Keys may share a line, separated by any space; a bad one is
+			// named by its line in the input, never quoted.
+			var keys []string
+			for i, l := range strings.Split(string(raw), "\n") {
+				if strings.HasPrefix(strings.TrimSpace(l), "#") {
+					continue
+				}
+				for _, w := range strings.Fields(l) {
+					if !strings.HasPrefix(w, "AGE-SECRET-KEY-") {
+						continue
+					}
+					if _, err := backup.Identities(w); err != nil {
+						return &output.Error{Code: output.Usage, Message: fmt.Sprintf("line %d of the input holds a key that is not a valid age identity (%s)", i+1, strings.TrimPrefix(err.Error(), "error at line 1: "))}
+					}
+					keys = append(keys, w)
 				}
 			}
-			if _, err := agelib.ParseX25519Identity(key); err != nil {
+			key := strings.Join(keys, "\n")
+			if len(keys) == 0 {
 				return &output.Error{Code: output.Usage, Message: "no age identity (AGE-SECRET-KEY-…) in the input"}
 			}
 			err = config.UpdateSecrets(d.SecretsFile(), func(s *config.Secrets) error {
@@ -614,6 +673,107 @@ func newBackupIdentityImportCmd(e *env) *cobra.Command {
 	}
 	c.Flags().BoolVar(&force, "force", false, "replace a different identity already set")
 	return c
+}
+
+type backupRotateResult struct {
+	Rotated bool   `json:"rotated"`
+	Reason  string `json:"reason,omitempty"` // why nothing changed
+	Copy    string `json:"secrets_copy,omitempty"`
+	Kept    int    `json:"older_keys,omitempty"` // the keys kept to read older backups
+}
+
+// errNoRotation stops the secrets rewrite: there is nothing to rotate.
+type errNoRotation struct{ reason string }
+
+func (e errNoRotation) Error() string { return e.reason }
+
+// rotateBackupIdentity puts a new post-quantum key first in backup_identity
+// and keeps the previous keys after it, to read the older backups
+// (decision 0097). secrets.toml is first copied to secrets.toml.bak-<ts>.
+// A current key already post-quantum, or no key, changes nothing.
+func rotateBackupIdentity(d paths.Dirs, at time.Time) (backupRotateResult, error) {
+	var res backupRotateResult
+	fresh, err := agelib.GenerateHybridIdentity()
+	if err != nil {
+		return res, err
+	}
+	cp := d.SecretsFile() + ".bak-" + at.UTC().Format("20060102T150405Z")
+	err = config.UpdateSecretsWithCopy(d.SecretsFile(), cp, func(s *config.Secrets) error {
+		if s.BackupIdentity == "" {
+			return errNoRotation{"no backup identity yet: the first backup makes a post-quantum one"}
+		}
+		ids, err := backup.Identities(s.BackupIdentity)
+		if err != nil {
+			return &output.Error{Code: output.Usage, Message: "backup_identity in secrets.toml: " + err.Error()}
+		}
+		if backup.PostQuantum(backup.RecipientOf(ids[0])) {
+			return errNoRotation{"the backup key is already post-quantum"}
+		}
+		var keys []string
+		for _, l := range strings.Split(s.BackupIdentity, "\n") {
+			if l = strings.TrimSpace(l); l != "" {
+				keys = append(keys, l)
+			}
+		}
+		res.Kept = len(keys)
+		return s.Set("backup_identity", strings.Join(append([]string{fresh.String()}, keys...), "\n"))
+	})
+	var none errNoRotation
+	if errors.As(err, &none) {
+		res.Reason = none.reason
+		return res, nil
+	}
+	if err != nil {
+		return res, err
+	}
+	res.Rotated, res.Copy = true, cp
+	return res, nil
+}
+
+func newBackupIdentityRotateCmd(e *env) *cobra.Command {
+	return &cobra.Command{
+		Use:   "rotate",
+		Short: "Make a post-quantum backup key for the next backups; the previous key stays to read the older ones",
+		Args:  usageArgs(cobra.NoArgs),
+		RunE: func(*cobra.Command, []string) error {
+			cfg, _, err := loadServerConfig()
+			if err != nil {
+				return err
+			}
+			if err := requireLocal(cfg, "backup identity rotate"); err != nil {
+				return err
+			}
+			if cfg.Backup.Recipient != "" {
+				return &output.Error{Code: output.NeedsUser, Message: "backups are encrypted to backup.recipient, a key that is yours, not this machine's: to make them post-quantum, set backup.recipient to an age1pq1… recipient (age-keygen 1.4 or later makes one); nothing was changed"}
+			}
+			d, _, err := machine()
+			if err != nil {
+				return err
+			}
+			// No backup reads the key while it changes.
+			l, _, err := acquireMaintenance(d, "backup identity rotate")
+			if err != nil {
+				return err
+			}
+			res, err := rotateBackupIdentity(d, now())
+			_ = l.Release()
+			var oe *output.Error
+			if errors.As(err, &oe) {
+				return oe
+			}
+			if err != nil {
+				return blocked(err)
+			}
+			return e.emit("backup identity rotate", res, func() string {
+				if !res.Rotated {
+					return res.Reason + ": nothing was changed\n"
+				}
+				return "The backup key is now post-quantum: the next backups are encrypted to it. secrets.toml was copied to " + res.Copy + " first.\n" +
+					fmt.Sprintf("The previous key stays in secrets.toml after it (%d older key(s) kept) and still reads the backups made before.\n", res.Kept) +
+					"Save the keys again, somewhere apart from this machine: a copy saved before holds only the previous key, which cannot read the next backups. Run backsight backup identity show in a terminal.\n"
+			})
+		},
+	}
 }
 
 // recordVerify keeps the outcome of a verify in state.json, replacing the

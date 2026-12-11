@@ -881,6 +881,10 @@ func (q pendingWrites) String() string {
 // .tmp-<pid>-<random> build; the recovery state and the locks.
 var indexFileRE = regexp.MustCompile(`^(metrics(-v[0-9]+)?\.db(\.corrupt|\.tmp-[0-9]+-[0-9a-f]+)?(-wal|-shm|-journal)?|status\.json|status\.lock|rebuild\.lock)$`)
 
+// secretsCopyRE: the copy of secrets.toml backup identity rotate keeps
+// beside it, secrets.toml.bak-<UTC timestamp>.
+var secretsCopyRE = regexp.MustCompile(`^secrets\.toml\.bak-[0-9]{8}T[0-9]{6}Z$`)
+
 // ownEntry reports whether name, directly in dir, is one backsight writes.
 func ownEntry(d paths.Dirs, dir, name string) bool {
 	if strings.HasPrefix(name, ".") && strings.Contains(name, ".tmp-") {
@@ -891,6 +895,9 @@ func ownEntry(d paths.Dirs, dir, name string) bool {
 	case d.IndexDir():
 		return indexFileRE.MatchString(name)
 	case d.Config:
+		if secretsCopyRE.MatchString(name) {
+			return true // backup identity rotate's copy of secrets.toml
+		}
 		own = []string{d.ConfigFile(), d.SecretsFile()}
 	case d.State:
 		if strings.HasPrefix(name, "update-") {
