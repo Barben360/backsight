@@ -233,8 +233,8 @@ func Replay(events []Event, p Params, now time.Time) Ledger {
 }
 
 // showIndex files the shows read so far, in time order, for the credits
-// after them to attach to: the settle's (Decide) and the briefing
-// outcomes' (BriefingOutcomes) attach by the same rule.
+// after them: the settle's (credit, for Decide) and the briefing
+// outcomes' (latest, for BriefingOutcomes).
 type showIndex struct {
 	byKey map[string]*pendingShow
 	byID  map[string][]*pendingShow // session|id, in time order
@@ -261,6 +261,16 @@ func (x showIndex) add(e Event) []*pendingShow {
 		x.byID[e.Session+"|"+s.ID] = append(x.byID[e.Session+"|"+s.ID], ps)
 	}
 	return added
+}
+
+// latest is the latest show of id in session, credited or not; nil when
+// there is none.
+func (x showIndex) latest(session, id string) *pendingShow {
+	shows := x.byID[session+"|"+id]
+	if len(shows) == 0 {
+		return nil
+	}
+	return shows[len(shows)-1]
 }
 
 // credit credits the latest show of id in session neither credited nor

@@ -81,7 +81,9 @@ const (
 	ArmOutside = "outside"
 )
 
-// BriefingArm counts one arm's sessions: all of them are compared. Used:
+// BriefingArm counts one arm's sessions, all of them compared. NoPrompt:
+// those left out, of these counts and of the comparison, because nobody
+// typed a prompt in them (opened and closed at once). Used:
 // those whose briefing was used (the page credited or a listed memory
 // used), UsedShare Used / Sessions. Empty: those whose briefing had
 // nothing to show; Pages: those given a page, at their start or at a
@@ -96,6 +98,7 @@ type BriefingArm struct {
 	Used          int            `json:"used"`
 	UsedShare     float64        `json:"used_share"`
 	Empty         int            `json:"empty"`
+	NoPrompt      int            `json:"no_prompt"`
 	Pages         int            `json:"pages"`
 	PagesCredited int            `json:"pages_credited"`
 	Items         int            `json:"items"`
@@ -166,6 +169,10 @@ func Briefings(rows []BriefingRow, from, to time.Time) BriefingReport {
 		if row.Arm == ArmModel || row.Arm == ArmRecent {
 			a = arms[row.Arm]
 		}
+		if row.Turns == 0 {
+			a.NoPrompt++
+			continue
+		}
 		a.Sessions++
 		if row.PageCredited || len(row.UsedIDs) > 0 {
 			a.Used++
@@ -192,7 +199,7 @@ func Briefings(rows []BriefingRow, from, to time.Time) BriefingReport {
 	}
 	for _, name := range []string{ArmModel, ArmRecent, ArmOutside} {
 		a := arms[name]
-		if name == ArmOutside && a.Sessions == 0 {
+		if name == ArmOutside && a.Sessions+a.NoPrompt == 0 {
 			continue
 		}
 		a.UsedShare, a.UsedPerTurn = ratio(a.Used, a.Sessions), ratio(a.MemoriesUsed, a.Turns)

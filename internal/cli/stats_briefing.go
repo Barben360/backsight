@@ -106,6 +106,7 @@ func briefingText(r stats.BriefingReport, setting string) string {
 	}
 	row("", func(a stats.BriefingArm) string { return armNames[a.Arm] })
 	row("Sessions", func(a stats.BriefingArm) string { return fmt.Sprint(a.Sessions) })
+	row("Left out, no prompt", func(a stats.BriefingArm) string { return fmt.Sprint(a.NoPrompt) })
 	row("Briefing used", func(a stats.BriefingArm) string {
 		return fmt.Sprintf("%d of %d (%s)", a.Used, a.Sessions, pct(a.Used, a.Sessions))
 	})
@@ -154,6 +155,9 @@ func briefingText(r stats.BriefingReport, setting string) string {
 	return b.String()
 }
 
+// wholeRun is the flag that reads a run longer than the default window.
+const wholeRun = "--since <the day you turned recall.briefing_ab on>"
+
 // comparisonText is the comparison the rule reads, or why there is none
 // yet, then the rule.
 func comparisonText(r stats.BriefingReport) string {
@@ -180,9 +184,9 @@ func comparisonText(r stats.BriefingReport) string {
 				more = append(more, fmt.Sprintf("%d more %s", n.n, n.what))
 			}
 		}
-		line = fmt.Sprintf("too early to tell: %s with the page, %d with the list; %d used their briefing, %d did not. Still needed: %s",
-			plural(m.Sessions, "session"), rc.Sessions, used, m.Sessions+rc.Sessions-used, strings.Join(more, ", "))
+		line = fmt.Sprintf("too early to tell: %s with the page, %d with the list; %d used their briefing, %d did not. Still needed: %s. Only the last %d days are read by default: %s reads the whole run",
+			plural(m.Sessions, "session"), rc.Sessions, used, m.Sessions+rc.Sessions-used, strings.Join(more, ", "), briefingDays, wholeRun)
 	}
 	return "Comparison   " + line + "\n" +
-		"Rule         read once, at the end of the run (28 days, or later if it is still too early then), never before: the page stays the default only when it is ahead by at least what the counts detect; otherwise the list by date becomes it\n"
+		"Rule         read once, at the end of the run (28 days, or later if it is still too early then), never before, with " + wholeRun + ": the page stays the default only when it is ahead by at least what the counts detect; otherwise the list by date becomes it\n"
 }

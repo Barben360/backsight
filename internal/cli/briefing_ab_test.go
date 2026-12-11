@@ -251,35 +251,37 @@ func TestTheTickEmitsTheBriefingOutcome(t *testing.T) {
 	}
 }
 
-// outcomeLines writes sessions' briefing_outcome events, an hour apart
-// back from at: n per arm, mu and ru of them using their briefing, every
-// tenth page arm session served the list (no page yet).
-func outcomeLines(t *testing.T, home string, at time.Time, n, mu, ru int) {
+// outcomeLines writes sessions' briefing_outcome events, every apart back
+// from at: n per arm, mu and ru of them using their briefing, every
+// tenth page arm session served the list (no page yet), and one more
+// session of the page arm nobody typed in.
+func outcomeLines(t *testing.T, home string, at time.Time, every time.Duration, n, mu, ru int) {
 	t.Helper()
 	dir := pathsOf(home).TelemetryDir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	files := map[string][]string{}
-	add := func(sess, arm, source string, used bool, ts time.Time) {
+	add := func(sess, arm, source string, used bool, turns int, ts time.Time) {
 		ids := "[]"
 		if used {
 			ids = `["o1"]`
 		}
 		month := ts.Format("2006-01")
-		files[month] = append(files[month], fmt.Sprintf(`{"ts":%q,"event":"briefing_outcome","session":%q,"source":%q,"arm":%q,"page":%v,"page_credited":false,"items":3,"used_ids":%s,"turns":4,"used":1,"first_searched":true,"in_force":"cut"}`,
-			ts.Format(time.RFC3339Nano), sess, source, arm, source == "model", ids))
+		files[month] = append(files[month], fmt.Sprintf(`{"ts":%q,"event":"briefing_outcome","session":%q,"source":%q,"arm":%q,"page":%v,"page_credited":false,"items":3,"used_ids":%s,"turns":%d,"used":1,"first_searched":true,"in_force":"cut"}`,
+			ts.Format(time.RFC3339Nano), sess, source, arm, source == "model", ids, turns))
 	}
 	for i := range n {
-		ts := at.Add(-time.Duration(i+1) * time.Hour)
+		ts := at.Add(-time.Duration(i+1) * every)
 		source := "model"
 		if i%10 == 9 {
 			source = "observations"
 		}
-		add(fmt.Sprintf("m%d", i), "model", source, i < mu, ts)
-		add(fmt.Sprintf("r%d", i), "recent", "observations", i < ru, ts)
+		add(fmt.Sprintf("m%d", i), "model", source, i < mu, 4, ts)
+		add(fmt.Sprintf("r%d", i), "recent", "observations", i < ru, 4, ts)
 	}
-	add("too-old", "model", "model", true, at.AddDate(0, 0, -29))
+	add("too-old", "model", "model", true, 4, at.AddDate(0, 0, -29))
+	add("silent", "model", "model", false, 0, at.Add(-time.Minute))
 	for month, lines := range files {
 		if err := os.WriteFile(filepath.Join(dir, "events-"+month+".jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
 			t.Fatal(err)
@@ -319,7 +321,7 @@ func TestStatsBriefingComparesTheArms(t *testing.T) {
 	home := isolate(t)
 	at := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
 	atNow(t, at)
-	outcomeLines(t, home, at, 100, 30, 10)
+	outcomeLines(t, home, at, time.Hour, 100, 30, 10)
 	text, r, _ := statsBriefing(t)
 	for _, want := range []string{"page (model)", "list (recent)", "30 of 100 (30%)", "10 of 100 (10%)", "+20.0 points", "these counts detect 15.8 points or more", "the page is ahead by at least that",
 		"read once, at the end of the run"} {
@@ -330,6 +332,9 @@ func TestStatsBriefingComparesTheArms(t *testing.T) {
 	// How many sessions of the page arm really got one.
 	if got := lineIndex(strings.Split(text, "\n"), "Given a page", "90 of 100", "-"); got < 0 {
 		t.Errorf("no count of the pages given:\n%s", text)
+	}
+	if lineIndex(strings.Split(text, "\n"), "Left out, no prompt", "1", "0") < 0 || r.Arms[0].NoPrompt != 1 {
+		t.Errorf("the session nobody typed in is not said left out (--json %d):\n%s", r.Arms[0].NoPrompt, text)
 	}
 	if strings.Contains(text, "outside the A/B") || strings.Contains(text, "too early to tell") {
 		t.Errorf("an outside column without such a session, or too early:\n%s", text)
@@ -353,7 +358,7 @@ func TestStatsBriefingIsTooEarlyToTell(t *testing.T) {
 	home := isolate(t)
 	at := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
 	atNow(t, at)
-	outcomeLines(t, home, at, 20, 6, 2)
+	outcomeLines(t, home, at, time.Hour, 20, 6, 2)
 	text, r, raw := statsBriefing(t)
 	for _, want := range []string{"too early to tell", "20 sessions with the page, 20 with the list", "8 used their briefing, 32 did not",
 		"80 more with the page", "80 more with the list", "2 more that used it", "read once, at the end of the run"} {
@@ -371,6 +376,30 @@ func TestStatsBriefingIsTooEarlyToTell(t *testing.T) {
 	}
 	if !strings.Contains(raw, `"too_early"`) {
 		t.Errorf("--json without too_early:\n%s", raw)
+	}
+}
+
+// A run longer than the default window: the last 28 days alone stay too
+// early for ever, so both lines say to give the day it was turned on, and
+// that window holds the whole run.
+func TestALongRunIsReadFromTheDayItWasTurnedOn(t *testing.T) {
+	const since = "--since <the day you turned recall.briefing_ab on>"
+	home := isolate(t)
+	at := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	atNow(t, at)
+	outcomeLines(t, home, at, 12*time.Hour, 100, 30, 10) // 50 days
+	text, r, _ := statsBriefing(t)
+	if r.TooEarly == nil || r.TooEarly.ModelSessions == 0 {
+		t.Fatalf("the last 28 days hold enough: %+v", r.TooEarly)
+	}
+	for _, label := range []string{"Comparison", "Rule"} {
+		if lineIndex(strings.Split(text, "\n"), label, since) < 0 {
+			t.Errorf("the %s line does not say %q:\n%s", label, since, text)
+		}
+	}
+	text, r, _ = statsBriefing(t, "--since", "2026-10-20")
+	if r.Comparison == nil || lineIndex(strings.Split(text, "\n"), "Rule", since) < 0 {
+		t.Errorf("since the start: comparison %+v\n%s", r.Comparison, text)
 	}
 }
 

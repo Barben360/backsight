@@ -22,11 +22,12 @@ const (
 // BriefingOutcome is what a session did with its briefing over the whole
 // session (decision 0100 §3), reported once the session is over. Page:
 // a briefing page was shown; PageCredited: a used or confirmed credit
-// attached to a show of it, in any turn, PageTurn the number of that
-// first credit's turn (0 when the turn is unknown). Items: the memories
-// the briefing listed, each once; UsedIDs: those whose briefing show a
-// used or confirmed credit of the session attached to, so not one
-// credited after a search or a prompt showed it again. Turns:
+// belongs to a show of it, in any turn, PageTurn the number of that
+// first credit's turn (0 when the turn is unknown). A credit belongs to
+// the latest show of its memory before it. Items: the memories the
+// briefing listed, each once; UsedIDs: those whose briefing show a used
+// or confirmed credit of the session belongs to, so not one credited only
+// after a search or a prompt showed it again. Turns:
 // the session's typed turns; Used: the memories it credited used or
 // confirmed, any path, each once, pages left out; FirstSearched: the main
 // agent's first typed turn showed memory_search results.
@@ -52,7 +53,7 @@ type briefingSession struct {
 	listed   map[string]bool // the ids the briefing showed, its page's included
 	used     map[string]bool // memories credited used or confirmed, any path
 	searches []Event         // the main agent's search shows
-	// What credits attached to a briefing show: the page, with the turn of
+	// What credits belong to a briefing show: the page, with the turn of
 	// its first one, and the listed memories, in order.
 	pageCredited bool
 	pageTurn     string
@@ -60,7 +61,7 @@ type briefingSession struct {
 }
 
 // credited files a used or confirmed credit of id in turn; show is the
-// show it attached to, nil for none.
+// show it belongs to, nil for none.
 func (s *briefingSession) credited(id, turn string, show *pendingShow) {
 	page := IsBriefingPage(id)
 	if !page {
@@ -80,10 +81,12 @@ func (s *briefingSession) credited(id, turn string, show *pendingShow) {
 // BriefingOutcomes are the outcomes of the sessions events hold a
 // briefing line for, over (their latest line SessionIdle before now) and
 // not yet reported by a settle line (Briefed), in the order their
-// briefing lines come. Events after now are not seen. Credits attach to
-// shows as in Decide, but a show the tick settled meanwhile still takes
-// its credit: else a listed memory would count or not by when the tick
-// ran, and the page, which waits for the session's end, always.
+// briefing lines come. Events after now are not seen. A credit belongs
+// to the latest show of its memory before it, whatever that show took or
+// the tick settled already. Not so in Decide, where a second credit goes
+// back to an earlier show not yet credited or settled: here it would
+// credit the briefing for what a search gave, or not, by when the tick
+// ran.
 func BriefingOutcomes(events []Event, now time.Time) []BriefingOutcome {
 	by := map[string]*briefingSession{}
 	var order []string
@@ -136,7 +139,7 @@ func BriefingOutcomes(events []Event, now time.Time) []BriefingOutcome {
 			}
 		case e.Kind == "credit" && (e.Verdict == "used" || e.Verdict == "confirmed"):
 			for _, id := range e.IDs {
-				s.credited(id, e.Turn, idx.credit(e.Session, id))
+				s.credited(id, e.Turn, idx.latest(e.Session, id))
 			}
 		}
 	}

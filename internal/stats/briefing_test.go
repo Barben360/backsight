@@ -86,8 +86,8 @@ func TestBriefingComparisonWaitsForEnoughData(t *testing.T) {
 func TestEveryDrawnSessionIsCompared(t *testing.T) {
 	var in []BriefingRow
 	for i := range 100 {
-		m := BriefingRow{Session: fmt.Sprintf("m%d", i), Arm: ArmModel}
-		r := BriefingRow{Session: fmt.Sprintf("r%d", i), Arm: ArmRecent}
+		m := BriefingRow{Session: fmt.Sprintf("m%d", i), Arm: ArmModel, Turns: 1}
+		r := BriefingRow{Session: fmt.Sprintf("r%d", i), Arm: ArmRecent, Turns: 1}
 		switch {
 		case i < 40: // a project with nothing to list: a page all the same for half of them
 			m.Source, r.Source = "empty", "empty"
@@ -115,12 +115,48 @@ func TestEveryDrawnSessionIsCompared(t *testing.T) {
 	}
 }
 
+// A session nobody typed in (opened and closed at once) could use
+// nothing: it is left out of every figure, in both arms by the same rule,
+// and counted apart. Compared, it would only bring the shares down and
+// hide a difference; counted toward the least data, it would let the rule
+// be read too early.
+func TestSessionsWithoutAPromptAreLeftOut(t *testing.T) {
+	silent := func(arm string, n int) []BriefingRow {
+		var out []BriefingRow
+		for i := range n {
+			out = append(out, BriefingRow{Session: fmt.Sprintf("%s-silent-%d", arm, i), Arm: arm, Source: "model", Page: true, Items: 3, InForce: "cut"})
+		}
+		return out
+	}
+	in := append(rows(ArmModel, 100, 30), rows(ArmRecent, 100, 10)...)
+	want := Briefings(in, time.Time{}, time.Time{})
+	in = append(append(append(in, silent(ArmModel, 60)...), silent(ArmRecent, 40)...), silent("", 5)...)
+	got := Briefings(in, time.Time{}, time.Time{})
+	if len(got.Arms) != 3 || got.Arms[0].NoPrompt != 60 || got.Arms[1].NoPrompt != 40 || got.Arms[2].NoPrompt != 5 || got.Arms[2].Sessions != 0 {
+		t.Fatalf("arms %+v", got.Arms)
+	}
+	for i := range want.Arms {
+		a := got.Arms[i]
+		a.NoPrompt = 0
+		if !reflect.DeepEqual(a, want.Arms[i]) {
+			t.Errorf("with silent sessions %+v, without %+v", a, want.Arms[i])
+		}
+	}
+	if !reflect.DeepEqual(got.Comparison, want.Comparison) {
+		t.Errorf("comparison %+v, want %+v", got.Comparison, want.Comparison)
+	}
+	early := Briefings(append(append(rows(ArmModel, 99, 30), silent(ArmModel, 50)...), rows(ArmRecent, 100, 10)...), time.Time{}, time.Time{})
+	if early.TooEarly == nil || early.TooEarly.ModelSessions != 1 {
+		t.Errorf("too early %+v, want one more session with the page", early.TooEarly)
+	}
+}
+
 // What each arm's sessions did; sessions outside the A/B are an arm of
 // their own, absent when there are none.
 func TestBriefingsCountTheArms(t *testing.T) {
 	in := []BriefingRow{
 		{Session: "a", Arm: ArmModel, Source: "model", Page: true, PageCredited: true, Items: 3, Turns: 4, Used: 2, FirstSearched: true, InForce: "cut"},
-		{Session: "b", Arm: ArmModel, Source: "empty"},
+		{Session: "b", Arm: ArmModel, Source: "empty", Turns: 2},
 		{Session: "c", Arm: ArmModel, Source: "model", Page: true, Items: 3, UsedIDs: []string{"o1", "o2"}, Turns: 6, Used: 3, InForce: "dropped"},
 		{Session: "d", Arm: "", Source: "model", Page: true, Turns: 1},
 	}
@@ -130,7 +166,7 @@ func TestBriefingsCountTheArms(t *testing.T) {
 	}
 	m := r.Arms[0]
 	if m.Sessions != 3 || m.Empty != 1 || m.Used != 2 || m.UsedShare != 2.0/3 || m.Pages != 2 || m.PagesCredited != 1 || m.Items != 6 || m.ItemsUsed != 2 ||
-		m.Turns != 10 || m.MemoriesUsed != 5 || m.UsedPerTurn != 0.5 || m.FirstSearched != 1 || m.InForce["cut"] != 1 || m.InForce["dropped"] != 1 {
+		m.Turns != 12 || m.MemoriesUsed != 5 || m.UsedPerTurn != 5.0/12 || m.FirstSearched != 1 || m.InForce["cut"] != 1 || m.InForce["dropped"] != 1 {
 		t.Errorf("model %+v", m)
 	}
 	if r.Comparison != nil || r.Arms[2].Sessions != 1 {

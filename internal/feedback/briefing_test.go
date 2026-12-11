@@ -146,10 +146,10 @@ func TestASubagentKeepsTheSessionOpen(t *testing.T) {
 	}
 }
 
-// A listed memory counts as used only when the credit attaches to its
-// briefing show, as the settle attaches credits: to the latest earlier
-// show not yet credited. One shown again by a search or under a prompt
-// keeps its credit there.
+// A listed memory counts as used only when a credit belongs to its
+// briefing show: a credit belongs to the latest show of its memory before
+// it. One shown again by a search or under a prompt is credited there,
+// however many times.
 func TestAListedMemoryIsUsedOnlyByACreditOfItsBriefingShow(t *testing.T) {
 	brief := []Event{
 		evBriefing("s1", "observations", "recent", "", 0, 0),
@@ -168,7 +168,8 @@ func TestAListedMemoryIsUsedOnlyByACreditOfItsBriefingShow(t *testing.T) {
 		"searched, then used":         {[]Event{again("search"), credit("used", 3)}, false},
 		"recalled, then used":         {[]Event{again("prompt"), credit("used", 3)}, false},
 		"used, then searched":         {[]Event{credit("used", 1), again("search")}, true},
-		"searched, then used twice":   {[]Event{again("search"), credit("used", 3), credit("used", 4)}, true},
+		"searched, then used twice":   {[]Event{again("search"), credit("used", 3), credit("used", 4)}, false}, // the search took the credit: none reaches back
+		"used, searched, used again":  {[]Event{credit("used", 1), again("search"), credit("used", 3)}, true},
 		"listed as a fact's source":   {[]Event{again(PathSources), credit("used", 3)}, true}, // a sources show takes no credit
 		"its show settled, then used": {[]Event{{Kind: "settle", TS: at(40), Settled: []Settled{{Key: key("s1", "", 0, "o1"), ID: "o1", At: at(0), Outcome: OutcomeShown}}}, credit("used", 50)}, true},
 	} {
@@ -208,5 +209,25 @@ func TestAPageGivenAgainKeepsItsFirstCredit(t *testing.T) {
 		if got := BriefingOutcomes(events, at(300)); len(got) != 1 || got[0].PageTurn != 2 || len(got[0].UsedIDs) != 1 {
 			t.Errorf("%s again after it: %+v", verdict, got)
 		}
+	}
+}
+
+// Listed at the start, nothing used in turn 1, found by a search and
+// credited in turn 4, credited again in turn 5 without a new show: both
+// credits are the search's, none the briefing's.
+func TestASecondCreditNeverReachesBackToTheBriefing(t *testing.T) {
+	events := []Event{
+		evBriefing("s1", "observations", "recent", "", 0, 0),
+		evShows("s1", "", "", "briefing", 0, Item{ID: "o1", Rank: 1}),
+		evTurnN("s1", "p1", 1, 1, false),
+		evCredit("s1", "p1", "", "none", 2),
+		evTurnN("s1", "p4", 4, 60, false),
+		evShows("s1", "p4", "", "search", 61, Item{ID: "o1", Rank: 1}),
+		evCredit("s1", "p4", "", "used", 62, "o1"),
+		evTurnN("s1", "p5", 5, 70, false),
+		evCredit("s1", "p5", "", "used", 71, "o1"),
+	}
+	if got := BriefingOutcomes(events, at(300)); len(got) != 1 || len(got[0].UsedIDs) != 0 || got[0].Used != 1 {
+		t.Errorf("outcome %+v, want o1 used by the session, not from its briefing", got)
 	}
 }
