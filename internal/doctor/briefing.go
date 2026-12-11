@@ -10,6 +10,19 @@ import (
 	"github.com/Barben360/backsight/internal/retain"
 )
 
+// abUnrecorded turns the feedback journal check c into a warning when
+// cfg's briefing A/B is on with feedback off: the sessions' outcomes come
+// from the journal, so the pages it keeps cost their LLM calls for
+// nothing.
+func abUnrecorded(cfg config.Config, c *Check) {
+	if cfg.Feedback.Enabled || !cfg.Recall.BriefingAB || !cfg.Components.Read {
+		return
+	}
+	c.Status = Warn
+	c.Detail = "recall.briefing_ab is on, but with feedback off it records nothing to compare, while the server's LLM keeps rewriting its pages"
+	c.Fix = "set feedback.enabled = true, or recall.briefing_ab = false, in config.toml"
+}
+
 // briefingTriggers adds to the bank check the briefing pages whose trigger
 // is not the one cfg wants (decision 0083 C2): without the floor the server
 // rewrites a page after every consolidation, an LLM call each. Each page
@@ -17,7 +30,7 @@ import (
 // intervals show up. A failed listing says nothing: the check is about the
 // bank.
 func briefingTriggers(ctx context.Context, cl *hindsight.Client, bank string, cfg config.Config, c *Check) {
-	if cfg.Recall.Briefing != "model" || !cfg.Components.Read {
+	if !cfg.Recall.BriefingPages() || !cfg.Components.Read {
 		return // jobs tick deletes the pages
 	}
 	models, err := cl.MentalModels(ctx, bank)

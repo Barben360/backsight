@@ -109,14 +109,35 @@ type Reply struct {
 	Searched bool   `json:"searched"`
 }
 
+// Briefing is SessionStart's briefing. Arm: the A/B arm the session drew
+// (recall.briefing_ab, decision 0100 §4), absent with it off; InForce
+// and Rules: for a page, whether its In force survived the size cut
+// (kept | cut | dropped | none) and how many rules it kept (0100 §3).
 type Briefing struct {
-	IDs    []string `json:"ids"`
-	Chars  int      `json:"chars"`
-	Source string   `json:"source"` // observations | raw | empty
+	IDs     []string `json:"ids"`
+	Chars   int      `json:"chars"`
+	Source  string   `json:"source"` // model | observations | raw | empty
+	Arm     string   `json:"arm,omitempty"`
+	InForce string   `json:"in_force,omitempty"`
+	Rules   int      `json:"rules,omitempty"`
 }
 
+// BriefingOutcome is what a session did with its briefing over the whole
+// session, emitted by jobs tick's settle once the session is over
+// (decision 0100 §3; feedback.BriefingOutcome says each field).
 type BriefingOutcome struct {
-	UsedIDs []string `json:"used_ids"`
+	UsedIDs       []string `json:"used_ids"`
+	Source        string   `json:"source,omitempty"`
+	Arm           string   `json:"arm,omitempty"`
+	Page          bool     `json:"page"`
+	PageCredited  bool     `json:"page_credited"`
+	PageTurn      int      `json:"page_turn,omitempty"`
+	Items         int      `json:"items"`
+	Turns         int      `json:"turns"`
+	Used          int      `json:"used"`
+	FirstSearched bool     `json:"first_searched"`
+	InForce       string   `json:"in_force,omitempty"`
+	Rules         int      `json:"rules,omitempty"`
 }
 
 // Tool is one MCP tool call. QueriesN and QueryHits (memory_search):

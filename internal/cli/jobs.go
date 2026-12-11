@@ -568,11 +568,15 @@ func pruneSessions(d paths.Dirs) {
 	}
 }
 
-// briefingFor is the briefing in force: none when the read side is off, so
-// that its pages go.
+// briefingFor is the briefing the pages are kept for: none when the read
+// side is off, so that its pages go; "model" while the A/B may serve a
+// session one (recall.briefing_ab, decision 0100 §4).
 func briefingFor(cfg config.Config) string {
-	if !cfg.Components.Read {
+	switch {
+	case !cfg.Components.Read:
 		return "recent"
+	case cfg.Recall.BriefingPages():
+		return "model"
 	}
 	return cfg.Recall.Briefing
 }

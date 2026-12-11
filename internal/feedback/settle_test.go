@@ -750,10 +750,11 @@ func TestABriefingPageIsNeverAMiss(t *testing.T) {
 			{Kind: "stop", Session: sess, Turn: "p-1", Outcome: "declared", TS: t0.Add(3 * time.Minute)},
 		}
 	}
-	if got, _ := Decide(turn("s1", "none"), p, t0.Add(time.Hour)); len(got) != 1 || got[0].Outcome != OutcomeShown {
+	// Decided once the session is over (decision 0100 §1).
+	if got, _ := Decide(turn("s1", "none"), p, t0.Add(3*time.Hour)); len(got) != 1 || got[0].Outcome != OutcomeShown {
 		t.Errorf("declared none: %+v", got)
 	}
-	if got, _ := Decide(turn("s2", "used", page), p, t0.Add(time.Hour)); len(got) != 1 || got[0].Outcome != OutcomeCredit {
+	if got, _ := Decide(turn("s2", "used", page), p, t0.Add(3*time.Hour)); len(got) != 1 || got[0].Outcome != OutcomeCredit {
 		t.Errorf("credited: %+v", got)
 	}
 }

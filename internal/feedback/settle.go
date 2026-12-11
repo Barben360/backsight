@@ -29,6 +29,10 @@ const (
 	OpenTurnLimit = 2 * time.Hour
 	// SettleWindow is how far back Settle reads the journal.
 	SettleWindow = 62 * 24 * time.Hour
+	// SessionIdle: a session whose latest journal line is this old is
+	// over (decision 0100 §1): its briefing page's show settles, and its
+	// briefing outcome is reported. The bound of a turn that never ended.
+	SessionIdle = OpenTurnLimit
 )
 
 // Params are the values settling, folding and the boost use; a half-life
@@ -105,6 +109,9 @@ type pendingShow struct {
 // of its session names at or after it, though that credit attached to a
 // later show, is never a confident miss: it settles as shown (issue 399).
 // A show whose memory was forgotten at or after it settles as forgotten.
+// A briefing page's show waits for its session to be over (SessionIdle,
+// decision 0100 §1), so a credit of the page in any turn attaches; it is
+// declared by any credit of the main agent at or after it.
 func Decide(events []Event, p Params, now time.Time) (settled []Settled, late int) {
 	var seen []Event
 	var lastSettle time.Time
@@ -118,44 +125,41 @@ func Decide(events []Event, p Params, now time.Time) (settled []Settled, late in
 		}
 	}
 	var shows []*pendingShow
-	byKey := map[string]*pendingShow{}
-	byID := map[string][]*pendingShow{} // session|id, in time order
-	done := map[string]bool{}           // keys of settle events
+	idx := newShowIndex()
+	done := map[string]bool{} // keys of settle events
 	marks := agentMarks{declared: map[string]bool{}, stopped: map[string]bool{}, declaredAt: map[string]time.Time{}, stoppedAt: map[string]time.Time{}}
 	turns := map[string][]Event{}       // session's turn events, in time order
 	forgotten := map[string]time.Time{} // id: its latest forget
 	usedAt := map[string]time.Time{}    // session|id: its latest used credit
+	lastAt := map[string]time.Time{}    // session: its latest line
+	mainCreditAt := map[string]time.Time{}
 	for _, e := range SortByTime(seen) {
+		if e.Session != "" {
+			lastAt[e.Session] = laterOf(lastAt[e.Session], e.TS)
+		}
 		switch e.Kind {
 		case "turn":
 			turns[e.Session] = append(turns[e.Session], e)
 		case "shows":
-			if e.Path == PathSources {
-				continue // only lets the next verdict name a listed fact: never settled
-			}
-			for _, s := range ShowsOf(e) {
-				if byKey[s.Key] != nil {
-					continue
-				}
-				ps := &pendingShow{Show: s, session: e.Session}
-				shows, byKey[s.Key] = append(shows, ps), ps
-				byID[e.Session+"|"+s.ID] = append(byID[e.Session+"|"+s.ID], ps)
-			}
+			shows = append(shows, idx.add(e)...)
 		case "settle":
 			for _, s := range e.Settled {
 				done[s.Key] = true
-				if ps := byKey[s.Key]; ps != nil {
+				if ps := idx.byKey[s.Key]; ps != nil {
 					ps.settled = true
 				}
 			}
 		case "credit":
 			mark(marks.declared, marks.declaredAt, e)
+			if e.Agent == "" {
+				mainCreditAt[e.Session] = laterOf(mainCreditAt[e.Session], e.TS)
+			}
 			if e.Verdict != "used" && e.Verdict != "confirmed" {
 				continue // confirmed credits like used: the session checked the memory
 			}
 			for _, id := range e.IDs {
 				usedAt[e.Session+"|"+id] = laterOf(usedAt[e.Session+"|"+id], e.TS)
-				if !attach(byID[e.Session+"|"+id]) && e.TS.After(lastSettle) {
+				if idx.credit(e.Session, id) == nil && e.TS.After(lastSettle) {
 					late++
 				}
 			}
@@ -176,8 +180,17 @@ func Decide(events []Event, p Params, now time.Time) (settled []Settled, late in
 			continue
 		}
 		turn := ownTurn(s.Show, turns[s.session])
-		if age < OpenTurnLimit && !marks.overFor(s, turn, turns[s.session]) {
+		page := IsBriefingPage(s.ID)
+		switch {
+		case page && now.Sub(lastAt[s.session]) < SessionIdle:
+			continue // its session goes on: a later turn may credit it
+		case !page && age < OpenTurnLimit && !marks.overFor(s, turn, turns[s.session]):
 			continue
+		}
+		declared := marks.declaredFor(s, turn)
+		if page {
+			at, ok := mainCreditAt[s.session]
+			declared = ok && !at.Before(s.At)
 		}
 		forgot, wasForgotten := forgotten[s.ID]
 		used, wasUsed := usedAt[s.session+"|"+s.ID]
@@ -187,7 +200,7 @@ func Decide(events []Event, p Params, now time.Time) (settled []Settled, late in
 			outcome = OutcomeForgotten
 		case s.credited:
 			outcome = OutcomeCredit
-		case !marks.declaredFor(s, turn):
+		case !declared:
 			outcome = OutcomeUnknown
 		case wasUsed && !used.Before(s.At):
 			// used later in its session: shown, never a miss
@@ -219,16 +232,61 @@ func Replay(events []Event, p Params, now time.Time) Ledger {
 	return Fold(append(kept, Event{Kind: "settle", TS: now.UTC(), Settled: settled}), p)
 }
 
-// attach credits the latest of shows neither credited nor settled; false
-// when there is none.
-func attach(shows []*pendingShow) bool {
+// showIndex files the shows read so far, in time order, for the credits
+// after them: the settle's (credit, for Decide) and the briefing
+// outcomes' (latest, for BriefingOutcomes).
+type showIndex struct {
+	byKey map[string]*pendingShow
+	byID  map[string][]*pendingShow // session|id, in time order
+}
+
+func newShowIndex() showIndex {
+	return showIndex{byKey: map[string]*pendingShow{}, byID: map[string][]*pendingShow{}}
+}
+
+// add files the shows of shows event e and returns the new ones. A
+// PathSources one only lets the next verdict name a listed fact: it is
+// never settled and takes no credit.
+func (x showIndex) add(e Event) []*pendingShow {
+	if e.Path == PathSources {
+		return nil
+	}
+	var added []*pendingShow
+	for _, s := range ShowsOf(e) {
+		if x.byKey[s.Key] != nil {
+			continue
+		}
+		ps := &pendingShow{Show: s, session: e.Session}
+		x.byKey[s.Key], added = ps, append(added, ps)
+		x.byID[e.Session+"|"+s.ID] = append(x.byID[e.Session+"|"+s.ID], ps)
+	}
+	return added
+}
+
+// latest is the latest show of id in session, credited or not, that
+// brought it to the agent: opening a memory (path read) only follows up on
+// the show that named it. nil when there is none.
+func (x showIndex) latest(session, id string) *pendingShow {
+	shows := x.byID[session+"|"+id]
+	for i := len(shows) - 1; i >= 0; i-- {
+		if shows[i].Path != "read" {
+			return shows[i]
+		}
+	}
+	return nil
+}
+
+// credit credits the latest show of id in session neither credited nor
+// settled, and returns it; nil when there is none.
+func (x showIndex) credit(session, id string) *pendingShow {
+	shows := x.byID[session+"|"+id]
 	for i := len(shows) - 1; i >= 0; i-- {
 		if s := shows[i]; !s.credited && !s.settled {
 			s.credited = true
-			return true
+			return s
 		}
 	}
-	return false
+	return nil
 }
 
 // ownTurn is the turn s belongs to: its own, or for a show before any
