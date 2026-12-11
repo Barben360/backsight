@@ -166,8 +166,12 @@ func nameRefusal(d paths.Dirs, cfg config.Config, res *project.Resolver, name st
 	if isPool(cfg, name) {
 		return nil
 	}
-	if out, _ := projectKeptOut(d, cfg, res, name); out {
-		return &output.Error{Code: output.Blocked, Message: "project " + safeProject(name) + " is excluded from memory on this PC: not searched"}
+	if out, why := projectKeptOut(d, cfg, res, name); out {
+		msg := "project " + safeProject(name) + " is excluded from memory on this PC: not searched"
+		if strings.HasPrefix(why, "this PC's record") {
+			msg = "project " + safeProject(name) + " cannot be checked against this PC's exclusions (its record of projects cannot be read): not searched"
+		}
+		return &output.Error{Code: output.Blocked, Message: msg}
 	}
 	return nil
 }

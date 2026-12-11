@@ -358,8 +358,12 @@ func (d mcpDeps) readOnlyRefusal(cwd string, projects []string) error {
 	if out, _ := res.OptedOut(cwd, cfg.Privacy.ExcludePaths); out {
 		return errors.New("this directory is excluded from memory on this PC: not searched")
 	}
+	own := res.Project(cwd) // judged by its directory just now, as memory_store does
 	for _, p := range projects {
-		if err := nameRefusal(d.dirs, cfg, res, strings.TrimSpace(p)); err != nil {
+		if p = strings.TrimSpace(p); p == own {
+			continue
+		}
+		if err := nameRefusal(d.dirs, cfg, res, p); err != nil {
 			return err
 		}
 	}

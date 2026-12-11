@@ -211,6 +211,9 @@ func checkRetentionSweep(loc claudecode.Location, managedDir, stateDir string, n
 	}
 	if counts = countsOf(counts, loc.Projects); len(counts) == 0 {
 		c.Status, c.Summary = Info, "no daily transcript count yet: jobs maintain records one each day"
+		if _, err := os.Stat(loc.Projects); errors.Is(err, fs.ErrNotExist) {
+			c.Summary = "no Claude Code transcripts on this PC" // Codex only, say
+		}
 		return c
 	}
 	ret, err := claudecode.ReadRetention(loc, managedDir)
@@ -231,6 +234,11 @@ func checkRetentionSweep(loc claudecode.Location, managedDir, stateDir string, n
 	retention := ret.EffectiveDays
 	for _, prev := range slices.Backward(counts) {
 		retention = min(retention, prev.Retention)
+		if total(today) >= total(prev.Days) {
+			// as many as then: copied back without their dates, not
+			// swept (a small sweep hidden by new sessions is the cost)
+			continue
+		}
 		lost, of, first, last := sweepLoss(prev, today, retention, now)
 		if lost >= worst.lost && lost > 0 {
 			worst.lost, worst.of, worst.first, worst.last, worst.since = lost, of, first, last, prev.At
@@ -252,8 +260,17 @@ func checkRetentionSweep(loc claudecode.Location, managedDir, stateDir string, n
 	}
 	c.Status, c.Summary = Warn, gone+": a retention sweep may have deleted them"
 	c.Detail = "backsight rebuilds and backfills from these transcripts; a Claude Code session started with its own --settings naming a short cleanupPeriodDays sweeps the whole config directory"
-	c.Fix = "restore " + loc.Projects + " from a backup while one still holds them; then look for the program that starts sessions with its own cleanupPeriodDays (leave it out, or set 36500)"
+	c.Fix = "restore " + loc.Projects + " from a backup while one still holds them, keeping the files' dates (cp -a, rsync -a); then look for the program that starts sessions with its own cleanupPeriodDays (leave it out, or set 36500)"
 	return c
+}
+
+// total is how many transcripts a count holds, all days together.
+func total(days map[string]int) int {
+	n := 0
+	for _, d := range days {
+		n += d
+	}
+	return n
 }
 
 // WiredLocation is the Claude Code directory whose transcripts backsight

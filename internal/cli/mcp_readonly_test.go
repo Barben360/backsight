@@ -165,3 +165,19 @@ func TestMCPReadOnlyRefusesAKeptOutScope(t *testing.T) {
 		})
 	}
 }
+
+// The project of the directory the read-only server works in was judged
+// by its path: another checkout of the same name kept out does not refuse
+// it by name, as memory_store does not.
+func TestMCPReadOnlyAnswersForItsOwnProject(t *testing.T) {
+	home := hookHome(t)
+	recordRoot(t, home, "s9", "billing", putDir(t, filepath.Join(home, "clients", "billing"), "retain = false\n"))
+	recallAnswer = hits(0.9)
+	t.Chdir(filepath.Join(home, "billing"))
+	cs, done := mcpCommand(t, "mcp", "--read-only")
+	if out, isErr := call(t, cs, "memory_search", map[string]any{"queries": []string{"billing postgres"}, "projects": []string{"billing"}}); isErr {
+		t.Errorf("its own project refused: %s", out)
+	}
+	_ = cs.Close()
+	<-done
+}

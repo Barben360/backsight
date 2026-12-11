@@ -193,7 +193,7 @@ func TestTheSessionsOwnProjectNamedIsStored(t *testing.T) {
 func TestThePoolIsStoredWhenItsDirectoryIsExcluded(t *testing.T) {
 	home := devInstall(t, true)
 	pointAt(t, home, fakeHindsight(t))
-	appendConfig(t, home, "[privacy]\nexclude_paths = [\"~/.claude\"]")
+	appendConfig(t, home, "[privacy]\nexclude_paths = [\"~/.claude\", \"~\"]") // the pool's own name comes from ~
 	for _, pool := range []string{TransverseKeyword, ".claude"} {
 		before := retained.Load()
 		if code, out, errOut := run(t, "store", "--kind", "convention", "--project", pool, "Write in English."); code != output.OK || retained.Load() != before+1 {

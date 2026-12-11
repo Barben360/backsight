@@ -117,7 +117,9 @@ func (a Attributor) RootsOf(proj string) ([]string, error) {
 	}
 	var out []string
 	for _, t := range turns {
-		if r := t.Votes.Roots[proj]; r != "" && !slices.Contains(out, r) {
+		// A checkout named otherwise today is no longer proj's (a
+		// namesake given a name of its own).
+		if r := t.Votes.Roots[proj]; r != "" && !slices.Contains(out, r) && (!isDir(r) || a.Resolver.Project(r) == proj) {
 			out = append(out, r)
 		}
 	}

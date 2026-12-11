@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -91,11 +92,16 @@ func treeState(t *testing.T, root string) map[string]string {
 		if err != nil {
 			return err
 		}
-		fi, err := d.Info()
+		fi, err := os.Lstat(p) // not d.Info: Windows gives the parent's listing, whose times lag
 		if err != nil {
 			return err
 		}
-		v := fi.Mode().String() + " " + strconv.FormatInt(fi.Size(), 10) + " " + fi.ModTime().String()
+		v := fi.Mode().String() + " " + strconv.FormatInt(fi.Size(), 10)
+		if !fi.IsDir() || runtime.GOOS != "windows" {
+			// Windows moves a directory's time on its own: its entries,
+			// walked too, say what changed in it.
+			v += " " + fi.ModTime().String()
+		}
 		if fi.Mode().IsRegular() {
 			raw, err := os.ReadFile(p)
 			if err != nil {
@@ -331,7 +337,7 @@ func TestRecallRefusesAProjectKeptOutByName(t *testing.T) {
 // The pool is no project's: excluding ~/.claude does not close it.
 func TestRecallReadsThePoolWhenItsDirectoryIsExcluded(t *testing.T) {
 	home := hookHome(t)
-	appendConfig(t, home, "[privacy]\nexclude_paths = [\"~/.claude\"]")
+	appendConfig(t, home, "[privacy]\nexclude_paths = [\"~/.claude\", \"~\"]") // the pool's own name comes from ~
 	recallAnswer = hits(0.9)
 	for _, pool := range []string{TransverseKeyword, ".claude"} {
 		if code, res, out := recallJSON(t, "--project", pool); code != 0 || res.Project != ".claude" || len(res.IDs) != 1 {

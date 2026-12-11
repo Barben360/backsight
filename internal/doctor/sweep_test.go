@@ -129,6 +129,19 @@ func TestRetentionSweepWarnsOnABigDropUntilRestored(t *testing.T) {
 	}
 }
 
+// Transcripts copied back without their dates are no loss: as many are
+// there as before, all written today.
+func TestRetentionSweepIgnoresTranscriptsWhoseDatesChanged(t *testing.T) {
+	f := newSweepFixture(t, 3650)
+	old := f.add(400, 30)
+	f.record(1)
+	remove(t, old)
+	f.add(0, 30)
+	if c := f.check(); c.Status != OK {
+		t.Errorf("%+v", c)
+	}
+}
+
 func TestRetentionSweepIgnoresSmallDrops(t *testing.T) {
 	f := newSweepFixture(t, 3650)
 	gone := f.add(300, 19) // 19 of 1000: under 20
