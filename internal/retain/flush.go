@@ -106,10 +106,6 @@ type Flusher struct {
 	// ReportProject names a rebuilt report's project from its directory as
 	// SubagentStop does; nil: Resolver.Project.
 	ReportProject func(cwd string) string
-	// ProjectKeptOut says whether a project is kept out of memory on this
-	// PC today, and why: a resync asks it of a removed directory's records
-	// (keepGoneOut). nil: ExcludedProject of Exclude.
-	ProjectKeptOut func(project string) (bool, string)
 	// Release: the sessions whose held records a re-send's plan sends
 	// under today's rules (retain resend-failed --release-held); nil: none.
 	Release map[string]bool
@@ -137,6 +133,7 @@ type Flusher struct {
 	// run first read it (checkReplaces). A Flusher is one run.
 	replaceReads int
 	queue        *queuedRetains
+	namesOut     map[string]nameOut // nameKeptOut's answers
 }
 
 // Options change the timing rules for explicit flushes.

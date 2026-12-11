@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -623,6 +624,7 @@ type codexItem struct {
 	Namespace string          `json:"namespace"`
 	Arguments json.RawMessage `json:"arguments"`
 	Input     json.RawMessage `json:"input"`
+	Output    json.RawMessage `json:"output"`
 	CallID    string          `json:"call_id"`
 	ID        string          `json:"id"`
 	Action    json.RawMessage `json:"action"`
@@ -778,6 +780,9 @@ func (Codex) ReadConversation(r io.Reader, from int64) ([]transcript.Record, tra
 			ts = prevTS // missing or malformed: the previous record's time
 		}
 		prevTS = ts
+		if it.Type == "function_call_output" {
+			storeAnswer(recs, it)
+		}
 		turns, tools := codexTurns(it, l, ts)
 		if len(turns) == 0 {
 			continue
@@ -834,6 +839,30 @@ func codexTurns(it codexItem, l rolloutLine, ts time.Time) ([]transcript.Turn, [
 		return []transcript.Turn{{Role: "action", Content: codexAction(tu), Timestamp: ts}}, []transcript.ToolUse{tu}
 	}
 	return nil, nil
+}
+
+// storeAnswer gives backsight's own memory_store call in recs that it
+// answers its text: a rollout keeps no error mark, so whether that is a
+// refusal is read from the words. Codex puts a line before a tool's text
+// ("Wall time: … seconds\nOutput:").
+func storeAnswer(recs []transcript.Record, it codexItem) {
+	name := ""
+	for i := len(recs) - 1; i >= 0 && name == ""; i-- { // an answer follows its call closely
+		if j := slices.IndexFunc(recs[i].Tools, func(t transcript.ToolUse) bool { return t.ID == it.CallID }); j >= 0 {
+			name = recs[i].Tools[j].Name
+		}
+	}
+	if name != codexToolPrefix+"memory_store" {
+		return
+	}
+	var text string
+	if json.Unmarshal(it.Output, &text) != nil {
+		text = joinText(it.Output, nil)
+	}
+	if head, body, ok := strings.Cut(text, "\nOutput:\n"); ok && strings.HasPrefix(head, "Wall time:") && !strings.Contains(head, "\n") {
+		text = body
+	}
+	transcript.SetError(recs, it.CallID, text)
 }
 
 // userText is a user message's text: its items Codex marks as the user's

@@ -122,6 +122,17 @@ An excluded project gets no briefing either.
 
 Whether a turn is kept out is decided from its directory when backsight sends it. A directory removed since (a worktree, a clone) can no longer be checked: a worktree of an excluded repository that lived outside the repository's directory no longer says which repository it belonged to, and a `.backsight.toml` removed with its directory no longer says `retain = false`. So when backsight sends a session again from the start of its transcript (after a restore of the server, a release from quarantine, `backsight retain resend-failed`, or `backsight connect` starting this PC's sends over for another server), a turn of a removed directory goes out only when this PC sent it before (to this server or, after `connect`, to the earlier one), or when this PC's record of the session's turns filed it under the project it would go to today, and that project is not kept out today. A turn this PC kept out when it ran stays out. Any other is held back, and doctor's `resync-held` check names the session until you dismiss it or release its turns (see [troubleshooting](troubleshooting.md#doctor-a-session-holds-back-turns-of-a-removed-directory)). A subagent's report a restore of the server lost, written in a removed directory, is sent again only when this PC decided its project when it first queued it. Any other is not rebuilt, and nothing names it: its text is still in the `subagents` folder beside the session's transcript, for as long as that transcript is kept. A session's first send (its first flush, or a backfill of a session live retain only set aside) judges a removed directory by its path alone: to keep a repository's worktrees out even when they are removed before their session is sent, keep them inside the repository's directory (Claude Code's `.claude/worktrees/` is), or list their directory in `privacy.exclude_paths` too.
 
+An excluded project is refused by name too: from another directory, `backsight store --project <name>`, `memory_store` and a `memory_credit` correction store nothing for it, and importing past sessions leaves out the notes that name it, as well as those backsight refused, or you declined in Claude Code, when they were made (a note whose call was cut off is imported). The name stands for the project's directories on this PC: those its sessions ran in over the last 120 days, and those in `privacy.exclude_paths`. One excluded directory is enough, whether by its `.backsight.toml` or by an entry on it or on a parent. An entry on a part of a project (a subdirectory, one git worktree, a temporary clone) keeps out the sessions run there, not the project's name.
+
+A name still passes when this PC cannot tie it to an excluded directory:
+
+- no session ran in the project on this PC in the last 120 days (another machine's project, for instance), and no entry of `privacy.exclude_paths` is its own directory;
+- its directory was deleted, and the `.backsight.toml` that excluded it went with it;
+- the only sessions that went through it started in another directory;
+- the only session started in it did so in a subfolder since deleted, and was then filed under another project;
+- it lives in a temporary place (`/tmp`, `~/.cache`);
+- the record of the only session that ran in it is damaged: that session is passed over. When the records cannot be listed at all, every other project's name is refused.
+
 doctor's `noise-headless` check names the projects that got headless sessions sent before they were skipped, for `forget --project` below.
 
 ## Removing what was stored

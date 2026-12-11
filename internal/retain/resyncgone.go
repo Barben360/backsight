@@ -15,7 +15,6 @@ import (
 	"github.com/Barben360/backsight/internal/config"
 	"github.com/Barben360/backsight/internal/fsutil"
 	"github.com/Barben360/backsight/internal/paths"
-	"github.com/Barben360/backsight/internal/project"
 	"github.com/Barben360/backsight/internal/state"
 	"github.com/Barben360/backsight/internal/transcript"
 )
@@ -35,8 +34,11 @@ import (
 //   - the user released it (retain resend-failed --release-held);
 //
 // and neither the project it goes under today nor the one its turn was
-// filed under is kept out of memory on this PC today. One this PC kept out
-// when it ran (proofs) stays out without a word, and no release sends it.
+// filed under is kept out of memory on this PC today. When an exclude
+// entry is that project's own directory, the record stays out; when only a
+// checkout recorded under its name is kept out, it may be a namesake's, and
+// the record is held. One this PC kept out when it ran (proofs) stays out
+// without a word, and no release sends it.
 // Any other is held: kept out, and the session recorded (gone-held.json)
 // for doctor to name until it is sent again, released or dismissed.
 //
@@ -118,32 +120,6 @@ func lockedUpdate[V any](stateDir, path string, change func(map[string]V)) error
 		return err
 	}
 	return fsutil.WriteAtomic(path, raw, 0o600)
-}
-
-// ExcludedProject says whether project p is the project of a directory
-// privacy.exclude_paths lists (exclude), as res names it, and which entry.
-func ExcludedProject(res *project.Resolver, exclude []string, p string) (bool, string) {
-	for _, e := range exclude {
-		dir := e
-		switch {
-		case e == "~":
-			dir = res.Home()
-		case strings.HasPrefix(e, "~/"):
-			dir = filepath.Join(res.Home(), e[2:])
-		}
-		if res.Project(dir) == p {
-			return true, "privacy.exclude_paths contains " + e
-		}
-	}
-	return false, ""
-}
-
-// projectKeptOut is Flusher.ProjectKeptOut, else ExcludedProject.
-func (f *Flusher) projectKeptOut(p string) (bool, string) {
-	if f.ProjectKeptOut != nil {
-		return f.ProjectKeptOut(p)
-	}
-	return ExcludedProject(f.Resolver, f.Exclude, p)
 }
 
 // heldKey indexes a record held for a removed directory (sendRuns): its
@@ -320,9 +296,10 @@ func (f *Flusher) released(sid string) func(uuid string) bool {
 // it ran stays out, a release notwithstanding.
 const keptOutBefore = "a removed directory's record this PC kept out when it ran"
 
-// goneVerdict is what keepGoneOut did: the records it kept out, by End,
-// those among them held for want of proof, and the projects kept out
-// today that unproven records would go under, with why.
+// goneVerdict is what keepGoneOut did: the records it kept out, by End, and
+// those among them held, for want of proof or in doubt of their project's
+// name. today: why a re-send must not go now: an unproven record's project
+// is kept out today, or any record's is in doubt.
 type goneVerdict struct {
 	out, held map[int64]bool
 	today     []string
@@ -340,8 +317,7 @@ func (f *Flusher) keepGoneOut(sid string, recs []transcript.Record, attrs map[in
 	}
 	_, _, unfiled := f.goneFiledAsBefore(sid, recs, attrs, nil)
 	did, free, filed := f.proofs(sid), f.released(sid), f.Attribution.filedTurns(sid)
-	today := map[string]string{} // project → why it is kept out today, "" when not
-	turn := ""                   // the project the record's turn was filed under, "" unknown
+	turn := "" // the project the record's turn was filed under, "" unknown
 	for _, r := range recs {
 		if attribution.IsPrompt(r) {
 			turn = filed[r.UUID]
@@ -350,7 +326,7 @@ func (f *Flusher) keepGoneOut(sid string, recs []transcript.Record, attrs map[in
 		if !gone[r.CWD] || a.out || f.headless(r.Entrypoint) {
 			continue
 		}
-		p, why := did(r.UUID), ""
+		p, why, doubt := did(r.UUID), "", ""
 		switch {
 		case p == wasOut:
 			why = keptOutBefore
@@ -358,17 +334,28 @@ func (f *Flusher) keepGoneOut(sid string, recs []transcript.Record, attrs map[in
 			why, v.held[r.End] = keptOutGone, true
 		default:
 			for _, name := range []string{a.project, turn} {
-				if _, ok := today[name]; !ok && name != "" {
-					if out, by := f.projectKeptOut(name); out {
-						today[name] = "the project of a removed directory's record, " + name + ", is kept out of memory on this PC (" + by + ")"
-					} else {
-						today[name] = ""
-					}
+				n := nameOut{}
+				if name != "" {
+					n = f.nameKeptOut(name)
 				}
-				why = cmpOr(why, today[name])
+				reason := "the project of a removed directory's record, " + name + ", is kept out of memory on this PC (" + n.why + ")"
+				switch {
+				case !n.out:
+					continue
+				case n.own:
+					why = cmpOr(why, reason)
+				default:
+					doubt = cmpOr(doubt, reason)
+				}
 			}
 			if why != "" && p == unproven && !slices.Contains(v.today, why) {
 				v.today = append(v.today, why)
+			}
+			if why == "" && doubt != "" {
+				why, v.held[r.End] = keptOutGone, true
+				if !slices.Contains(v.today, doubt) {
+					v.today = append(v.today, doubt)
+				}
 			}
 		}
 		if why != "" {

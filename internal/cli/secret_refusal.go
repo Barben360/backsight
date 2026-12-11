@@ -9,6 +9,7 @@ import (
 
 	"github.com/Barben360/backsight/internal/output"
 	"github.com/Barben360/backsight/internal/redact"
+	"github.com/Barben360/backsight/internal/retain"
 	"github.com/Barben360/backsight/internal/telemetry"
 )
 
@@ -64,7 +65,7 @@ func secretRefusal(t storedText) error {
 			"If it is not one (a test name, a public id), say what it refers to without writing it, then " + again
 	}
 	return &storeRefusal{reason: telemetry.StoreReasonSecret, secretKinds: kinds, err: &output.Error{Code: output.Usage,
-		Message: fmt.Sprintf("nothing stored: %s has something that looks like a secret (%s). %s", t.name, strings.Join(parts, ", "), advice)}}
+		Message: fmt.Sprintf(retain.RefusedSecret, t.name, strings.Join(parts, ", "), advice)}}
 }
 
 // lineShift is how many lines given has before text's first one, and

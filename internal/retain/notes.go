@@ -55,6 +55,14 @@ func str(in map[string]json.RawMessage, key string) string {
 	return strings.TrimSpace(v)
 }
 
+// noteReplay says how a replayed note was made: refused, backsight answered
+// its memory_store call with a refusal (Refused); named, the project it names itself, "" when
+// it has its record's.
+type noteReplay struct {
+	refused bool
+	named   string
+}
+
 // NotesFromRecords turns explicit saves found in a session (memory_store
 // and hindsight_ingest_document calls) into notes, dated by their record
 // and identified by session and tool call so a rerun collapses (0051).
@@ -62,7 +70,9 @@ func str(in map[string]json.RawMessage, key string) string {
 // (kept out). transverse are the configured aliases: a save naming the
 // pool, or made from one of its directories, goes to the canonical alias,
 // as the live path files it (a note without a project keeps the project of
-// its record, as it was accepted then: a replay stays faithful).
+// its record, as it was accepted then: a replay stays faithful). Every save
+// found is returned, refused ones too (noteReplay): an earlier replay may
+// have sent them.
 func NotesFromRecords(bank, sid string, recs []transcript.Record, transverse []string, projectOf func(r transcript.Record) (project string, ok bool)) []Note {
 	var notes []Note
 	for _, r := range recs {
@@ -103,11 +113,16 @@ func NotesFromRecords(bank, sid string, recs []transcript.Record, transverse []s
 			if project == "" {
 				project = sessionProject
 			}
+			named := CanonicalProject(transverse, project)
+			if project == sessionProject || IsPool(transverse, project) {
+				named = ""
+			}
 			project = CanonicalProject(transverse, project)
 			content, _ = redact.Text(content)
 			n := NewNote(bank, kind, project, content, r.Timestamp)
 			n.DocumentID, n.Session = "note:"+uuid5(nsBacksight, bank+"\n"+sid+"\n"+tu.ID), sid
 			n.OperationID = uuid5(nsBacksight, bank+"\n"+n.DocumentID+"\n"+content)
+			n.replay = noteReplay{refused: strings.HasSuffix(tu.Name, "memory_store") && Refused(tu.Error), named: named}
 			notes = append(notes, n)
 		}
 	}

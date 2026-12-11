@@ -309,56 +309,52 @@ const TransverseKeyword = retain.TransverseKeyword
 var noteChecked func()
 
 // checkNote refuses a note before anything leaves the machine: bad kind,
-// empty text, a secret, or a session or directory opted out of memory (SPEC
-// §7, §13; notes honour pause and opt-outs, 0051). The secret check reads
-// text as the note keeps it, without the blanks around it; name is how a
-// refusal calls text.
+// empty text, a secret, or a session, directory or project opted out of
+// memory (SPEC §7, §13; notes honour pause and opt-outs, 0051). The secret
+// check reads text as the note keeps it, without the blanks around it; name
+// is how a refusal calls text.
 func checkNote(d paths.Dirs, home string, cfg config.Config, sid, cwd, kind, proj, name, text string) error {
 	if noteChecked != nil {
 		noteChecked()
 	}
 	if !retain.Kinds[kind] {
-		return refuse(telemetry.StoreReasonKind, &output.Error{Code: output.Usage, Message: fmt.Sprintf("kind %q: one of %s", kind, kindList())})
+		return refuse(telemetry.StoreReasonKind, &output.Error{Code: output.Usage, Message: fmt.Sprintf(retain.RefusedKind, kind, kindList())})
 	}
 	if strings.TrimSpace(text) == "" {
-		return refuse(telemetry.StoreReasonEmpty, &output.Error{Code: output.Usage, Message: "empty text"})
+		return refuse(telemetry.StoreReasonEmpty, &output.Error{Code: output.Usage, Message: retain.RefusedEmpty})
 	}
 	if !cfg.Components.Write {
 		return refuse(telemetry.StoreReasonWriteOff, &output.Error{Code: output.Blocked, Message: "components.write is off in config.toml: another integration writes to this bank; nothing stored"})
 	}
 	if !validProject(proj) {
-		return refuse(telemetry.StoreReasonProject, &output.Error{Code: output.Usage, Message: "project: one line, at most 64 characters, no control characters"})
+		return refuse(telemetry.StoreReasonProject, &output.Error{Code: output.Usage, Message: retain.RefusedName})
 	}
 	if err := secretRefusal(storedText{name: name, text: strings.TrimSpace(text), given: text}); err != nil {
 		return err
 	}
 	if sid != "" {
 		if paused, why := session.Paused(d.SessionsDir(), sid); paused {
-			return refuse(telemetry.StoreReasonPaused, &output.Error{Code: output.Blocked, Message: "memory is paused for this session (" + why + "): nothing stored"})
+			return refuse(telemetry.StoreReasonPaused, &output.Error{Code: output.Blocked, Message: fmt.Sprintf(retain.RefusedPaused, why)})
 		}
 	}
-	if out, why := project.New(home, cfg.Projects.Transverse).OptedOut(cwd, cfg.Privacy.ExcludePaths); out {
-		return refuse(telemetry.StoreReasonExcluded, &output.Error{Code: output.Blocked, Message: "this directory is excluded from memory (" + why + "): nothing stored"})
+	res := project.New(home, cfg.Projects.Transverse)
+	if out, why := res.OptedOut(cwd, cfg.Privacy.ExcludePaths); out {
+		return refuse(telemetry.StoreReasonExcluded, &output.Error{Code: output.Blocked, Message: fmt.Sprintf(retain.RefusedDirectory, why)})
+	}
+	if proj != "" && !isPool(cfg, proj) && proj != res.Project(cwd) {
+		if out, why := projectKeptOut(d, cfg, res, proj); out {
+			return refuse(telemetry.StoreReasonExcluded, &output.Error{Code: output.Blocked, Message: fmt.Sprintf(retain.RefusedProject, safeProject(proj), why)})
+		}
 	}
 	return nil
 }
 
 // projectKeptOut reports whether project proj is kept out of memory on
-// this machine, and why: an entry of privacy.exclude_paths that is one of
-// its directories (what pause --project writes), or its root, as the
-// families file knows it, opted out. checkNote looks at the session's
-// directory only: a note for another project is refused then, as one
-// from there would be.
+// this machine, and why, from its name alone
+// (retain.Attributor.ProjectKeptOut, which the replay of saved notes uses
+// too). Never on a hook's path.
 func projectKeptOut(d paths.Dirs, cfg config.Config, res *project.Resolver, proj string) (bool, string) {
-	if out, why := retain.ExcludedProject(res, cfg.Privacy.ExcludePaths, proj); out {
-		return true, why
-	}
-	if f, ok := familiesFile(d); ok {
-		if root := f.Roots[proj]; root != "" {
-			return res.OptedOut(root, cfg.Privacy.ExcludePaths)
-		}
-	}
-	return false, ""
+	return attributor(d, cfg, res).ProjectKeptOut(proj, d.FamiliesFile())
 }
 
 // validProject: a project name given by a caller ("" = the default).
@@ -386,8 +382,7 @@ func noteTarget(cfg config.Config, asked, current string, arg func(string) strin
 		return canonicalProject(cfg, asked), nil
 	case isPool(cfg, current):
 		return "", refuse(telemetry.StoreReasonNoProject, &output.Error{Code: output.Usage,
-			Message: "nothing stored: this directory belongs to the transverse pool, whose notes reach every project, so the note must name its project. " +
-				"Store it again with " + arg(TransverseKeyword) + " for a user-wide rule, else with " + arg("<project>") + ", the exact name of the project the fact belongs to"})
+			Message: fmt.Sprintf(retain.RefusedNoProject, arg(TransverseKeyword), arg("<project>"))})
 	}
 	return current, nil
 }

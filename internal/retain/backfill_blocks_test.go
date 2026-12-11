@@ -2,6 +2,8 @@ package retain
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -190,5 +192,125 @@ func TestReplayedTransverseNotesGetTheAlias(t *testing.T) {
 	notes = NotesFromRecords("b", "s1", recs, aliases, func(transcript.Record) (string, bool) { return "billing", true })
 	if notes[3].Project != "billing" {
 		t.Errorf("%+v", notes[3])
+	}
+}
+
+// savesIn is a session whose only record, in project billing's directory,
+// makes the saves.
+func (e *env) savesIn(saves ...transcript.ToolUse) []transcript.Record {
+	return []transcript.Record{{UUID: "a1", CWD: e.cwd, Timestamp: time.Date(2026, 10, 24, 9, 0, 0, 0, time.UTC), End: 1,
+		Turns: []transcript.Turn{{Role: "action", Content: "store"}}, Tools: saves}}
+}
+
+func storeCall(id, project, text, answered string) transcript.ToolUse {
+	tu := transcript.ToolUse{ID: id, Name: "mcp__plugin_backsight_memory__memory_store", Input: map[string]json.RawMessage{"kind": raw("lesson"), "text": raw(text)}, Error: answered}
+	if project != "" {
+		tu.Input["project"] = raw(project)
+	}
+	return tu
+}
+
+func contents(notes []Note) string {
+	var out []string
+	for _, n := range notes {
+		out = append(out, n.Content)
+	}
+	return strings.Join(out, ",")
+}
+
+// A replay names no project kept out of memory, as memory_store would not:
+// by its checkout's retain = false, or by an excluded parent. The
+// session's own project and the pool are exempt.
+func TestReplayedSavesNamingAKeptOutProjectAreLeft(t *testing.T) {
+	e := newEnv(t)
+	e.f.Attribution.Transverse = []string{".claude"}
+	home := e.f.Resolver.Home()
+	mk := func(p, toml string) string {
+		t.Helper()
+		if err := os.MkdirAll(p, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if toml != "" {
+			if err := os.WriteFile(filepath.Join(p, ".backsight.toml"), []byte(toml), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return p
+	}
+	e.f.Exclude = []string{filepath.Join(home, "clients"), filepath.Join(home, ".claude")}
+	rec := Attributor{Dir: e.f.Dirs.AttributionDir()}
+	launch := func(sid, project, dir string) {
+		t.Helper()
+		path, _ := rec.mainPaths(sid)
+		mk(filepath.Dir(path), "")
+		if err := os.WriteFile(path, raw(mainLedger{Launch: dir, Project: project}), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	launch("o1", "optedout", mk(filepath.Join(home, "src", "optedout"), "retain = false\n"))
+	launch("o2", "acme", mk(filepath.Join(home, "clients", "acme"), ""))
+	launch("o3", "open", mk(filepath.Join(home, "src", "open"), ""))
+	launch("o4", "billing", mk(filepath.Join(home, "clients", "billing"), "")) // a namesake of the session's own
+	ingest := transcript.ToolUse{ID: "t8", Name: "mcp__hindsight__hindsight_ingest_document", Input: map[string]json.RawMessage{
+		"title": raw("Lesson"), "content": raw("ingested"), "tags": raw([]string{"project:acme"})}}
+	got := contents(e.f.Notes("s1", e.savesIn(
+		storeCall("t1", "", "own", ""), storeCall("t2", "billing", "own by name", ""), storeCall("t3", TransverseKeyword, "pool", ""),
+		storeCall("t4", "open", "open", ""), storeCall("t5", "elsewhere", "another machine's", ""),
+		storeCall("t6", "optedout", "opted out", ""), storeCall("t7", "acme", "under clients", ""), ingest)))
+	if want := "own,own by name,pool,open,another machine's"; got != want {
+		t.Errorf("replayed %q, want %q", got, want)
+	}
+}
+
+// A save backsight refused is never replayed. One that failed for another
+// reason, or that the reference plugin could not send, is still the user's
+// to import: nothing refused it.
+func TestRefusedSavesAreNotReplayed(t *testing.T) {
+	e := newEnv(t)
+	ingest := transcript.ToolUse{ID: "t9", Name: "mcp__hindsight__hindsight_ingest_document", Error: RefusedEmpty,
+		Input: map[string]json.RawMessage{"title": raw("Lesson"), "content": raw("ingested")}}
+	recs := e.savesIn(storeCall("t1", "", "kept", ""), storeCall("t2", "", "refused", RefusedEmpty),
+		storeCall("t3", "", "closed", "MCP error -32000: Connection closed"), storeCall("t4", "", "late", "MCP error -32001: Request timed out"),
+		storeCall("t5", "", "no tool", "Error: No such tool available: mcp__plugin_backsight_memory__memory_store"), ingest)
+	if got := contents(e.f.Notes("s1", recs)); got != "kept,closed,late,no tool,Lesson\ningested" {
+		t.Errorf("replayed %q", got)
+	}
+}
+
+// What past transcripts hold: these wordings are read back for as long as
+// transcripts are kept. A test red here says a refusal was reworded: add
+// its former wording to olderRefusals, and the new one below.
+func TestRefusalsAreRecognisedByTheirWords(t *testing.T) {
+	for _, answer := range []string{
+		`kind "idea": one of convention, correction, decision`,
+		"empty text",
+		"project: one line, at most 64 characters, no control characters",
+		"the text holds a secret (github_pat, high_entropy): remove it, secrets never go to memory",
+		"nothing stored: the text has something that looks like a secret (github_token on line 2). Take the value out, whatever it is.",
+		"memory is paused for this session (paused by the user): nothing stored",
+		"not stored: a session is paused and this server cannot tell which session it belongs to (no current hook record); resume it, or store from the shell with backsight store",
+		"not stored: this call names no session, so its session's pause and directory cannot be checked; store from the shell with backsight store",
+		"this directory is excluded from memory (/src/secret/.backsight.toml sets retain = false): nothing stored",
+		"a directory of this turn is excluded from memory (privacy.exclude_paths contains /src/secret): nothing stored",
+		"project secret is excluded from memory (privacy.exclude_paths contains /src): nothing stored",
+		`nothing stored: this directory belongs to the transverse pool, whose notes reach every project, so the note must name its project. Store it again with "project": "transverse" for a user-wide rule, else with "project": "<project>", the exact name of the project the fact belongs to`,
+		`this directory belongs to the transverse pool, whose notes reach every project: add "project": "transverse" for a user-wide rule, or name the project the fact belongs to; nothing stored`,
+		"The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file).",
+	} {
+		if !Refused(answer) {
+			t.Errorf("not recognised: %s", answer)
+		}
+	}
+	for _, answer := range []string{
+		"", "MCP error -32000: Connection closed",
+		"stored (lesson, project shop) note:1\nMost similar memories:\n- empty text",
+		"queued (lesson, project shop) note:1\nwarning: memory is paused for this session (x): nothing stored",
+		"components.write is off in config.toml: another integration writes to this bank; nothing stored",
+		"the outbox is full",
+		"stored (lesson, project shop) note:1\nMost similar memories:\n- The user doesn't want to proceed with this tool use.",
+	} {
+		if Refused(answer) {
+			t.Errorf("taken for a refusal: %s", answer)
+		}
 	}
 }

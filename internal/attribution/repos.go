@@ -101,8 +101,7 @@ func LaunchOwner(res *project.Resolver, home, launchDir string, exclude []string
 		return ""
 	}
 	main := res.Main(launchDir)
-	h := fsutil.Normal(filepath.Clean(home))
-	if main == "" || (&Repos{home: h, throwaway: throwaway(h)}).under(main) {
+	if main == "" || Throwaway(home, main) {
 		return ""
 	}
 	o := Owner(res.Remote(launchDir))
@@ -110,6 +109,14 @@ func LaunchOwner(res *project.Resolver, home, launchDir string, exclude []string
 		return ""
 	}
 	return o
+}
+
+// Throwaway says whether dir lies in a throwaway place (the temporary
+// directory, ~/.cache): a repository there is a clone, not the checkout
+// that names a project.
+func Throwaway(home, dir string) bool {
+	h := fsutil.Normal(filepath.Clean(home))
+	return (&Repos{home: h, throwaway: throwaway(h)}).under(fsutil.Normal(dir))
 }
 
 // throwaway are the throwaway places of home (in fsutil.Normal's

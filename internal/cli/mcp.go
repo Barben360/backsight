@@ -28,6 +28,7 @@ import (
 	"github.com/Barben360/backsight/internal/paths"
 	"github.com/Barben360/backsight/internal/project"
 	"github.com/Barben360/backsight/internal/recall"
+	"github.com/Barben360/backsight/internal/retain"
 	"github.com/Barben360/backsight/internal/session"
 	"github.com/Barben360/backsight/internal/state"
 	"github.com/Barben360/backsight/internal/telemetry"
@@ -150,7 +151,7 @@ const noCallSession = "memory session unknown: this call names no session, so th
 
 // noCallSessionStore is memory_store's refusal of a call naming no session,
 // under a harness that names it per call.
-const noCallSessionStore = "not stored: this call names no session, so its session's pause and directory cannot be checked; store from the shell with backsight store"
+const noCallSessionStore = retain.RefusedNoSession
 
 // callDirsRefusal refuses a note when no current hook record of the call's
 // session places it (found other than "record" or "call") and a directory
@@ -164,7 +165,7 @@ func (d mcpDeps) callDirsRefusal(cfg config.Config, found string) error {
 	res := project.New(d.home, cfg.Projects.Transverse)
 	for _, dir := range d.callDirs {
 		if out, why := res.OptedOut(dir, cfg.Privacy.ExcludePaths); out {
-			return refuse(telemetry.StoreReasonExcluded, &output.Error{Code: output.Blocked, Message: "a directory of this turn is excluded from memory (" + why + "): nothing stored"})
+			return refuse(telemetry.StoreReasonExcluded, &output.Error{Code: output.Blocked, Message: fmt.Sprintf(retain.RefusedTurnDir, why)})
 		}
 	}
 	return nil
@@ -470,7 +471,7 @@ func newMCPServer(deps mcpDeps) *mcp.Server {
 				if !deps.harnessOf().PairsByPID() {
 					why = "the call names no session"
 				}
-				err = refuse(telemetry.StoreReasonPauseOpen, errors.New("not stored: a session is paused and this server cannot tell which session it belongs to ("+why+"); resume it, or store from the shell with backsight store"))
+				err = refuse(telemetry.StoreReasonPauseOpen, fmt.Errorf(retain.RefusedPauseUnknown, why))
 			}
 			var proj string
 			if err == nil {
@@ -498,7 +499,7 @@ func newMCPServer(deps mcpDeps) *mcp.Server {
 				sec, eng = key.get()
 				similar = eng.Search(ctx, q)
 			}
-			res, err := storeNote(ctx, deps.dirs, deps.home, cfg, sec, deps.generation, noteSession(live.SessionID, deps.sessionID), live.Cwd, a.Kind, proj, a.Text, noteOptions{projectArg: mcpProjectArg})
+			res, err := storeNote(ctx, deps.dirs, deps.home, cfg, sec, deps.generation, noteSession(live.SessionID, deps.sessionID), live.Cwd, a.Kind, proj, a.Text, noteOptions{checked: true, projectArg: mcpProjectArg})
 			deps.tw.Emit(storeEvent(a.Kind, res, false, err))
 			var text string
 			if res.Document == "" {
@@ -796,11 +797,6 @@ func (d mcpDeps) correct(ctx context.Context, key *mcpKey, live session.Live, ve
 	correction, evidence := strings.TrimSpace(a.Correction), singleLine(a.Evidence)
 	if err := checkNote(d.dirs, d.home, cfg, live.SessionID, live.Cwd, "correction", proj, correctionText, a.Correction); err != nil {
 		return "", err
-	}
-	if proj != live.Project && !isPool(cfg, proj) {
-		if out, why := projectKeptOut(d.dirs, cfg, resolver, proj); out {
-			return "", &output.Error{Code: output.Blocked, Message: "project " + safeProject(proj) + " is excluded from memory (" + why + "): nothing stored"}
-		}
 	}
 	if err := secretRefusal(storedText{name: evidenceText, text: evidence, given: a.Evidence}); err != nil {
 		return "", err
