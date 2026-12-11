@@ -33,6 +33,7 @@ backsight dashboard	full
 backsight dashboard link	full
 backsight detect-replay	plain
 backsight doctor	full
+backsight export	full
 backsight feedback	full
 backsight feedback import	full
 backsight feedback log	full

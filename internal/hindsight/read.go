@@ -321,6 +321,7 @@ func (c *Client) DeleteDocument(ctx context.Context, bank, id string) error {
 // in its tags' scope.
 type MentalModel struct {
 	ID              string   `json:"id"`
+	Name            string   `json:"name"`
 	Content         string   `json:"content"`
 	Tags            []string `json:"tags"`
 	LastRefreshedAt string   `json:"last_refreshed_at"`

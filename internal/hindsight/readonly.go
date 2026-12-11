@@ -3,6 +3,7 @@ package hindsight
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -26,9 +27,10 @@ func (g getOnly) RoundTrip(req *http.Request) (*http.Response, error) {
 	return g.next.RoundTrip(req)
 }
 
-// ReadOnly is the dashboard's view of the server: GET only, by transport
-// and by method set, and it never decodes free text (error messages, LLM
-// inputs or outputs).
+// ReadOnly is the dashboard's and the export's view of the server: GET
+// only, by transport and by method set. It never decodes error messages,
+// LLM inputs or outputs; a memory's text only in Memory (the dashboard's
+// "Show text"), MemoriesPage and PagesPage (the export).
 type ReadOnly struct {
 	c    *Client
 	bank string
@@ -237,6 +239,74 @@ func (r *ReadOnly) ListCreatedMemories(ctx context.Context, start, end time.Time
 		return nil, 0, err
 	}
 	return raw.Items, raw.Total, nil
+}
+
+// listing is one page of a listing as the export needs it: both keys sent,
+// every item with its id. An answer of another shape (a proxy's, another
+// server's) must not read as an empty memory.
+type listing[T any] struct {
+	Items *[]T `json:"items"`
+	Total *int `json:"total"`
+}
+
+func (l listing[T]) read(path string, id func(T) string) ([]T, int, error) {
+	if l.Items == nil || l.Total == nil {
+		return nil, 0, fmt.Errorf("GET %s: the server's answer is not a listing: no \"items\" or no \"total\"", path)
+	}
+	for _, it := range *l.Items {
+		if id(it) == "" {
+			return nil, 0, fmt.Errorf("GET %s: the server's answer is not a listing: an item without an id", path)
+		}
+	}
+	return *l.Items, *l.Total, nil
+}
+
+// MemoriesPage reads one page of the live memories of factType
+// (observation, world, experience), text included, limit items (at most
+// 1000) from offset, and how many there are. Newest created first: an order
+// no later write to a memory changes. One request per call: the caller
+// pages, and checks nothing was added or deleted between two pages.
+func (r *ReadOnly) MemoriesPage(ctx context.Context, factType string, offset, limit int) (items []Memory, total int, err error) {
+	var page listing[listedMemory]
+	path := bankPath(r.bank, "/memories/list")
+	q := url.Values{"type": {factType}, "time_field": {"created_at"}, "limit": {strconv.Itoa(limit)}, "offset": {strconv.Itoa(offset)}}
+	if err := r.c.get(ctx, path, q, &page); err != nil {
+		return nil, 0, err
+	}
+	listed, total, err := page.read(path, func(m listedMemory) string { return m.ID })
+	if err != nil {
+		return nil, 0, err
+	}
+	for _, m := range listed {
+		// A memory without its text, or of another type than asked, would
+		// be exported blank or misplaced as if whole. An empty text is a
+		// text: older servers left a few.
+		if m.TextKey == nil || m.FactType != "" && m.FactType != factType {
+			return nil, 0, fmt.Errorf("GET %s: the server's answer is not a listing of %s memories with their text", path, factType)
+		}
+		m.Text = *m.TextKey
+		items = append(items, m.Memory)
+	}
+	return items, total, nil
+}
+
+// listedMemory is a Memory as a listing gives it, telling a missing text
+// from an empty one.
+type listedMemory struct {
+	Memory
+	TextKey *string `json:"text"`
+}
+
+// PagesPage reads one page of the bank's mental models with their content,
+// limit items (at most 1000) from offset, and how many there are.
+func (r *ReadOnly) PagesPage(ctx context.Context, offset, limit int) (items []MentalModel, total int, err error) {
+	var page listing[MentalModel]
+	path := bankPath(r.bank, "/mental-models")
+	q := url.Values{"detail": {"content"}, "limit": {strconv.Itoa(limit)}, "offset": {strconv.Itoa(offset)}}
+	if err := r.c.get(ctx, path, q, &page); err != nil {
+		return nil, 0, err
+	}
+	return page.read(path, func(m MentalModel) string { return m.ID })
 }
 
 // DocumentUnits reads how many memories a document made; ok is false when

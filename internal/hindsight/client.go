@@ -360,7 +360,10 @@ type Memory struct {
 	MentionedAt time.Time `json:"mentioned_at"`
 	// OccurredStart: when the memory's event happened, as the server
 	// wrote it; "" when it has none.
-	OccurredStart   string   `json:"occurred_start"`
+	OccurredStart string `json:"occurred_start"`
+	// OccurredEnd: when it ended, as the server wrote it; "" when it has
+	// none.
+	OccurredEnd     string   `json:"occurred_end"`
 	SourceMemoryIDs []string `json:"source_memory_ids"`
 	// ConsolidatedAt (a fact): when consolidation last took it in, "" not
 	// yet; ConsolidationFailedAt: it failed for good (ISO 8601).
