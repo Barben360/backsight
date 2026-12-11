@@ -19,6 +19,7 @@ func writeTranscript(t *testing.T, home, sid string, at time.Time) {
 	t.Helper()
 	p := filepath.Join(home, ".claude", "projects", "-home-u-billing", sid+".jsonl")
 	_ = os.MkdirAll(filepath.Dir(p), 0o700)
+	_ = os.MkdirAll(filepath.Join(home, "billing"), 0o700) // a removed one would be held
 	line := `{"type":"user","uuid":"` + sid + `-u1","sessionId":"` + sid + `","cwd":"` + testtool.JSONPath(filepath.Join(home, "billing")) +
 		`","timestamp":"` + at.UTC().Format(time.RFC3339) + `","message":{"role":"user","content":"We keep PostgreSQL 16 for billing."}}` + "\n"
 	if err := os.WriteFile(p, []byte(line), 0o600); err != nil {

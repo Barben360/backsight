@@ -273,7 +273,7 @@ func sessionNames(left []retain.Failure) string {
 }
 
 // checkResyncHeld names the sessions of this PC whose turns of a
-// directory removed since a resync held back (retain.GoneHeld: nothing
+// directory removed since a flush held back (retain.GoneHeld: nothing
 // shows they were not kept out of memory when they ran), that this PC can
 // still send again and that were neither sent again nor dismissed since
 // (retain.Unrecovered): the user decides where they go, or dismisses

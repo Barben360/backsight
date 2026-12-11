@@ -19,14 +19,16 @@ import (
 	"github.com/Barben360/backsight/internal/transcript"
 )
 
-// A resync of a session this PC already handled (a restore, a quarantine
-// release, a re-send, connect's start-over, a lost or stale cursor) names
-// every record again by today's rules (issue 448). Those of a directory
-// removed since cannot be checked against them: a linked worktree of an
-// excluded repository outside its main checkout, or a retain = false file
-// removed with its directory, no longer says they were kept out when they
-// ran. So such a record goes out only when:
+// A flush judges a record by its directory, when it sends it (issue 457),
+// and a resync (a restore, a quarantine release, a re-send, connect's
+// start-over, a lost or stale cursor) names every record again by today's
+// rules (issue 448). The records of a directory removed since cannot be
+// checked against them: a linked worktree of an excluded repository outside
+// its main checkout, or a retain = false file removed with its directory,
+// no longer says they are kept out. So such a record goes out only when:
 //   - this PC sent it before (proofs), or
+//   - a run saw the directory while it existed (SeeDirs) and it was not
+//     kept out: attribute then files it as if it were still there, or
 //   - this PC's record of the session's turns files the directory's
 //     records as today's rules would (goneFiledAsBefore): a turn counts
 //     only when it was retained whole and recorded while its directories
@@ -42,11 +44,11 @@ import (
 // Any other is held: kept out, and the session recorded (gone-held.json)
 // for doctor to name until it is sent again, released or dismissed.
 //
-// The first send of a session this PC never handled (its first flush, a
-// backfill of a session live retain only set aside, a fork) is judged as
-// any flush is: no record says more than today's rules.
+// A backfill is the exception: in a session started before live retain,
+// that this PC never handled, a directory nothing is known of is judged by
+// its path alone, as no run could have seen it.
 
-// goneHeldFile records, per session, when a resync last held back
+// goneHeldFile records, per session, when a flush last held back
 // records of a removed directory that would have gone out (keepGoneOut).
 func goneHeldFile(stateDir string) string { return filepath.Join(stateDir, "gone-held.json") }
 
@@ -65,7 +67,7 @@ func ReleasedHeld(stateDir string) (map[string][]string, error) {
 	return loadMap[[]string](releasedHeldFile(stateDir))
 }
 
-// RecordGoneHeld records that a resync held session sid back at at.
+// RecordGoneHeld records that a flush held session sid back at at.
 func RecordGoneHeld(stateDir, sid string, at time.Time) error {
 	return lockedUpdate(stateDir, goneHeldFile(stateDir), func(m map[string]time.Time) { m[sid] = at.UTC() })
 }
@@ -200,8 +202,9 @@ func movedBanks(dir, cursors string) []string {
 // handledBefore says whether this PC handled session sid before, for this
 // server or an earlier one: a cursor that did more than set it aside for
 // backfill, a .dropped mark, a key of the session in a sent index (its
-// handled key, or a record's), or a bare uuid there after the leading run of them a fork copies from its
-// parent (the fork guard's); in an index whose bank is not known, any.
+// handled key, or a record's), or a bare uuid there after the leading run
+// of them a fork copies from its parent (the fork guard's); in an index
+// whose bank is not known, any.
 func (f *Flusher) handledBefore(sid string, recs []transcript.Record) bool {
 	return slices.ContainsFunc(f.allSends(), func(s sends) bool {
 		if c, ok, _ := LoadCursor(s.cursors, sid); ok && !c.Backfill || len(droppedIn(s.cursors, sid).Records) > 0 || s.held(sid, "") {
@@ -307,15 +310,29 @@ type goneVerdict struct {
 
 // keepGoneOut keeps out, in attrs (the resync's, of recs from the
 // transcript's start), the records of a removed directory that must not
-// go out (see above). handled says whether this PC handled the session
-// before; it is asked only when a directory is gone.
-func (f *Flusher) keepGoneOut(sid string, recs []transcript.Record, attrs map[int64]attr, handled func() bool) goneVerdict {
+// go out (see above). hold says whether one nothing is known of is held,
+// or judged by its path (a backfill); it is asked only when a directory is
+// gone. One that ran since retain_since is held whatever hold says.
+func (f *Flusher) keepGoneOut(sid string, recs []transcript.Record, attrs map[int64]attr, hold func() bool) goneVerdict {
 	v := goneVerdict{out: map[int64]bool{}, held: map[int64]bool{}}
 	gone := goneDirs(recs)
-	if len(gone) == 0 || !handled() {
+	if len(gone) == 0 {
 		return v
 	}
+	// A record that ran since retain_since could have been seen (SeeDirs):
+	// it is never judged by its path alone.
+	seen, _ := f.seenDirs(sid)
+	holds := hold()
 	_, _, unfiled := f.goneFiledAsBefore(sid, recs, attrs, nil)
+	at := endsOf(recs)
+	unknown := func(r transcript.Record) bool {
+		if slices.Contains(unfiled, r.CWD) {
+			return true
+		}
+		_, known := seen[r.CWD]
+		_, judged := f.seenFor(seen, r, at)
+		return known && !judged // past the run that saw it
+	}
 	did, free, filed := f.proofs(sid), f.released(sid), f.Attribution.filedTurns(sid)
 	turn := "" // the project the record's turn was filed under, "" unknown
 	for _, r := range recs {
@@ -330,7 +347,7 @@ func (f *Flusher) keepGoneOut(sid string, recs []transcript.Record, attrs map[in
 		switch {
 		case p == wasOut:
 			why = keptOutBefore
-		case p == unproven && !free(r.UUID) && slices.Contains(unfiled, r.CWD):
+		case p == unproven && (holds || !r.Timestamp.Before(f.RetainSince)) && !free(r.UUID) && unknown(r):
 			why, v.held[r.End] = keptOutGone, true
 		default:
 			for _, name := range []string{a.project, turn} {
@@ -359,25 +376,47 @@ func (f *Flusher) keepGoneOut(sid string, recs []transcript.Record, attrs map[in
 			}
 		}
 		if why != "" {
-			a.out, a.why = true, why
+			// held or kept out here, not waiting on a fold's target
+			a.out, a.why, a.foldDoubt = true, why, false
 			attrs[r.End], v.out[r.End] = a, true
 		}
 	}
 	return v
 }
 
+// GoneWait is how long after it ran a record held for a directory missing
+// at a run waits for it instead, with the session's records after it: an
+// unmounted disk, a checkout moved and moved back. Past it, the record is
+// held. A record first read later than that (the server or the PC down)
+// is held at once.
+const GoneWait = 2 * time.Hour
+
+const goneWaitDetail = "a turn ran in a directory missing now: it waits for it to come back"
+
+// goneWaiting is the index in recs of the first held record that ran less
+// than GoneWait before now, -1 when none did.
+func goneWaiting(recs []transcript.Record, held map[int64]bool, now time.Time) int {
+	for i, r := range recs {
+		if held[r.End] && now.Sub(r.Timestamp) < GoneWait {
+			return i
+		}
+	}
+	return -1
+}
+
 // keepGoneOut keeps out, in attrs, the records of recs (read from c's
-// offset) that the resync which wrote c kept out for a removed directory
-// (GoneOut), and returns those still ahead of the cursor.
+// offset) that the flush which wrote c kept out for a removed directory
+// (GoneOut), and returns those still ahead of the cursor. One whose
+// directory exists again is judged as any live directory's is.
 func (c Cursor) keepGoneOut(recs []transcript.Record, attrs map[int64]attr) []string {
 	if len(c.GoneOut) == 0 {
 		return nil
 	}
 	var still []string
 	for _, r := range recs {
-		if slices.Contains(c.GoneOut, r.UUID) {
+		if slices.Contains(c.GoneOut, r.UUID) && goneDir(r.CWD) {
 			a := attrs[r.End]
-			a.out, a.why = true, keptOutGone
+			a.out, a.why, a.foldDoubt = true, keptOutGone, false
 			attrs[r.End] = a
 			still = append(still, r.UUID)
 		}

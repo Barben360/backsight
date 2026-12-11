@@ -257,7 +257,8 @@ func (f *Flusher) UnsentSessions(files []string) []string {
 // tombstones that cannot be read, none at
 // all: a purge must not come back through a replay. Nor a save refused when
 // it was made, nor one naming another project than its record's that is
-// kept out of memory now (ProjectKeptOut), as memory_store refuses it.
+// kept out of memory now (ProjectKeptOut), as memory_store refuses it, nor
+// one saved in a directory removed since whose project's name is.
 func (f *Flusher) Notes(sid string, recs []transcript.Record) []Note {
 	tombs, err := f.tombstones()
 	if err != nil {
@@ -267,7 +268,7 @@ func (f *Flusher) Notes(sid string, recs []transcript.Record) []Note {
 	gone := f.purgedRecords(sid, recs, attrs, tombs)
 	notes := NotesFromRecords(f.Bank, sid, recs, f.Attribution.Transverse, func(r transcript.Record) (string, bool) {
 		a := attrs[r.End]
-		return a.project, !a.out && !gone[r.UUID]
+		return a.project, !a.out && !gone[r.UUID] && (!goneDir(r.CWD) || !f.nameKeptOut(a.project).out)
 	})
 	return slices.DeleteFunc(notes, func(n Note) bool {
 		if n.replay.refused || n.replay.named != "" && f.nameKeptOut(n.replay.named).out {

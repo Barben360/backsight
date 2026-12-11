@@ -189,6 +189,14 @@ func flusherHarness(f *retain.Flusher) retain.Identity {
 // its adapter, until a flush stops the run.
 func flushHarnesses(cmd *cobra.Command, f *retain.Flusher, groups []harnessFiles, opt retain.Options, d paths.Dirs) []retain.Result {
 	defer func(h retain.Harness) { f.Harness = h }(f.Harness)
+	// First, whatever stops the sends: a directory can be removed before
+	// they resume.
+	for _, g := range groups {
+		f.Harness = g.adapter
+		for _, file := range g.files {
+			f.SeeDirs(file)
+		}
+	}
 	var out []retain.Result
 	for _, g := range groups {
 		if len(out) > 0 && out[len(out)-1].Stop {

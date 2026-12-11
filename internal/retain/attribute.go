@@ -70,6 +70,14 @@ const keptOutGone = "a removed directory's record this PC never sent"
 // index, or the .dropped mark of a re-send) go there, the others are kept
 // out, as they may have been kept out of memory when they ran, unless the
 // user released the session's held records.
+//
+// Any other removed directory's record is named, and kept out, as the
+// directory was when a run last saw it (SeeDirs), if the record is not
+// past that run, else as its checkout is today, for a worktree in one's
+// .claude/worktrees (seenFor); and kept out too when today's rules exclude
+// its path or that project (in doubt of the project's name, keepGoneOut
+// holds it). One kept out then stays out although the exclusion was lifted
+// since, as a record kept out when it ran does.
 func (f *Flusher) attributeNamed(sid string, recs []transcript.Record, prev attr, named map[string]string) map[int64]attr {
 	type dir struct {
 		name   string
@@ -80,25 +88,54 @@ func (f *Flusher) attributeNamed(sid string, recs []transcript.Record, prev attr
 	}
 	pauses := f.pauses(sid)
 	var name func(string) string // read only once a directory is missing
+	var seen map[string]seenDir  // so is this
 	did, released := f.proofs(sid), f.released(sid)
-	dirs := map[string]dir{}
+	// A removed directory's records past the run that saw it are judged
+	// apart.
+	type key struct {
+		cwd  string
+		past bool
+	}
+	dirs, gone, at := map[key]dir{}, map[string]bool{}, endsOf(recs)
 	out := make(map[int64]attr, len(recs))
 	for _, r := range recs {
-		d, ok := dirs[r.CWD]
+		k := key{cwd: r.CWD}
+		g, ok := gone[r.CWD]
+		if !ok {
+			g = strings.TrimSpace(r.CWD) != "" && goneDir(r.CWD)
+			gone[r.CWD] = g
+		}
+		if g {
+			if name == nil {
+				name = f.goneNames(sid, named)
+				seen, _ = f.seenDirs(sid)
+			}
+			if v, ok := seen[r.CWD]; ok && !v.covers(r, at) {
+				k.past = true
+			}
+		}
+		d, ok := dirs[k]
 		if !ok {
 			d.out, d.why = f.Resolver.OptedOut(r.CWD, f.Exclude)
 			if strings.TrimSpace(r.CWD) != "" {
 				d.name, d.strong = f.Resolver.OwnName(r.CWD)
-				if goneDir(r.CWD) {
-					if name == nil {
-						name = f.goneNames(sid, named)
+				if g {
+					if v, ok := f.seenFor(seen, r, at); ok { // as when it was last seen, but for today's exclusions
+						d.name, d.strong = v.Project, v.Strong
+						if !d.out && v.Out != "" {
+							d.out, d.why = true, v.Out
+						} else if !d.out && v.Strong {
+							if n := f.nameKeptOut(v.Project); n.own { // in doubt of the name, keepGoneOut holds it
+								d.out, d.why = true, n.why
+							}
+						}
 					}
 					if p := name(r.CWD); p != "" {
 						d.name, d.strong, d.named = p, true, true
 					}
 				}
 			}
-			dirs[r.CWD] = d
+			dirs[k] = d
 		}
 		a := attr{project: prev.project, out: d.out, why: d.why, namedOut: prev.namedOut, namedOutDir: prev.namedOutDir}
 		if paused, why := pauses(r); paused && !a.out {
