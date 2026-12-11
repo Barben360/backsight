@@ -408,7 +408,9 @@ func TestBackupIdentityImportReadsTheInputAsWritten(t *testing.T) {
 	pq, _ := agelib.GenerateHybridIdentity()
 	old, _ := agelib.GenerateX25519Identity() //nolint:staticcheck // an install's key from before decision 0097
 	f := filepath.Join(t.TempDir(), "keys.txt")
-	_ = os.WriteFile(f, []byte("# my keys\n"+pq.String()+" \t"+old.String()+"\n"), 0o600)
+	retired, _ := agelib.GenerateHybridIdentity()
+	// A key commented out is not imported.
+	_ = os.WriteFile(f, []byte("# my keys\n"+pq.String()+" \t"+old.String()+"\n  # "+retired.String()+"\n"), 0o600)
 	if code, _, errOut := run(t, "backup", "identity", "import", f); code != output.OK {
 		t.Fatalf("one line: exit %d %s", code, errOut)
 	}

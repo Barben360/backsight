@@ -150,3 +150,25 @@ func TestSecretSetRefusesAnEmptyValue(t *testing.T) {
 		t.Errorf("exit %d", code)
 	}
 }
+
+// backup_identity is a list of keys, the older ones reading older
+// backups: secret set, which keeps one line and replaces the list without
+// a copy, refuses it and names backup identity import.
+func TestSecretSetRefusesTheBackupIdentity(t *testing.T) {
+	home := isolate(t)
+	const keys = "backup_identity = \"fakevalue6\\nfakevalue5\"\n"
+	_ = os.MkdirAll(filepath.Dir(secretsFile(home)), 0o700)
+	_ = os.WriteFile(secretsFile(home), []byte(keys), 0o600)
+	f := filepath.Join(home, "key.txt")
+	_ = os.WriteFile(f, []byte("fakevalue7\n"), 0o600)
+	for _, args := range [][]string{{"secret", "set", "backup_identity"}, {"secret", "set", "backup_identity", "--from-file", f}} {
+		withStdin(t, "fakevalue7\nfakevalue8\n")
+		code, out, errOut := run(t, args...)
+		if code != output.Usage || !strings.Contains(errOut, "backsight backup identity import") || strings.Contains(out+errOut, "fakevalue7") {
+			t.Errorf("%v: exit %d %q", args, code, errOut)
+		}
+		if raw, _ := os.ReadFile(secretsFile(home)); string(raw) != keys {
+			t.Errorf("%v: secrets.toml changed: %q", args, raw)
+		}
+	}
+}

@@ -64,7 +64,7 @@ Colored so far: `doctor`, `version`, `update check`, `update apply`, `stats` and
 | Command | Does |
 |---|---|
 | `backsight secret list` | Shows which secrets are set, never their values. |
-| `backsight secret set <name>` | Sets one, read at a prompt without echo, from a pipe, `--from-env VAR` or `--from-file FILE`. |
+| `backsight secret set <name>` | Sets one, read at a prompt without echo, from a pipe, `--from-env VAR` or `--from-file FILE`. Not `backup_identity`, which can hold several keys: `backsight backup identity import` sets it. |
 
 ## Memory
 

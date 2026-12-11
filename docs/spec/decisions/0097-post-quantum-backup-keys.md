@@ -31,7 +31,7 @@ Why one field rather than a new `backup_identities_old` key: `secrets.toml` is r
 - its `backup identity import` keeps only the last `AGE-SECRET-KEY-` line of its input, which for `show`'s output is the oldest key, without a word;
 - its redaction does not know the `AGE-SECRET-KEY-PQ-1…` shape (the exact value of `secrets.toml` is still masked).
 
-Nothing is lost: no older binary writes `backup_identity`, except `identity import --force`. The user docs therefore say: do not go back below this version once a hybrid key exists; if you did, update again; never feed `show`'s output to an older `import`; keep every key.
+Nothing is lost as long as nothing rewrites `backup_identity`: an older binary writes it only through `backup identity import --force` (keeps the last key of its input) and `secret set backup_identity` (keeps the first line of a pipe), each replacing the whole list. The user docs therefore say: do not go back below this version once a hybrid key exists; if you did, update again; never set the key with an older `import` or `secret set`; keep every key. This version refuses `secret set backup_identity` and names `backup identity import`, which keeps every key. On an older binary, `jobs maintain` still runs but its steps gated on a verified backup (the moves made after one, the legacy bank rename) wait every day, and its auto-update (`update.auto_apply`) can bring the newer version back.
 
 ### 3. An existing X25519 key keeps working until the user rotates it
 An install whose `backup_identity` is X25519 keeps encrypting to it after the update: nothing changes on its own, so the copy the user saved still reads every archive. Doctor's new `backup-key` check warns and names the fix, `backsight backup identity rotate`:

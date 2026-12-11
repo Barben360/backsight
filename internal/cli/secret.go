@@ -93,6 +93,11 @@ func newSecretSetCmd(e *env) *cobra.Command {
 		Args: usageArgs(cobra.ExactArgs(1)),
 		RunE: func(_ *cobra.Command, args []string) error {
 			name := args[0]
+			if name == "backup_identity" {
+				// A list of keys, the older ones reading older backups: one
+				// line set here would drop them, with no copy kept.
+				return &output.Error{Code: output.Usage, Message: "backup_identity is set with backsight backup identity import (it keeps every key, the ones that read older backups included), or made by backsight backup identity rotate; nothing was changed"}
+			}
 			if fromEnv != "" && fromFile != "" {
 				return &output.Error{Code: output.Usage, Message: "use --from-env or --from-file, not both"}
 			}
