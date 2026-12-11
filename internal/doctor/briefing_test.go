@@ -65,3 +65,31 @@ func TestBankReportsADriftedBriefingTrigger(t *testing.T) {
 	c = check(t, briefingFixture(t, model(drifted, none), "[recall]\nbriefing = \"recent\"\n").run(), "bank")
 	expect(t, c, OK, "bank coding-agent::memoire")
 }
+
+// The A/B keeps pages whatever recall.briefing says: their trigger is
+// checked while it is on.
+func TestBankChecksTheTriggersWhileTheABRuns(t *testing.T) {
+	none := `{"budget":"low","mode":"full","refresh_after_consolidation":true,"min_refresh_interval_seconds":null}`
+	drifted := retain.BriefingModelID("ops")
+	c := check(t, briefingFixture(t, model(drifted, none), "[recall]\nbriefing = \"recent\"\nbriefing_ab = true\n").run(), "bank")
+	expect(t, c, Warn, "bank coding-agent::memoire")
+	if !strings.Contains(c.Detail, drifted+" (found no floor)") {
+		t.Errorf("the A/B on: %+v", c)
+	}
+}
+
+// An A/B with feedback off compares nothing, and its pages still cost:
+// the feedback check says so, and only then.
+func TestFeedbackOffWithTheABOnIsReported(t *testing.T) {
+	const off, ab = "[feedback]\nenabled = false\n", "[recall]\nbriefing_ab = true\n"
+	c := check(t, briefingFixture(t, "", off+ab).run(), "feedback-journal")
+	expect(t, c, Warn, "enabled = false")
+	if !strings.Contains(c.Summary+c.Detail, "recall.briefing_ab") || !strings.Contains(c.Fix, "feedback.enabled = true") || !strings.Contains(c.Fix, "recall.briefing_ab = false") {
+		t.Errorf("the A/B on, feedback off: %+v", c)
+	}
+	for extra, want := range map[string]Status{off: Info, ab: OK, off + ab + "[components]\nread = false\n": Info} {
+		if c := check(t, briefingFixture(t, "", extra).run(), "feedback-journal"); c.Status != want || strings.Contains(c.Summary+c.Detail+c.Fix, "briefing_ab") {
+			t.Errorf("%q: %+v", extra, c)
+		}
+	}
+}

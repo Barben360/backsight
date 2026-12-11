@@ -1,9 +1,11 @@
 package stats
 
 import (
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -12,7 +14,7 @@ import (
 func rows(arm string, n, used int) []BriefingRow {
 	var out []BriefingRow
 	for i := range n {
-		r := BriefingRow{Session: arm + string(rune('a'+i%26)) + string(rune('a'+i/26)), Source: "observations", Arm: arm, Items: 5, Turns: 4, Used: 1}
+		r := BriefingRow{Session: fmt.Sprintf("%s-%d", arm, i), Source: "observations", Arm: arm, Items: 5, Turns: 4, Used: 1}
 		if i < used {
 			r.UsedIDs = []string{"m1"}
 		}
@@ -21,8 +23,14 @@ func rows(arm string, n, used int) []BriefingRow {
 	return out
 }
 
+func armsOf(mn, mu, rn, ru int) BriefingReport {
+	return Briefings(append(rows(ArmModel, mn, mu), rows(ArmRecent, rn, ru)...), time.Time{}, time.Time{})
+}
+
 // Decision 0100 §6: the model page is ahead only by at least the smallest
-// difference the counts can detect, and only when it is ahead at all.
+// difference the counts can detect, and only when it is ahead at all;
+// each arm's own count weighs in it (arms of 100 and 400 detect less than
+// two of 100, more than two of 400).
 func TestBriefingComparisonFollowsTheRule(t *testing.T) {
 	for _, c := range []struct {
 		name             string
@@ -31,21 +39,84 @@ func TestBriefingComparisonFollowsTheRule(t *testing.T) {
 		ahead            bool
 	}{
 		{"clear", 100, 30, 100, 10, 0.20, 0.1585, true},
-		{"too few", 10, 3, 10, 1, 0.20, 0.5011, false},
+		{"ahead, by too little to detect", 100, 20, 100, 10, 0.10, 0.1415, false},
 		{"recent ahead", 100, 10, 100, 30, -0.20, 0.1585, false},
-		{"nobody", 50, 0, 50, 0, 0, 0, false},
+		{"level", 100, 10, 100, 10, 0, 0.1189, false},
+		{"unequal arms", 100, 30, 400, 40, 0.20, 0.1087, true},
+		{"unequal arms, the other way", 400, 120, 100, 10, 0.20, 0.1374, true},
 	} {
-		r := Briefings(append(rows(ArmModel, c.mn, c.mu), rows(ArmRecent, c.rn, c.ru)...), time.Time{}, time.Time{})
+		r := armsOf(c.mn, c.mu, c.rn, c.ru)
 		cmp := r.Comparison
-		if cmp == nil || math.Abs(cmp.Difference-c.diff) > 1e-9 || math.Abs(cmp.Detectable-c.detectable) > 5e-4 || cmp.ModelAhead != c.ahead {
-			t.Errorf("%s: %+v, want difference %.4f detectable %.4f ahead %v", c.name, cmp, c.diff, c.detectable, c.ahead)
+		if cmp == nil || r.TooEarly != nil || math.Abs(cmp.Difference-c.diff) > 1e-9 || math.Abs(cmp.Detectable-c.detectable) > 5e-4 || cmp.ModelAhead != c.ahead {
+			t.Errorf("%s: %+v, too early %+v, want difference %.4f detectable %.4f ahead %v", c.name, cmp, r.TooEarly, c.diff, c.detectable, c.ahead)
 		}
 	}
 }
 
-// Empty briefings are counted but not compared; sessions outside the A/B
-// are an arm of their own, absent when there are none; no comparison
-// without a compared session in each arm.
+// No ruling on too little data: under 100 sessions in an arm, or under 10
+// that used their briefing or 10 that did not, both arms together, there
+// is no difference and no detectable one, only what is still needed.
+func TestBriefingComparisonWaitsForEnoughData(t *testing.T) {
+	for _, c := range []struct {
+		name           string
+		mn, mu, rn, ru int
+		want           *BriefingTooEarly
+	}{
+		{"nothing", 0, 0, 0, 0, &BriefingTooEarly{ModelSessions: 100, RecentSessions: 100, Used: 10, Unused: 10}},
+		{"one session each, 100 points apart", 1, 1, 1, 0, &BriefingTooEarly{ModelSessions: 99, RecentSessions: 99, Used: 9, Unused: 9}},
+		{"model one short", 99, 30, 100, 10, &BriefingTooEarly{ModelSessions: 1}},
+		{"recent one short", 100, 30, 99, 10, &BriefingTooEarly{RecentSessions: 1}},
+		{"nine used", 100, 9, 100, 0, &BriefingTooEarly{Used: 1}},
+		{"nine not used", 100, 91, 100, 100, &BriefingTooEarly{Unused: 1}},
+		{"nobody used it", 500, 0, 500, 0, &BriefingTooEarly{Used: 10}},
+		{"ten used, one arm", 100, 10, 100, 0, nil},
+		{"ten not used", 100, 90, 100, 100, nil},
+	} {
+		r := armsOf(c.mn, c.mu, c.rn, c.ru)
+		if !reflect.DeepEqual(r.TooEarly, c.want) || (r.Comparison == nil) != (c.want != nil) {
+			t.Errorf("%s: too early %+v, comparison %+v; want too early %+v", c.name, r.TooEarly, r.Comparison, c.want)
+		}
+	}
+}
+
+// A page arm whose project had no page yet stays in its arm, served the
+// list or nothing, and an empty briefing counts as not used in both arms:
+// leaving out the empty ones of one arm only would compare different
+// projects. Here the page gives nothing more than the list: no difference.
+func TestEveryDrawnSessionIsCompared(t *testing.T) {
+	var in []BriefingRow
+	for i := range 100 {
+		m := BriefingRow{Session: fmt.Sprintf("m%d", i), Arm: ArmModel}
+		r := BriefingRow{Session: fmt.Sprintf("r%d", i), Arm: ArmRecent}
+		switch {
+		case i < 40: // a project with nothing to list: a page all the same for half of them
+			m.Source, r.Source = "empty", "empty"
+			if i < 20 {
+				m.Source, m.Page = "model", true
+			}
+		case i < 60: // a page arm served the list, no page existing yet
+			m.Source, r.Source = "observations", "observations"
+			m.UsedIDs, r.UsedIDs = []string{"o1"}, []string{"o1"}
+		default:
+			m.Source, m.Page, r.Source = "model", true, "observations"
+		}
+		in = append(in, m, r)
+	}
+	rep := Briefings(in, time.Time{}, time.Time{})
+	m, r := rep.Arms[0], rep.Arms[1]
+	if m.Sessions != 100 || m.Used != 20 || m.UsedShare != 0.2 || m.Pages != 60 || m.Empty != 20 {
+		t.Errorf("page arm %+v", m)
+	}
+	if r.Sessions != 100 || r.Used != 20 || r.UsedShare != 0.2 || r.Pages != 0 || r.Empty != 40 {
+		t.Errorf("list arm %+v", r)
+	}
+	if c := rep.Comparison; c == nil || c.Difference != 0 || c.ModelAhead {
+		t.Errorf("comparison %+v, want no difference", c)
+	}
+}
+
+// What each arm's sessions did; sessions outside the A/B are an arm of
+// their own, absent when there are none.
 func TestBriefingsCountTheArms(t *testing.T) {
 	in := []BriefingRow{
 		{Session: "a", Arm: ArmModel, Source: "model", Page: true, PageCredited: true, Items: 3, Turns: 4, Used: 2, FirstSearched: true, InForce: "cut"},
@@ -58,7 +129,7 @@ func TestBriefingsCountTheArms(t *testing.T) {
 		t.Fatalf("arms %+v", r.Arms)
 	}
 	m := r.Arms[0]
-	if m.Sessions != 3 || m.Compared != 2 || m.Used != 2 || m.UsedShare != 1 || m.Pages != 2 || m.PagesCredited != 1 || m.Items != 6 || m.ItemsUsed != 2 ||
+	if m.Sessions != 3 || m.Empty != 1 || m.Used != 2 || m.UsedShare != 2.0/3 || m.Pages != 2 || m.PagesCredited != 1 || m.Items != 6 || m.ItemsUsed != 2 ||
 		m.Turns != 10 || m.MemoriesUsed != 5 || m.UsedPerTurn != 0.5 || m.FirstSearched != 1 || m.InForce["cut"] != 1 || m.InForce["dropped"] != 1 {
 		t.Errorf("model %+v", m)
 	}

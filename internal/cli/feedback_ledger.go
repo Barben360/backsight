@@ -192,6 +192,9 @@ func (c ledgerChain) StampedAll() (l feedback.Ledger, st feedback.Stamp, stamped
 	return l, st, serr == nil, nil
 }
 
+// settleBriefings is ledgerdb.SettleBriefings (a variable for the tests).
+var settleBriefings = ledgerdb.SettleBriefings
+
 // readLedgerDB is ledgerdb.Read; a test records the busy wait it is handed.
 var readLedgerDB = ledgerdb.Read
 
@@ -287,7 +290,7 @@ func settleFeedback(d paths.Dirs, home string, cfg config.Config, tw *telemetry.
 	if !cfg.Feedback.Enabled {
 		return feedback.SettleResult{}
 	}
-	res, briefings, err := ledgerdb.SettleBriefings(context.Background(), ledgerOptions(d, home), feedbackParams(cfg), now)
+	res, briefings, err := settleBriefings(context.Background(), ledgerOptions(d, home), feedbackParams(cfg), now)
 	emitBriefingOutcomes(tw, briefings)
 	switch {
 	case errors.Is(err, ledgerdb.ErrExport):

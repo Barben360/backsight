@@ -295,7 +295,11 @@ func Run(ctx context.Context, env Env) Report {
 	if feedbackOn {
 		lf, lerr = ledgerFacts()
 	}
-	add(checkFeedbackJournal(env.Dirs, feedbackOn), checkFeedbackLedger(env.Dirs, feedbackOn, lf, lerr, now()), checkFeedbackShared(env.Dirs, feedbackOn, shareOn, now()), checkMachinesShare(env.Dirs, feedbackOn, shareOn, now()))
+	journal := checkFeedbackJournal(env.Dirs, feedbackOn)
+	if cfgErr == nil {
+		abUnrecorded(cfg, &journal)
+	}
+	add(journal, checkFeedbackLedger(env.Dirs, feedbackOn, lf, lerr, now()), checkFeedbackShared(env.Dirs, feedbackOn, shareOn, now()), checkMachinesShare(env.Dirs, feedbackOn, shareOn, now()))
 	statesMode := config.DefaultStatesCheck // no config.toml: the default
 	if cfgErr == nil {
 		statesMode = cfg.Feedback.StatesCheck

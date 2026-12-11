@@ -484,3 +484,41 @@ func TestSettleReportsABriefingOnce(t *testing.T) {
 		t.Errorf("%d settle lines after a settle with nothing to do, want 1", n)
 	}
 }
+
+// A fold or an export that fails keeps the outcomes: the settle line
+// already names their sessions, so no later settle reports them.
+func TestAFailedFoldOrExportKeepsTheBriefingOutcomes(t *testing.T) {
+	crash := errors.New("the fold fails")
+	for name, c := range map[string]struct {
+		breakIt func(t *testing.T, o Options)
+		want    error
+	}{
+		"fold": {func(t *testing.T, _ Options) {
+			setSeam(t, &beforeFoldCommit, nil)
+			setSeam(t, &afterDecide, func() { beforeFoldCommit = func() error { return crash } })
+		}, crash},
+		"export": {func(t *testing.T, o Options) {
+			if err := os.MkdirAll(filepath.Join(feedbackDir(o), "ledger.json"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}, ErrExport},
+	} {
+		t.Run(name, func(t *testing.T) {
+			o := tempOpts(t)
+			appendLines(t, o,
+				feedback.Event{Kind: feedback.KindBriefing, TS: settleStart, Source: "observations"},
+				feedback.Event{Kind: "shows", TS: settleStart, Path: "briefing", Items: []feedback.Item{{ID: "o1", Rank: 1}}},
+				feedback.Event{Kind: "turn", TS: settleStart.Add(time.Minute), Turn: "p1", N: 1},
+			)
+			c.breakIt(t, o)
+			_, b, err := SettleBriefings(context.Background(), o, testParams, at(settleAt))
+			if !errors.Is(err, c.want) || len(b) != 1 || b[0].Session != "s1" {
+				t.Fatalf("outcomes %+v, %v; want s1's and %v", b, err, c.want)
+			}
+			afterDecide, beforeFoldCommit = nil, nil
+			if _, b, _ := SettleBriefings(context.Background(), o, testParams, at(settleAt.Add(time.Hour))); len(b) != 0 {
+				t.Errorf("reported again: %+v", b)
+			}
+		})
+	}
+}

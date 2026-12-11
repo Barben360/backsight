@@ -140,8 +140,11 @@ func (h *hookEnv) sessionStart() []byte {
 	var b briefed
 	var err error
 	// An excluded project gets no briefing page, and its banner says it is
-	// not recorded.
+	// not recorded. It gets the list whatever the draw, so it has no arm.
 	optedOut, _ := h.resolver.OptedOut(h.in.Cwd, h.cfg.Privacy.ExcludePaths)
+	if optedOut {
+		arm = ""
+	}
 	var banner string
 	unavailable, answered, mismatch := false, false, false
 	switch {

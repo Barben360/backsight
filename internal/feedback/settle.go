@@ -125,9 +125,8 @@ func Decide(events []Event, p Params, now time.Time) (settled []Settled, late in
 		}
 	}
 	var shows []*pendingShow
-	byKey := map[string]*pendingShow{}
-	byID := map[string][]*pendingShow{} // session|id, in time order
-	done := map[string]bool{}           // keys of settle events
+	idx := newShowIndex()
+	done := map[string]bool{} // keys of settle events
 	marks := agentMarks{declared: map[string]bool{}, stopped: map[string]bool{}, declaredAt: map[string]time.Time{}, stoppedAt: map[string]time.Time{}}
 	turns := map[string][]Event{}       // session's turn events, in time order
 	forgotten := map[string]time.Time{} // id: its latest forget
@@ -142,21 +141,11 @@ func Decide(events []Event, p Params, now time.Time) (settled []Settled, late in
 		case "turn":
 			turns[e.Session] = append(turns[e.Session], e)
 		case "shows":
-			if e.Path == PathSources {
-				continue // only lets the next verdict name a listed fact: never settled
-			}
-			for _, s := range ShowsOf(e) {
-				if byKey[s.Key] != nil {
-					continue
-				}
-				ps := &pendingShow{Show: s, session: e.Session}
-				shows, byKey[s.Key] = append(shows, ps), ps
-				byID[e.Session+"|"+s.ID] = append(byID[e.Session+"|"+s.ID], ps)
-			}
+			shows = append(shows, idx.add(e)...)
 		case "settle":
 			for _, s := range e.Settled {
 				done[s.Key] = true
-				if ps := byKey[s.Key]; ps != nil {
+				if ps := idx.byKey[s.Key]; ps != nil {
 					ps.settled = true
 				}
 			}
@@ -170,7 +159,7 @@ func Decide(events []Event, p Params, now time.Time) (settled []Settled, late in
 			}
 			for _, id := range e.IDs {
 				usedAt[e.Session+"|"+id] = laterOf(usedAt[e.Session+"|"+id], e.TS)
-				if !attach(byID[e.Session+"|"+id]) && e.TS.After(lastSettle) {
+				if idx.credit(e.Session, id) == nil && e.TS.After(lastSettle) {
 					late++
 				}
 			}
@@ -243,16 +232,48 @@ func Replay(events []Event, p Params, now time.Time) Ledger {
 	return Fold(append(kept, Event{Kind: "settle", TS: now.UTC(), Settled: settled}), p)
 }
 
-// attach credits the latest of shows neither credited nor settled; false
-// when there is none.
-func attach(shows []*pendingShow) bool {
+// showIndex files the shows read so far, in time order, for the credits
+// after them to attach to: the settle's (Decide) and the briefing
+// outcomes' (BriefingOutcomes) attach by the same rule.
+type showIndex struct {
+	byKey map[string]*pendingShow
+	byID  map[string][]*pendingShow // session|id, in time order
+}
+
+func newShowIndex() showIndex {
+	return showIndex{byKey: map[string]*pendingShow{}, byID: map[string][]*pendingShow{}}
+}
+
+// add files the shows of shows event e and returns the new ones. A
+// PathSources one only lets the next verdict name a listed fact: it is
+// never settled and takes no credit.
+func (x showIndex) add(e Event) []*pendingShow {
+	if e.Path == PathSources {
+		return nil
+	}
+	var added []*pendingShow
+	for _, s := range ShowsOf(e) {
+		if x.byKey[s.Key] != nil {
+			continue
+		}
+		ps := &pendingShow{Show: s, session: e.Session}
+		x.byKey[s.Key], added = ps, append(added, ps)
+		x.byID[e.Session+"|"+s.ID] = append(x.byID[e.Session+"|"+s.ID], ps)
+	}
+	return added
+}
+
+// credit credits the latest show of id in session neither credited nor
+// settled, and returns it; nil when there is none.
+func (x showIndex) credit(session, id string) *pendingShow {
+	shows := x.byID[session+"|"+id]
 	for i := len(shows) - 1; i >= 0; i-- {
 		if s := shows[i]; !s.credited && !s.settled {
 			s.credited = true
-			return true
+			return s
 		}
 	}
-	return false
+	return nil
 }
 
 // ownTurn is the turn s belongs to: its own, or for a show before any

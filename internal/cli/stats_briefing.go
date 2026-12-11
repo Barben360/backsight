@@ -1,18 +1,21 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/Barben360/backsight/internal/config"
 	"github.com/Barben360/backsight/internal/output"
 	"github.com/Barben360/backsight/internal/stats"
 )
 
-// briefingDays is `stats briefing`'s default window: an A/B runs 3 to 4
-// weeks.
+// briefingDays is `stats briefing`'s default window, the length of an
+// A/B's run (decision 0100 §4).
 const briefingDays = 28
 
 // newStatsBriefingCmd is `stats briefing` (decision 0100 §5): what the
@@ -32,16 +35,21 @@ func newStatsBriefingCmd(e *env, f *viewFlags) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			d, _, err := machine()
+			d, home, err := machine()
 			if err != nil {
 				return err
+			}
+			cfg, err := config.Load(d.ConfigFile(), d, home) // no config: the defaults
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return blocked(err)
 			}
 			rows, err := stats.LoadBriefingOutcomes(d.TelemetryDir(), from, to)
 			if err != nil {
 				return blocked(err)
 			}
 			r := stats.Briefings(rows, from, to)
-			return e.emit("stats briefing", r, func() string { return briefingText(r) })
+			r.BriefingAB, r.Feedback = cfg.Recall.BriefingAB, cfg.Feedback.Enabled
+			return e.emit("stats briefing", r, func() string { return briefingText(r, cfg.Recall.Briefing) })
 		},
 	}
 }
@@ -83,8 +91,10 @@ func briefingWindow(cmd *cobra.Command, f viewFlags) (from, to time.Time, err er
 // armNames are the arms' column headings.
 var armNames = map[string]string{stats.ArmModel: "page (model)", stats.ArmRecent: "list (recent)", stats.ArmOutside: "outside the A/B"}
 
-// briefingText is `stats briefing` as text: one column per arm.
-func briefingText(r stats.BriefingReport) string {
+// briefingText is `stats briefing` as text: one column per arm, then what
+// recall.briefing (setting) and the A/B's settings make of it, and the
+// comparison or what it still needs.
+func briefingText(r stats.BriefingReport, setting string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Briefings of the sessions over from %s → %s (UTC)\n\n", r.From.UTC().Format("2006-01-02 15:04"), r.To.UTC().Format("2006-01-02 15:04"))
 	row := func(label string, cell func(a stats.BriefingArm) string) {
@@ -97,7 +107,14 @@ func briefingText(r stats.BriefingReport) string {
 	row("", func(a stats.BriefingArm) string { return armNames[a.Arm] })
 	row("Sessions", func(a stats.BriefingArm) string { return fmt.Sprint(a.Sessions) })
 	row("Briefing used", func(a stats.BriefingArm) string {
-		return fmt.Sprintf("%d of %d (%s)", a.Used, a.Compared, pct(a.Used, a.Compared))
+		return fmt.Sprintf("%d of %d (%s)", a.Used, a.Sessions, pct(a.Used, a.Sessions))
+	})
+	row("Nothing to show", func(a stats.BriefingArm) string { return fmt.Sprint(a.Empty) })
+	row("Given a page", func(a stats.BriefingArm) string {
+		if a.Arm == stats.ArmRecent {
+			return "-"
+		}
+		return fmt.Sprintf("%d of %d", a.Pages, a.Sessions)
 	})
 	row("Page credited", func(a stats.BriefingArm) string {
 		if a.Pages == 0 {
@@ -124,16 +141,48 @@ func briefingText(r stats.BriefingReport) string {
 		return strings.Join(parts, ", ")
 	})
 	b.WriteString("\n")
-	c := r.Comparison
-	if c == nil {
-		b.WriteString("Comparison   not yet: each arm needs a session with a briefing that was not empty (turn on recall.briefing_ab)\n")
-		return b.String()
+	switch {
+	case !r.Feedback && r.BriefingAB:
+		b.WriteString("Recording    nothing is recorded while feedback.enabled = false, though recall.briefing_ab is on: set feedback.enabled = true, or recall.briefing_ab = false\n")
+	case !r.Feedback:
+		b.WriteString("Recording    nothing is recorded while feedback.enabled = false\n")
 	}
-	verdict := "the page is not ahead by that"
-	if c.ModelAhead {
-		verdict = "the page is ahead by at least that"
+	if r.BriefingAB && setting == "recent" {
+		b.WriteString("Cost         recall.briefing is \"recent\", but recall.briefing_ab creates the pages it compares and the server's LLM rewrites them for as long as it is on\n")
 	}
-	fmt.Fprintf(&b, "Comparison   briefing used, page less list: %+.1f points; these counts detect %.1f points or more: %s\n", 100*c.Difference, 100*c.Detectable, verdict)
-	b.WriteString("Rule         the page stays the default only when it is ahead by at least what the counts detect; otherwise the list by date becomes it\n")
+	b.WriteString(comparisonText(r))
 	return b.String()
+}
+
+// comparisonText is the comparison the rule reads, or why there is none
+// yet, then the rule.
+func comparisonText(r stats.BriefingReport) string {
+	m, rc := r.Arms[0], r.Arms[1]
+	if m.Sessions+rc.Sessions == 0 && !r.BriefingAB {
+		return "Comparison   none: every session gets the same briefing (turn on recall.briefing_ab)\n"
+	}
+	line := ""
+	switch c, need := r.Comparison, r.TooEarly; {
+	case c != nil:
+		verdict := "the page is not ahead by that"
+		if c.ModelAhead {
+			verdict = "the page is ahead by at least that"
+		}
+		line = fmt.Sprintf("briefing used, page less list: %+.1f points; these counts detect %.1f points or more: %s", 100*c.Difference, 100*c.Detectable, verdict)
+	case need != nil:
+		used := m.Used + rc.Used
+		var more []string
+		for _, n := range []struct {
+			n    int
+			what string
+		}{{need.ModelSessions, "with the page"}, {need.RecentSessions, "with the list"}, {need.Used, "that used it"}, {need.Unused, "that did not"}} {
+			if n.n > 0 {
+				more = append(more, fmt.Sprintf("%d more %s", n.n, n.what))
+			}
+		}
+		line = fmt.Sprintf("too early to tell: %s with the page, %d with the list; %d used their briefing, %d did not. Still needed: %s",
+			plural(m.Sessions, "session"), rc.Sessions, used, m.Sessions+rc.Sessions-used, strings.Join(more, ", "))
+	}
+	return "Comparison   " + line + "\n" +
+		"Rule         read once, at the end of the run (28 days, or later if it is still too early then), never before: the page stays the default only when it is ahead by at least what the counts detect; otherwise the list by date becomes it\n"
 }

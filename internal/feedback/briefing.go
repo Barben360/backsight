@@ -22,10 +22,11 @@ const (
 // BriefingOutcome is what a session did with its briefing over the whole
 // session (decision 0100 §3), reported once the session is over. Page:
 // a briefing page was shown; PageCredited: a used or confirmed credit
-// named it at or after its show, in any turn, PageTurn the number of
-// that first credit's turn (0 when the turn is unknown). Items: the
-// memories the briefing listed, each once; UsedIDs: those a used or
-// confirmed credit of the session named at or after their show. Turns:
+// attached to a show of it, in any turn, PageTurn the number of that
+// first credit's turn (0 when the turn is unknown). Items: the memories
+// the briefing listed, each once; UsedIDs: those whose briefing show a
+// used or confirmed credit of the session attached to, so not one
+// credited after a search or a prompt showed it again. Turns:
 // the session's typed turns; Used: the memories it credited used or
 // confirmed, any path, each once, pages left out; FirstSearched: the main
 // agent's first typed turn showed memory_search results.
@@ -46,25 +47,52 @@ type BriefingOutcome struct {
 type briefingSession struct {
 	marker   *Event
 	last     time.Time
-	turnN    map[string]int       // turn id → its number
-	typed    []Event              // typed turns, in time order
-	shownAt  map[string]time.Time // briefing id → its first show
-	credits  []Event              // used and confirmed credits
-	searches []Event              // the main agent's search shows
+	turnN    map[string]int  // turn id → its number
+	typed    []Event         // typed turns, in time order
+	listed   map[string]bool // the ids the briefing showed, its page's included
+	used     map[string]bool // memories credited used or confirmed, any path
+	searches []Event         // the main agent's search shows
+	// What credits attached to a briefing show: the page, with the turn of
+	// its first one, and the listed memories, in order.
+	pageCredited bool
+	pageTurn     string
+	usedIDs      []string
+}
+
+// credited files a used or confirmed credit of id in turn; show is the
+// show it attached to, nil for none.
+func (s *briefingSession) credited(id, turn string, show *pendingShow) {
+	page := IsBriefingPage(id)
+	if !page {
+		s.used[id] = true
+	}
+	switch {
+	case show == nil || show.Path != "briefing":
+	case page:
+		if !s.pageCredited {
+			s.pageCredited, s.pageTurn = true, turn
+		}
+	case !slices.Contains(s.usedIDs, id):
+		s.usedIDs = append(s.usedIDs, id)
+	}
 }
 
 // BriefingOutcomes are the outcomes of the sessions events hold a
 // briefing line for, over (their latest line SessionIdle before now) and
 // not yet reported by a settle line (Briefed), in the order their
-// briefing lines come. Events after now are not seen.
+// briefing lines come. Events after now are not seen. Credits attach to
+// shows as in Decide, but a show the tick settled meanwhile still takes
+// its credit: else a listed memory would count or not by when the tick
+// ran, and the page, which waits for the session's end, always.
 func BriefingOutcomes(events []Event, now time.Time) []BriefingOutcome {
 	by := map[string]*briefingSession{}
 	var order []string
 	done := map[string]bool{}
+	idx := newShowIndex()
 	get := func(sess string) *briefingSession {
 		s := by[sess]
 		if s == nil {
-			s = &briefingSession{turnN: map[string]int{}, shownAt: map[string]time.Time{}}
+			s = &briefingSession{turnN: map[string]int{}, listed: map[string]bool{}, used: map[string]bool{}}
 			by[sess] = s
 		}
 		return s
@@ -96,16 +124,20 @@ func BriefingOutcomes(events []Event, now time.Time) []BriefingOutcome {
 			if !e.Machine {
 				s.typed = append(s.typed, e)
 			}
-		case e.Kind == "shows" && e.Path == "briefing":
-			for _, it := range e.Items {
-				if _, ok := s.shownAt[it.ID]; !ok {
-					s.shownAt[it.ID] = e.TS
+		case e.Kind == "shows":
+			idx.add(e)
+			switch {
+			case e.Path == "briefing":
+				for _, it := range e.Items {
+					s.listed[it.ID] = true
 				}
+			case e.Path == "search" && e.Agent == "":
+				s.searches = append(s.searches, e)
 			}
-		case e.Kind == "shows" && e.Path == "search" && e.Agent == "":
-			s.searches = append(s.searches, e)
 		case e.Kind == "credit" && (e.Verdict == "used" || e.Verdict == "confirmed"):
-			s.credits = append(s.credits, e)
+			for _, id := range e.IDs {
+				s.credited(id, e.Turn, idx.credit(e.Session, id))
+			}
 		}
 	}
 	var out []BriefingOutcome
@@ -123,35 +155,17 @@ func BriefingOutcomes(events []Event, now time.Time) []BriefingOutcome {
 func (s *briefingSession) outcome(sess string) BriefingOutcome {
 	m := s.marker
 	o := BriefingOutcome{Session: sess, Project: m.Project, Client: m.Client, Source: m.Source, Arm: m.Arm, InForce: m.InForce, Rules: m.Rules,
-		Turns: len(s.typed)}
-	used := map[string]bool{}
-	for id := range s.shownAt {
+		PageCredited: s.pageCredited, UsedIDs: s.usedIDs, Turns: len(s.typed), Used: len(s.used)}
+	if s.pageCredited {
+		o.PageTurn = s.turnN[s.pageTurn]
+	}
+	for id := range s.listed {
 		if IsBriefingPage(id) {
 			o.Page = true
 		} else {
 			o.Items++
 		}
 	}
-	for _, c := range s.credits {
-		for _, id := range c.IDs {
-			if !IsBriefingPage(id) {
-				used[id] = true
-			}
-			shown, ok := s.shownAt[id]
-			if !ok || c.TS.Before(shown) {
-				continue
-			}
-			switch {
-			case IsBriefingPage(id):
-				if !o.PageCredited {
-					o.PageCredited, o.PageTurn = true, s.turnN[c.Turn]
-				}
-			case !slices.Contains(o.UsedIDs, id):
-				o.UsedIDs = append(o.UsedIDs, id)
-			}
-		}
-	}
-	o.Used = len(used)
 	if len(s.typed) > 0 {
 		first := s.typed[0].Turn
 		o.FirstSearched = slices.ContainsFunc(s.searches, func(e Event) bool { return e.Turn == first })

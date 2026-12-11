@@ -145,3 +145,68 @@ func TestASubagentKeepsTheSessionOpen(t *testing.T) {
 		t.Errorf("not reported 2 h after the session's last line: %+v", got)
 	}
 }
+
+// A listed memory counts as used only when the credit attaches to its
+// briefing show, as the settle attaches credits: to the latest earlier
+// show not yet credited. One shown again by a search or under a prompt
+// keeps its credit there.
+func TestAListedMemoryIsUsedOnlyByACreditOfItsBriefingShow(t *testing.T) {
+	brief := []Event{
+		evBriefing("s1", "observations", "recent", "", 0, 0),
+		evShows("s1", "", "", "briefing", 0, Item{ID: "o1", Rank: 1}),
+		evTurnN("s1", "p1", 1, 1, false),
+	}
+	again := func(path string) Event { return evShows("s1", "p1", "", path, 2, Item{ID: "o1", Rank: 1}) }
+	credit := func(verdict string, m int) Event { return evCredit("s1", "p1", "", verdict, m, "o1") }
+	for name, c := range map[string]struct {
+		more []Event
+		used bool
+	}{
+		"used":                        {[]Event{credit("used", 3)}, true},
+		"confirmed":                   {[]Event{credit("confirmed", 3)}, true},
+		"wrong":                       {[]Event{credit("wrong", 3)}, false},
+		"searched, then used":         {[]Event{again("search"), credit("used", 3)}, false},
+		"recalled, then used":         {[]Event{again("prompt"), credit("used", 3)}, false},
+		"used, then searched":         {[]Event{credit("used", 1), again("search")}, true},
+		"searched, then used twice":   {[]Event{again("search"), credit("used", 3), credit("used", 4)}, true},
+		"listed as a fact's source":   {[]Event{again(PathSources), credit("used", 3)}, true}, // a sources show takes no credit
+		"its show settled, then used": {[]Event{{Kind: "settle", TS: at(40), Settled: []Settled{{Key: key("s1", "", 0, "o1"), ID: "o1", At: at(0), Outcome: OutcomeShown}}}, credit("used", 50)}, true},
+	} {
+		got := BriefingOutcomes(append(slices.Clone(brief), c.more...), at(300))
+		if len(got) != 1 {
+			t.Fatalf("%s: outcomes %+v", name, got)
+		}
+		if used := slices.Equal(got[0].UsedIDs, []string{"o1"}); used != c.used || !used && len(got[0].UsedIDs) != 0 {
+			t.Errorf("%s: used %v, want %v", name, got[0].UsedIDs, c.used)
+		}
+		if wantAny := name != "wrong"; (got[0].Used == 1) != wantAny {
+			t.Errorf("%s: the session used %d memories", name, got[0].Used)
+		}
+	}
+}
+
+// A page given again at a compaction: a credit of its first show counts,
+// made before the second, as does a confirmed one, and the turn is the
+// first credit's.
+func TestAPageGivenAgainKeepsItsFirstCredit(t *testing.T) {
+	page := Item{ID: testPage, Rank: 1}
+	for _, verdict := range []string{"used", "confirmed"} {
+		events := []Event{
+			evBriefing("s1", "model", "model", "kept", 1, 0),
+			evShows("s1", "", "", "briefing", 0, page, Item{ID: "o1", Rank: 1}),
+			evTurnN("s1", "p1", 1, 1, false),
+			evTurnN("s1", "p2", 2, 10, false),
+			evCredit("s1", "p2", "", verdict, 11, testPage, "o1"),
+			evShows("s1", "p2", "", "briefing", 50, page, Item{ID: "o1", Rank: 1}),
+			evTurnN("s1", "p3", 3, 60, false),
+		}
+		got := BriefingOutcomes(events, at(300))
+		if len(got) != 1 || !got[0].PageCredited || got[0].PageTurn != 2 || got[0].Items != 1 || !slices.Equal(got[0].UsedIDs, []string{"o1"}) {
+			t.Errorf("%s before the compaction: %+v", verdict, got)
+		}
+		events = append(events, evCredit("s1", "p3", "", "used", 61, testPage, "o1"))
+		if got := BriefingOutcomes(events, at(300)); len(got) != 1 || got[0].PageTurn != 2 || len(got[0].UsedIDs) != 1 {
+			t.Errorf("%s again after it: %+v", verdict, got)
+		}
+	}
+}

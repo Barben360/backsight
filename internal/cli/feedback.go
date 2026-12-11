@@ -90,7 +90,10 @@ type logEvent struct {
 	Flags   []string        `json:"flags,omitempty"`
 	ID      string          `json:"id,omitempty"`      // settle: the memory settled
 	ShownAt time.Time       `json:"shown_at,omitzero"` // settle: when that show was
-	Source  string          `json:"source,omitempty"`  // forget: who retired it when not the user (states_check)
+	Source  string          `json:"source,omitempty"`  // forget: who retired it when not the user (states_check); briefing: where it came from
+	Arm     string          `json:"arm,omitempty"`     // briefing: the A/B arm drawn
+	InForce string          `json:"in_force,omitempty"`
+	Rules   int             `json:"rules,omitempty"`
 }
 
 type logResult struct {
@@ -247,8 +250,11 @@ func timeline(events []feedback.Event, id, sess string, since time.Time) []logEv
 		}
 		ev := logEvent{TS: e.TS, Kind: e.Kind, Session: e.Session, Turn: e.Turn, Agent: e.Agent, Machine: e.Machine, Path: e.Path,
 			Items: e.Items, IDs: e.IDs, Verdict: e.Verdict, Outcome: e.Outcome, Flags: e.Flags}
-		if e.Kind == "forget" {
+		switch e.Kind {
+		case "forget":
 			ev.Source = e.Source
+		case feedback.KindBriefing:
+			ev.Source, ev.Arm, ev.InForce, ev.Rules = e.Source, e.Arm, e.InForce, e.Rules
 		}
 		switch e.Kind {
 		case "settle":
@@ -382,6 +388,8 @@ func logDetail(ev logEvent, withIDs bool) string {
 			}
 			parts = append(parts, "("+strings.Join(cut, ", ")+")")
 		}
+	case feedback.KindBriefing:
+		parts = append(parts, briefingDetail(ev))
 	case "credit":
 		parts = append(parts, ev.Verdict)
 		if withIDs && len(ev.IDs) > 0 {
@@ -410,6 +418,27 @@ func logDetail(ev logEvent, withIDs bool) string {
 		parts = append(parts, "(subagent "+shortID(ev.Agent)+")")
 	}
 	return strings.Join(parts, " ")
+}
+
+// briefingDetail is what a briefing line says: a page or a list, the A/B
+// arm drawn, and what a page's In force kept.
+func briefingDetail(ev logEvent) string {
+	what := "list"
+	switch ev.Source {
+	case "model":
+		what = "page"
+	case "raw":
+		what = "list (not consolidated yet)"
+	case "empty":
+		what = "nothing to show"
+	}
+	if ev.Arm != "" {
+		what += ", A/B arm " + ev.Arm
+	}
+	if ev.InForce != "" {
+		what += ", In force " + ev.InForce + " (" + plural(ev.Rules, "rule") + ")"
+	}
+	return what
 }
 
 func shortIDs(ids []string) string {
