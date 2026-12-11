@@ -153,9 +153,16 @@ func (f *Flusher) planFailedSession(sid, path string, docs []hindsight.DocumentI
 	if why != "" {
 		return nil, why
 	}
-	// Before anything is deleted: the next flush would hold them again.
-	if v := f.keepGoneOut(sid, recs, maps.Clone(attrs), func() bool { return true }); len(v.today) > 0 {
+	// Before anything is deleted: the next flush would hold them again, or
+	// keep out those counted so below.
+	v := f.keepGoneOut(sid, recs, attrs, func() bool { return true })
+	if len(v.today) > 0 {
 		return nil, HeldKeptOutToday + " (" + strings.Join(v.today, "; ") + ")"
+	}
+	gone = max(gone-len(v.out), 0)
+	if _, ok := f.seenDirs(sid); !ok && len(goneDirs(recs)) > 0 {
+		// it alone may say a removed directory's records were kept out
+		return nil, HeldGone + ": this PC's record of the directories its turns ran in cannot be read (" + f.Attribution.seenDirsFile(sid) + "): repair it, or stop naming the session with --dismiss. Deleting it would let a release send turns kept out when they ran"
 	}
 	for _, d := range docs {
 		if l := d.Metadata["last_uuid"]; l != "" && indexOf(recs, l) < 0 {
@@ -211,7 +218,8 @@ func (f *Flusher) planFailedSession(sid, path string, docs []hindsight.DocumentI
 //
 // A directory the user named a project for (named, a plan's, or the
 // record's: goneName) passes: attribute filed its records there, those
-// this PC sent before, and kept the others out.
+// this PC sent before, and kept the others out. So does one a run saw
+// while it existed (SeeDirs): attribute files it as it would have then.
 //
 // It returns how many retained records lie in a removed directory, or,
 // when one directory fails, why the session is held, naming each that
@@ -239,6 +247,7 @@ func (f *Flusher) goneFiledAsBefore(sid string, recs []transcript.Record, attrs 
 		return 0, "", nil
 	}
 	name := f.goneNames(sid, named)
+	known, _ := f.seenDirs(sid)
 	filed := f.Attribution.filedTurns(sid)
 	turn := make([]int, len(recs)) // the index of each record's prompt, -1 before the first
 	size := map[int]int{}
@@ -265,7 +274,7 @@ func (f *Flusher) goneFiledAsBefore(sid string, recs []transcript.Record, attrs 
 	n := 0
 	for _, cwd := range order {
 		d := dirs[cwd]
-		if name(cwd) != "" {
+		if _, ok := known[cwd]; ok || name(cwd) != "" || f.inCheckout(cwd) {
 			for _, i := range d.recs {
 				if a := attrs[recs[i].End]; !a.out && !f.headless(recs[i].Entrypoint) {
 					n++

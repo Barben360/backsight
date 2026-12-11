@@ -105,7 +105,7 @@ func newRetainResendFailedCmd(e *env) *cobra.Command {
 		Short: "Send again whole the sessions whose parts failed on the server (a rejected LLM key)",
 		Long: `Finds the sessions of this PC that the server failed to extract (its failed
 retains, and the parts this PC gave up unconfirmed), and those whose turns
-of a removed directory a resync held back, and sends each again
+of a removed directory backsight held back, and sends each again
 whole, from its transcript: its documents are deleted, then every turn
 goes out once more, which costs extraction for the whole session. A
 verified backup comes first; it waits for --answer resend=yes, and refuses
@@ -402,7 +402,7 @@ func failedSessions(ctx context.Context, fl *retain.Flusher, telemetryDir string
 	}
 	named, retains, givenUp := retain.NamedFailures(ops, ev, since)
 	res.FailedRetains, res.Cut, res.GivenUp = retains, !complete, givenUp
-	// and those a resync held back for a removed directory's turns
+	// and those a flush held back for a removed directory's turns
 	held, err := retain.GoneHeld(fl.Dirs.State)
 	if err != nil {
 		return nil, blocked(fmt.Errorf("the record of the sessions held for a removed directory cannot be read: %w", err))

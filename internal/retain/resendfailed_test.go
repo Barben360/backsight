@@ -191,7 +191,7 @@ func TestAFailedSessionWithARemovedWorktreeIsSentAgainAsItWasFiled(t *testing.T)
 	e := newEnv(t)
 	e.attributed()
 	billing := e.ownRepo("billing", "")
-	wt := filepath.Join(billing, ".claude", "worktrees", "fix-export")
+	wt := besideRepo(billing, "fix-export")
 	addWorktree(t, billing, wt)
 	e.recordIn(billing, "s1", "u1", "user", 0, "Plan the export.")
 	e.recordIn(billing, "s1", "u2", "assistant", 1, "Planned.")
@@ -249,7 +249,7 @@ func TestAFailedSessionIsHeldForARemovedDirectoryItCannotFile(t *testing.T) {
 			e := newEnv(t)
 			e.attributed()
 			alpha, beta := e.ownRepo("alpha", ""), e.ownRepo("beta", "")
-			wt := filepath.Join(beta, ".claude", "worktrees", "fix")
+			wt := besideRepo(beta, "fix")
 			addWorktree(t, beta, wt)
 			e.recordIn(alpha, "s1", "u1", "user", 0, "alpha one")
 			e.recordIn(wt, "s1", "u2", "user", 1, "beta in its worktree")
@@ -261,7 +261,7 @@ func TestAFailedSessionIsHeldForARemovedDirectoryItCannotFile(t *testing.T) {
 			e := newEnv(t)
 			e.attributed()
 			billing := e.ownRepo("billing", "")
-			wt := filepath.Join(billing, ".claude", "worktrees", "fix")
+			wt := besideRepo(billing, "fix")
 			addWorktree(t, billing, wt)
 			e.recordIn(billing, "s1", "u1", "user", 0, "billing one")
 			e.recordIn(wt, "s1", "u2", "user", 1, "billing in its worktree")
@@ -273,11 +273,11 @@ func TestAFailedSessionIsHeldForARemovedDirectoryItCannotFile(t *testing.T) {
 			e := newEnv(t)
 			e.attributed()
 			billing := e.ownRepo("billing", "")
-			wt := filepath.Join(billing, ".claude", "worktrees", "fix")
+			wt := besideRepo(billing, "fix")
 			addWorktree(t, billing, wt)
 			e.recordIn(wt, "s1", "u1", "user", 0, "billing in its worktree")
 			e.recordIn(wt, "s1", "u2", "assistant", 1, "done")
-			return fixture{e: e, gone: []string{wt}, named: []string{wt}, contains: []string{"filed under billing", "under fix"}}
+			return fixture{e: e, gone: []string{wt}, named: []string{wt}, contains: []string{"filed under billing", "under billing-fix"}}
 		},
 		// its repository was kept out of memory: that turn was neither sent
 		// nor recorded, and must not go out now that nothing says so
@@ -300,7 +300,7 @@ func TestAFailedSessionIsHeldForARemovedDirectoryItCannotFile(t *testing.T) {
 			e := newEnv(t)
 			e.attributed()
 			alpha := e.ownRepo("alpha", "")
-			wt := filepath.Join(alpha, ".claude", "worktrees", "fix")
+			wt := besideRepo(alpha, "fix")
 			addWorktree(t, alpha, wt)
 			e.recordIn(alpha, "s1", "u1", "user", 0, "alpha one")
 			e.recordIn(wt, "s1", "u2", "user", 1, "alpha in its worktree")
@@ -323,7 +323,7 @@ func TestAFailedSessionIsHeldForARemovedDirectoryItCannotFile(t *testing.T) {
 			e := newEnv(t)
 			e.attributed()
 			alpha, beta := e.ownRepo("alpha", ""), e.ownRepo("beta", "")
-			wt := filepath.Join(beta, ".claude", "worktrees", "fix")
+			wt := besideRepo(beta, "fix")
 			addWorktree(t, beta, wt)
 			e.recordIn(alpha, "s1", "u1", "user", 0, "alpha one")
 			e.recordIn(alpha, "s1", "u2", "assistant", 1, "alpha two")
@@ -336,8 +336,8 @@ func TestAFailedSessionIsHeldForARemovedDirectoryItCannotFile(t *testing.T) {
 			e := newEnv(t)
 			e.attributed()
 			alpha, beta := e.ownRepo("alpha", ""), e.ownRepo("beta", "")
-			wtA := filepath.Join(alpha, ".claude", "worktrees", "a")
-			wtB := filepath.Join(beta, ".claude", "worktrees", "b")
+			wtA := besideRepo(alpha, "a")
+			wtB := besideRepo(beta, "b")
 			addWorktree(t, alpha, wtA)
 			addWorktree(t, beta, wtB)
 			e.recordIn(alpha, "s1", "u1", "user", 0, "alpha one")
@@ -430,7 +430,7 @@ func TestAHeldSessionGoesUnderTheProjectNamed(t *testing.T) {
 	e := newEnv(t)
 	e.attributed()
 	alpha, beta := e.ownRepo("alpha", ""), e.ownRepo("beta", "")
-	wt := filepath.Join(beta, ".claude", "worktrees", "fix")
+	wt := besideRepo(beta, "fix")
 	addWorktree(t, beta, wt)
 	e.recordIn(alpha, "s1", "u1", "user", 0, "alpha one")
 	e.recordIn(wt, "s1", "u2", "user", 1, "beta in its worktree")
@@ -471,7 +471,7 @@ func TestAProjectNamedSendsNothingKeptOut(t *testing.T) {
 		},
 		"kept out part-way": func(e *env) []string {
 			alpha := e.ownRepo("alpha", "")
-			wt := filepath.Join(alpha, ".claude", "worktrees", "fix")
+			wt := besideRepo(alpha, "fix")
 			addWorktree(e.t, alpha, wt)
 			e.recordIn(alpha, "s1", "u1", "user", 0, "alpha one")
 			e.recordIn(wt, "s1", "u2", "user", 1, "alpha in its worktree")
@@ -521,8 +521,8 @@ func TestAProjectNamedLeavesWhatTheRecordFiles(t *testing.T) {
 	e := newEnv(t)
 	e.attributed()
 	alpha, beta := e.ownRepo("alpha", ""), e.ownRepo("beta", "")
-	wtA := filepath.Join(alpha, ".claude", "worktrees", "a")
-	wtB := filepath.Join(beta, ".claude", "worktrees", "b")
+	wtA := besideRepo(alpha, "a")
+	wtB := besideRepo(beta, "b")
 	addWorktree(t, alpha, wtA)
 	addWorktree(t, beta, wtB)
 	e.recordIn(alpha, "s1", "u1", "user", 0, "alpha one")
@@ -777,4 +777,10 @@ func TestANamedResendFailingKeepsItsNamesOnceItChangedSomething(t *testing.T) {
 			t.Errorf("deleted %v", e.hs.deleted)
 		}
 	})
+}
+
+// besideRepo is a linked worktree's path outside repo's checkout, where
+// nothing but this PC's records tells whose it was once removed.
+func besideRepo(repo, name string) string {
+	return filepath.Join(filepath.Dir(repo), filepath.Base(repo)+"-"+name)
 }

@@ -115,9 +115,12 @@ func TestAResyncKeepsARemovedExcludedWorktreesTurnsOut(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			e, wt := excludedWorktreeSession(t)
 			lose(t, e, wt)
+			// and as a session started before live retain, backfilled: only
+			// what shows it was handled holds its records
+			e.f.RetainSince = e.clock
 			from := len(e.hs.retains)
 			// the server holding the session whole, the resync sends nothing
-			if r := e.flush("s1", Options{}); r.Status != Sent && !lost {
+			if r := e.flush("s1", Options{IgnoreSince: true}); r.Status != Sent && !lost {
 				t.Fatalf("the resync: %+v", r)
 			}
 			e.leaked(from)
@@ -534,28 +537,9 @@ func TestAResyncOfLiveDirectoriesIsUnchanged(t *testing.T) {
 	}
 }
 
-// The first flush of a session this PC never handled is not a resync
-// without a record: a removed directory's turns are judged by today's
-// rules, as any flush judges them, and nothing is named.
-func TestAFirstFlushIsNotHeldForARemovedDirectory(t *testing.T) {
-	e := newEnv(t)
-	e.attributed()
-	alpha := e.ownRepo("alpha", "")
-	wt := filepath.Join(filepath.Dir(alpha), "alpha-fix")
-	addWorktree(t, alpha, wt)
-	e.recordIn(alpha, "s1", "u1", "user", 0, "alpha one")
-	e.recordIn(wt, "s1", "u2", "user", 1, "fix the export in the worktree")
-	e.removeWorktrees(wt)
-	if r := e.flush("s1", Options{}); r.Status != Sent || r.Records != 2 {
-		t.Fatalf("%+v", r)
-	}
-	if e.heldNamed() {
-		t.Error("a first flush is named as held")
-	}
-}
-
-// So is a backfill: the cursor live retain left when it set the session
-// aside says nothing was sent or kept out.
+// A backfill of a session this PC never handled judges a removed directory
+// by its path: no run could have seen it, and the cursor live retain left
+// when it set the session aside says nothing was sent or kept out.
 func TestABackfillIsNotHeldForARemovedDirectory(t *testing.T) {
 	e := newEnv(t) // no record of the turns: nothing else would prove them
 	e.f.RetainSince = clockAt(10, 0)
@@ -574,29 +558,6 @@ func TestABackfillIsNotHeldForARemovedDirectory(t *testing.T) {
 	}
 	if e.heldNamed() {
 		t.Error("a backfill is named as held")
-	}
-}
-
-// A fork's first flush is a first send too: the parent's records it
-// copies are in the sent index (bare uuids, the fork guard's), which
-// says nothing of the fork's own turns.
-func TestAForksFirstFlushIsNotHeldForARemovedDirectory(t *testing.T) {
-	e := newEnv(t)
-	e.attributed()
-	alpha := e.ownRepo("alpha", "")
-	wt := filepath.Join(filepath.Dir(alpha), "alpha-fix")
-	addWorktree(t, alpha, wt)
-	e.recordIn(alpha, "s1", "u1", "user", 0, "alpha one")
-	expect(t, e.flush("s1", Options{}), Sent, 1, 1)
-	e.recordIn(alpha, "s2", "u1", "user", 0, "alpha one")
-	e.recordIn(wt, "s2", "u5", "user", 1, "the fork works in the worktree FORKWORK")
-	e.removeWorktrees(wt)
-	from := len(e.hs.retains)
-	if r := e.flush("s2", Options{}); r.Status != Sent {
-		t.Fatalf("%+v", r)
-	}
-	if !e.sentText(from, "FORKWORK") || e.namedHeld("s2") {
-		t.Errorf("the fork's own turn: sent %v, named %v", e.sentText(from, "FORKWORK"), e.namedHeld("s2"))
 	}
 }
 
@@ -734,7 +695,7 @@ func (e *env) connectAside(cursors, meta bool) {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	e.f.Index, e.f.moved = idx, nil
+	e.f.Index, e.f.moved, e.f.RetainSince = idx, nil, e.clock // live retain starts over
 	e.hs.docs, e.hs.seenOps = map[string]map[string]string{}, nil
 }
 
@@ -1254,6 +1215,7 @@ func TestALostCursorMakesNoForkOfASessionKeptOutWhole(t *testing.T) {
 			e.recordIn(e.ownRepo("alpha", ""), "s2", "u3", "user", 2, "FORKWORK in alpha")
 			e.removeWorktrees(wt)
 			lose(e)
+			e.f.RetainSince = e.clock // a backfill: only the key holds its turn
 			e.flush("s1", Options{IgnoreSince: true})
 			e.leaked(0)
 			if !e.heldNamed() {
@@ -1265,5 +1227,27 @@ func TestALostCursorMakesNoForkOfASessionKeptOutWhole(t *testing.T) {
 				t.Errorf("the fork's own turn: sent %v, named %v", e.sentText(0, "FORKWORK"), e.namedHeld("s2"))
 			}
 		})
+	}
+}
+
+// A restore that lost a session's sends leaves its .dropped mark: it alone
+// shows the session handled, so a turn it never sent, in a worktree removed
+// since, is held even in a backfill.
+func TestADroppedMarkShowsTheSessionHandled(t *testing.T) {
+	e := newEnv(t)
+	e.attributed()
+	alpha := e.ownRepo("alpha", "")
+	wt := filepath.Join(filepath.Dir(alpha), "alpha-fix")
+	addWorktree(t, alpha, wt)
+	snap := e.hs.backup()
+	e.recordIn(alpha, "s1", "u1", "user", 0, "alpha one")
+	expect(t, e.flush("s1", Options{}), Sent, 1, 1)
+	e.recordIn(wt, "s1", "u2", "user", 1, "PENDINGWORK in the worktree")
+	e.removeWorktrees(wt)
+	e.restoredTo(snap, clockAt(11, 30), clockAt(12, 30))
+	e.f.RetainSince = e.clock
+	e.flush("s1", Options{IgnoreSince: true})
+	if e.sentText(0, "PENDINGWORK") || !e.heldNamed() {
+		t.Errorf("sent %v, named %v", e.sentText(0, "PENDINGWORK"), e.heldNamed())
 	}
 }

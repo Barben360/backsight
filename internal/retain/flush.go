@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -325,6 +326,26 @@ func (f *Flusher) flushLocked(ctx context.Context, res Result, sid, path string,
 		}
 	} else {
 		cur.GoneOut = cur.keepGoneOut(recs, attrs)
+		held := f.keepGoneOut(sid, recs, attrs, func() bool { return true }).held
+		switch i := goneWaiting(recs, held, now); {
+		case i == 0:
+			return f.save(res, cur, Waiting, goneWaitDetail)
+		case i > 0:
+			recs = recs[:i] // those before it go
+		}
+		named := false
+		for _, r := range recs {
+			if held[r.End] {
+				cur.GoneOut, named = append(cur.GoneOut, r.UUID), true
+			}
+		}
+		if named {
+			// Saved at once: named when it is first held, not at each run
+			// until it would have been sent.
+			if err := errors.Join(RecordGoneHeld(f.Dirs.State, sid, now), SaveCursor(cursorDir, sid, cur)); err != nil {
+				return fail(Retry, "the record of the sessions held for a removed directory cannot be written: "+err.Error())
+			}
+		}
 	}
 
 	if len(recs) == 0 {
@@ -485,9 +506,11 @@ func (f *Flusher) resync(ctx context.Context, res Result, cur *Cursor, sid strin
 		return retry(err.Error())
 	}
 	// Before any read, so that a record kept out names no project the
-	// server is asked about, when this PC's records show the session
-	// handled; below, when only the server's documents do.
-	gone := f.keepGoneOut(sid, recs, attrs, func() bool { return f.handledBefore(sid, recs) })
+	// server is asked about; below, for a session to backfill that only the
+	// server's documents show handled.
+	gone := f.keepGoneOut(sid, recs, attrs, func() bool {
+		return !recs[0].Timestamp.Before(f.RetainSince) || f.handledBefore(sid, recs)
+	})
 	// Records this session sent that wait on a fold's target: only their
 	// document says whether they are to go again, and it is not read. The
 	// cursor stays as it is, for a later resync to judge them.
@@ -547,8 +570,10 @@ func (f *Flusher) resync(ctx context.Context, res Result, cur *Cursor, sid strin
 		}
 	}
 	cur.Legacy = pos.legacyUUID
-	if pos.found && len(gone.out) == 0 {
-		gone = f.keepGoneOut(sid, recs, attrs, func() bool { return true })
+	if pos.found {
+		more := f.keepGoneOut(sid, recs, attrs, func() bool { return true })
+		maps.Copy(gone.out, more.out)
+		maps.Copy(gone.held, more.held)
 	}
 	// Released from quarantine after a first segment the server never
 	// stored: that document is resent whole, from its segment 1.
@@ -649,6 +674,10 @@ func (f *Flusher) resync(ctx context.Context, res Result, cur *Cursor, sid strin
 	if !pos.found && !resend && len(recs) > 0 && !opt.IgnoreSince && !lostOwn.PastSince && !f.RetainSince.IsZero() && recs[0].Timestamp.Before(f.RetainSince) {
 		cur.Backfill = true
 		return nil, f.save(res, *cur, Backfill, "started before live retain began; backfill sends it"), true
+	}
+	if goneWaiting(recs, gone.held, now) >= 0 {
+		res.Status, res.Detail = Waiting, goneWaitDetail
+		return nil, res, true // nothing written: the next run reads it all again
 	}
 	// Records of a removed directory kept out that would have gone out:
 	// the flushes that follow keep them out until the cursor is past them,

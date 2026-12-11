@@ -429,12 +429,23 @@ func (r *Resolver) OptedOut(cwd string, exclude []string) (bool, string) {
 	v := r.settings(cwd)
 	switch {
 	case v.broken != "":
-		return true, v.broken + ": not retained until it is fixed"
+		return true, brokenReason(v)
 	case v.optOut != "":
 		return true, v.optOut
 	}
 	return false, ""
 }
+
+// Broken is the reason OptedOut gives when all that keeps cwd out is a
+// .backsight.toml that cannot be read, "" when every one can.
+func (r *Resolver) Broken(cwd string) string {
+	if v := r.settings(cwd); v.broken != "" {
+		return brokenReason(v)
+	}
+	return ""
+}
+
+func brokenReason(v view) string { return v.broken + ": not retained until it is fixed" }
 
 // resolved follows symlinks of the longest existing prefix of p.
 func resolved(p string) string {

@@ -40,6 +40,7 @@ func TestRetainRedactsLocalSecretValues(t *testing.T) {
 	withClock(t, at)
 	p := filepath.Join(home, ".claude", "projects", "-home-u-billing", "sec.jsonl")
 	_ = os.MkdirAll(filepath.Dir(p), 0o700)
+	_ = os.MkdirAll(filepath.Join(home, "billing"), 0o700) // a removed one would be held
 	text := "my llm key is " + tomlValue + ", the server token " + envValue + ", base " + baseURL
 	line := `{"type":"user","uuid":"sec-u1","sessionId":"sec","cwd":"` + testtool.JSONPath(filepath.Join(home, "billing")) +
 		`","timestamp":"` + at.Format(time.RFC3339) + `","message":{"role":"user","content":"` + text + `"}}` + "\n"

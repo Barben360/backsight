@@ -2,6 +2,8 @@ package cli
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -91,5 +93,30 @@ func TestTickNamesTheSessionsThatWait(t *testing.T) {
 	run(t, "jobs", "tick")
 	if r := state.LoadReach(pathsOf(home)); r.SessionsWaiting != 0 || r.WaitingSessions == nil || len(r.WaitingSessions) != 0 {
 		t.Errorf("once sent: %d waiting, named %#v, want 0 and an empty list", r.SessionsWaiting, r.WaitingSessions)
+	}
+}
+
+// A run whose sends are held records the directories of every session that
+// waits all the same, not only of the one its first flush stopped at: they
+// can be removed before the sends resume.
+func TestAHeldRunRecordsTheDirectoriesOfEverySessionThatWaits(t *testing.T) {
+	home := devInstall(t, true)
+	pointAt(t, home, fakeHindsight(t))
+	withClock(t, time.Date(2026, 10, 24, 8, 0, 0, 0, time.UTC))
+	run(t, "jobs", "tick") // live retain begins
+	hold := state.Extraction{Bank: "claude-memory", HeldSince: time.Date(2026, 10, 24, 8, 30, 0, 0, time.UTC), KeyRejected: true}
+	if err := state.SaveExtraction(pathsOf(home), hold); err != nil {
+		t.Fatal(err)
+	}
+	for _, sid := range []string{"a-waits", "b-waits"} {
+		writeTranscript(t, home, sid, time.Date(2026, 10, 24, 9, 0, 0, 0, time.UTC))
+	}
+	withClock(t, time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC))
+	run(t, "retain", "flush")
+	for _, sid := range []string{"a-waits", "b-waits"} {
+		raw, err := os.ReadFile(filepath.Join(pathsOf(home).AttributionDir(), sid, "dirs.json"))
+		if err != nil || !strings.Contains(string(raw), `"project"`) {
+			t.Errorf("%s: %s %v", sid, raw, err)
+		}
 	}
 }
