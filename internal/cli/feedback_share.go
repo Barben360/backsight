@@ -19,7 +19,6 @@ import (
 	"github.com/Barben360/backsight/internal/machines"
 	"github.com/Barben360/backsight/internal/paths"
 	"github.com/Barben360/backsight/internal/retain"
-	"github.com/Barben360/backsight/internal/state"
 )
 
 // A machine's shared ledger is the control bank document
@@ -122,7 +121,7 @@ func uploadShared(ctx context.Context, cl *hindsight.Client, d paths.Dirs, cfg c
 		}
 	}
 	slices.Sort(hidden)
-	next := feedback.SharedUpload{At: now, Server: machines.TargetKey(shareTarget(d, cfg)), Hash: sha256Hex(entries), HiddenHash: sha256Hex(strings.Join(hidden, "\n"))}
+	next := feedback.SharedUpload{At: now, Server: machines.TargetKey(retain.SendsTarget(d, cfg)), Hash: sha256Hex(entries), HiddenHash: sha256Hex(strings.Join(hidden, "\n"))}
 	if last, ok := feedback.LoadSharedUpload(d.FeedbackDir()); ok && !last.At.After(now) && last.Server == next.Server && last.HiddenHash == next.HiddenHash {
 		if age := now.Sub(last.At); age < shareUploadEvery || (last.Hash == next.Hash && age < shareResendEvery) {
 			return false, nil
@@ -133,17 +132,6 @@ func uploadShared(ctx context.Context, cl *hindsight.Client, d paths.Dirs, cfg c
 		return false, err
 	}
 	return true, feedback.SaveSharedUpload(d.FeedbackDir(), next)
-}
-
-// shareTarget names the server and bank this machine's document goes
-// to: the id of the server this client joined (the one the foreign-server
-// guard checks), else the configured address.
-func shareTarget(d paths.Dirs, cfg config.Config) string {
-	server := "url " + cfg.Server.URL
-	if st, err := state.Load(d.StateFile()); err == nil && cfg.Server.Mode == "remote" && st.RemoteServer != nil && st.RemoteServer.ID != "" {
-		server = "id " + st.RemoteServer.ID
-	}
-	return server + " bank " + cfg.Server.Bank
 }
 
 // refreshShared fetches the other machines' documents into shared.json,

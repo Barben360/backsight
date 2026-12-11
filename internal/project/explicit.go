@@ -10,5 +10,5 @@ func (r *Resolver) Explicit(cwd string) bool {
 	cwd = filepath.Clean(cwd)
 	name, _ := r.Named(cwd)
 	v := r.settings(cwd)
-	return v.project != "" && v.project == name
+	return v.project != "" && r.Canonical(v.project) == name
 }

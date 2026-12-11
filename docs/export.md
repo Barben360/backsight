@@ -22,7 +22,7 @@ backsight export ~/memory-export
 
 The folder must be new, or empty, and not the folder a disk is mounted on. backsight never writes into a folder that holds anything, and has no option to replace one.
 
-`--project <name>` (repeatable) exports these projects only; `--project transverse` is the memory every project shares. `backsight projects` lists the names. Memories tagged with several projects, or with none, are then left out.
+`--project <name>` (repeatable) exports these projects only; `--project transverse` is the memory every project shares. `backsight projects` lists the names. Memories tagged with several projects, or with none, are then left out. Names are taken as written: a project folded into another ([daily-use.md](daily-use.md#folding-a-retired-project-into-another)) holds no memory after the fold, so export the project it was folded into.
 
 The files appear under the folder's name once they are all written. Until then they are in a folder beside it, whose name ends in `.partial-` and a number: after an error or Ctrl-C it is deleted, and if the computer stops it stays. A folder with `.partial-` in its name is incomplete: delete it.
 

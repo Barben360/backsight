@@ -27,6 +27,9 @@ type pauseResult struct {
 	// StillExcluded: after resume --project, why the directory is still
 	// not recorded (another entry, a parent path, .backsight.toml).
 	StillExcluded string `json:"still_excluded,omitempty"`
+	// Folded: with --project, the projects folded into this one, which
+	// stop and start with it.
+	Folded []string `json:"folded,omitempty"`
 }
 
 // newPauseCmd is `pause [--project]` and `resume [--project]` (SPEC §13
@@ -68,7 +71,7 @@ func newPauseCmd(e *env, pause bool) *cobra.Command {
 				if err != nil {
 					return &output.Error{Code: output.Usage, Message: err.Error()}
 				}
-				res.Path = project.New(home, cfg.Projects.Transverse).Root(cwd)
+				res.Path = resolverFor(home, cfg).Root(cwd)
 				// Compared in one spelling: Windows may give the home or the
 				// working directory in 8.3 form (C:\Users\RUNNER~1).
 				if rel, err := filepath.Rel(fsutil.Normal(res.Path), fsutil.Normal(home)); err == nil && !strings.HasPrefix(rel, "..") {
@@ -104,10 +107,17 @@ func newPauseCmd(e *env, pause bool) *cobra.Command {
 				}
 				// The real state, as the writers will decide it: removing
 				// this entry does not lift another one.
-				if out, why := project.New(home, cfg.Projects.Transverse).OptedOut(cwd, paths); !pause && out {
+				if out, why := resolverFor(home, cfg).OptedOut(cwd, paths); !pause && out {
 					res.StillExcluded = why
 				}
-				return e.emit(name, res, func() string { return pauseText(res) })
+				own := project.New(home, cfg.Projects.Transverse).Project(cwd)
+				for from, into := range cfg.Projects.Aliases {
+					if into == own {
+						res.Folded = append(res.Folded, from)
+					}
+				}
+				slices.Sort(res.Folded)
+				return e.emit(name, res, func() string { return pauseText(res) + foldedPauseText(res) })
 			}
 			if sid == "" {
 				sid = shellSessionHere()
@@ -156,6 +166,18 @@ func pauseText(r pauseResult) string {
 		return fmt.Sprintf("%s session %s: %s\n", emoji, r.Session, state)
 	}
 	return fmt.Sprintf("%s session %s: already %s\n", emoji, r.Session, state)
+}
+
+// foldedPauseText says that the projects folded into this one follow it.
+func foldedPauseText(r pauseResult) string {
+	if len(r.Folded) == 0 {
+		return ""
+	}
+	names := make([]string, len(r.Folded))
+	for i, p := range r.Folded {
+		names[i] = safeProject(p)
+	}
+	return "the projects folded into it (projects.aliases) follow it: " + strings.Join(names, ", ") + "\n"
 }
 
 // pauseStart is where a pause's stretch begins: at the prompt that asked

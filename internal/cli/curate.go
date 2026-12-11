@@ -793,7 +793,7 @@ type projectInfo struct {
 // newProjectsCmd lists the projects of the bank with counts and last
 // activity.
 func newProjectsCmd(e *env) *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "projects",
 		Short: "List the projects in the memory with their memory counts and last activity",
 		Args:  usageArgs(cobra.NoArgs),
@@ -854,6 +854,8 @@ func newProjectsCmd(e *env) *cobra.Command {
 			})
 		},
 	}
+	cmd.AddCommand(newProjectsFoldCmd(e))
+	return cmd
 }
 
 // backupsBefore lists the backups taken before t (decision 0056 block 1:

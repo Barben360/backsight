@@ -293,6 +293,7 @@ func TestRefusalsAreRecognisedByTheirWords(t *testing.T) {
 		"this directory is excluded from memory (/src/secret/.backsight.toml sets retain = false): nothing stored",
 		"a directory of this turn is excluded from memory (privacy.exclude_paths contains /src/secret): nothing stored",
 		"project secret is excluded from memory (privacy.exclude_paths contains /src): nothing stored",
+		"project billing is folded into ledger, kept out of memory on this PC (privacy.exclude_paths contains /src): nothing stored",
 		`nothing stored: this directory belongs to the transverse pool, whose notes reach every project, so the note must name its project. Store it again with "project": "transverse" for a user-wide rule, else with "project": "<project>", the exact name of the project the fact belongs to`,
 		`this directory belongs to the transverse pool, whose notes reach every project: add "project": "transverse" for a user-wide rule, or name the project the fact belongs to; nothing stored`,
 		"The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file).",

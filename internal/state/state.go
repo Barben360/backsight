@@ -3,6 +3,7 @@
 package state
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -489,6 +490,30 @@ type Backfill struct {
 	AllowSubscription bool     `json:"allow_subscription,omitempty"`
 	Filters           string   `json:"filters,omitempty"`  // since|project|projects-dir of the queue
 	Sessions          []string `json:"sessions,omitempty"` // still to send, oldest first
+	// FoldWaits: the queued sessions the last run left for later because
+	// their project is folded into one that may be kept out of memory on
+	// this PC (path: why). They hold no import back (Blocks).
+	FoldWaits map[string]string `json:"fold_waits,omitempty"`
+}
+
+// Blocks reports whether the queue holds a session to send before
+// imported files: one that does not wait on a fold.
+func (b *Backfill) Blocks() bool {
+	return b != nil && slices.ContainsFunc(b.Sessions, func(p string) bool { _, waits := b.FoldWaits[p]; return !waits })
+}
+
+// Waiting lists the queued sessions that wait on a fold (FoldWaits), and
+// why the first one does.
+func (b *Backfill) Waiting() (n int, why string) {
+	if b == nil {
+		return 0, ""
+	}
+	for _, p := range b.Sessions {
+		if w, ok := b.FoldWaits[p]; ok {
+			n, why = n+1, cmp.Or(why, w)
+		}
+	}
+	return n, why
 }
 
 // Load reads path; a missing file is an empty state of the current schema.

@@ -200,11 +200,15 @@ func newRecallEnv(ctx context.Context, cwd, name string, named bool) (*hookEnv, 
 		}
 	}
 	h := &hookEnv{ctx: ctx, adapter: harness.FromContext(ctx), dirs: d, home: home, cfg: cfg, sec: sec,
-		resolver: project.New(home, cfg.Projects.Transverse), cwd: cwd, tw: telemetry.Discard()}
+		resolver: resolverFor(home, cfg), cwd: cwd, tw: telemetry.Discard()}
 	if named {
+		// Read under the name an alias folds it into: refused when that
+		// one, or the name as written, is kept out (a fold opens nothing).
 		h.project = canonicalProject(cfg, name)
-		if err := nameRefusal(d, cfg, h.resolver, h.project); err != nil {
-			return nil, err
+		for _, p := range []string{name, h.project} {
+			if err := nameRefusal(d, cfg, h.resolver, p); err != nil {
+				return nil, err
+			}
 		}
 		h.linked = linkedProjects(d, cfg, h.resolver, "", h.project)
 	} else {
@@ -212,6 +216,13 @@ func newRecallEnv(ctx context.Context, cwd, name string, named bool) (*hookEnv, 
 			return nil, err
 		}
 		h.project = h.resolver.Project(cwd)
+		// The project an alias folds the directory's into is read: judged
+		// by its name, as one asked for.
+		if h.project != project.New(home, cfg.Projects.Transverse).Project(cwd) {
+			if err := nameRefusal(d, cfg, h.resolver, h.project); err != nil {
+				return nil, err
+			}
+		}
 		h.linked = linkedProjects(d, cfg, h.resolver, cwd, h.project)
 	}
 	if h.client, err = hindsight.New(cfg.Server.URL, sec.APIKey, 30*time.Second); err != nil {

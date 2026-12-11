@@ -444,3 +444,25 @@ func TestMaintainFoldsTransverseNotes(t *testing.T) {
 		t.Errorf("a real project's note: %v", got)
 	}
 }
+
+// A fold recorded on the server (another PC folded shop into billing) is
+// never undone here, though this PC, without the alias, would move the
+// report to shop.
+func TestReattributeNeverUndoesARecordedFold(t *testing.T) {
+	home := devInstall(t, true)
+	port := fakeHindsight(t)
+	pointAt(t, home, port)
+	withBackupDocker(t)
+	withClock(t, time.Date(2026, 10, 25, 4, 0, 0, 0, time.UTC))
+	reportToMove(t, home, port)
+	if code, out, _ := run(t, "retain", "reattribute", "--plan"); code != output.OK || !strings.Contains(out, "subagent:s1:ag1") {
+		t.Fatalf("not set up: exit %d\n%s", code, out)
+	}
+	cl, _ := hindsight.New("http://127.0.0.1:"+strconv.Itoa(port), "k", 5*time.Second)
+	if _, err := retain.RecordFold(context.Background(), cl, "claude-memory", "shop", "billing", time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC), nil); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, _ := run(t, "retain", "reattribute"); code != output.OK || strings.Contains(out, "subagent:s1:ag1") || len(docPatches) != 0 {
+		t.Errorf("a recorded fold undone: exit %d, patches %v\n%s", code, docPatches, out)
+	}
+}

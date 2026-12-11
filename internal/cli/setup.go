@@ -33,7 +33,6 @@ import (
 	"github.com/Barben360/backsight/internal/output"
 	"github.com/Barben360/backsight/internal/paths"
 	"github.com/Barben360/backsight/internal/plugin"
-	"github.com/Barben360/backsight/internal/project"
 	"github.com/Barben360/backsight/internal/retain"
 	"github.com/Barben360/backsight/internal/server"
 	"github.com/Barben360/backsight/internal/setup"
@@ -652,8 +651,8 @@ func readLine() (string, error) {
 // knows the transverse aliases, so the notes it counts are the ones a real
 // replay would send (a note naming the pool goes to the canonical alias).
 func estimateFlusher(d paths.Dirs, home string, cfg config.Config, since time.Time, idx *retain.SentIndex) *retain.Flusher {
-	return &retain.Flusher{Bank: cfg.Server.Bank, Dirs: d, Resolver: project.New(home, cfg.Projects.Transverse),
-		Exclude: cfg.Privacy.ExcludePaths, Headless: cfg.Privacy.SkipsEntrypoint, Now: now, RetainSince: since, Index: idx, Outbox: notesOutboxFor(d, cfg),
+	return &retain.Flusher{Bank: cfg.Server.Bank, Dirs: d, Resolver: resolverFor(home, cfg), FoldKeptOut: foldKeptOut(d, home, cfg),
+		Exclude: cfg.Privacy.ExcludePaths, Headless: cfg.Privacy.SkipsEntrypoint, Now: now, RetainSince: since, Index: idx, Outbox: notesOutboxFor(d, home, cfg),
 		ReportMinChars: cfg.Hooks.SubagentReportMinChars,
 		Attribution:    retain.Attributor{Transverse: cfg.Projects.Transverse, Harnesses: conversationReaders()}, Harnesses: conversationReaders()}
 }

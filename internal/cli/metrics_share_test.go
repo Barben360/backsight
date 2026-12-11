@@ -328,17 +328,17 @@ func TestPublishRecordHoldsNoServerText(t *testing.T) {
 		t.Fatal(err)
 	}
 	host := strings.TrimPrefix(strings.TrimPrefix(m.cfg.Server.URL, "http://"), "https://")
-	for _, text := range []string{host, m.cfg.Server.Bank, shareTarget(m.d, m.cfg)} {
+	for _, text := range []string{host, m.cfg.Server.Bank, retain.SendsTarget(m.d, m.cfg)} {
 		if strings.Contains(string(raw), text) {
 			t.Errorf("published.json holds %q: %s", text, raw)
 		}
 	}
-	if rec := m.record(); rec.Server != machines.TargetKey(shareTarget(m.d, m.cfg)) {
+	if rec := m.record(); rec.Server != machines.TargetKey(retain.SendsTarget(m.d, m.cfg)) {
 		t.Errorf("server %q, want the target's hash", rec.Server)
 	}
 
 	legacy := m.record()
-	legacy.Server = shareTarget(m.d, m.cfg)
+	legacy.Server = retain.SendsTarget(m.d, m.cfg)
 	if err := machines.SavePublished(m.d.MetricsDir(), legacy); err != nil {
 		t.Fatal(err)
 	}
@@ -356,7 +356,7 @@ func TestPublishWaitsForAFullCatchUp(t *testing.T) {
 	writes := watchMetricsWrites(t)
 	calls := stubDaily(t, []machines.Day{figures("2026-11-05")}, nil)
 	// A send from yesterday, to be due today.
-	prev := machines.Published{At: pubT0.Add(-24 * time.Hour), Server: shareTarget(m.d, m.cfg), Until: "2026-11-04", FirstSeen: "2026-10-01", Bytes: 99}
+	prev := machines.Published{At: pubT0.Add(-24 * time.Hour), Server: retain.SendsTarget(m.d, m.cfg), Until: "2026-11-04", FirstSeen: "2026-10-01", Bytes: 99}
 	if err := machines.SavePublished(m.d.MetricsDir(), prev); err != nil {
 		t.Fatal(err)
 	}
@@ -810,7 +810,7 @@ func TestPublishWritesNothingThatDoesNotParse(t *testing.T) {
 			writes := watchMetricsWrites(t)
 			stubDaily(t, []machines.Day{figures("2026-11-05")}, nil)
 			if c.first != "" {
-				if err := machines.SavePublished(m.d.MetricsDir(), machines.Published{At: pubT0.Add(-48 * time.Hour), Server: shareTarget(m.d, m.cfg), FirstSeen: c.first}); err != nil {
+				if err := machines.SavePublished(m.d.MetricsDir(), machines.Published{At: pubT0.Add(-48 * time.Hour), Server: retain.SendsTarget(m.d, m.cfg), FirstSeen: c.first}); err != nil {
 					t.Fatal(err)
 				}
 			}

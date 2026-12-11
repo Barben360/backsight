@@ -132,6 +132,15 @@ func EstimateDocument(chars int64, p Prices) Estimate {
 	return estimate(chars, EstimatedDocumentFacts(chars), p)
 }
 
+// EstimateConsolidation estimates consolidating facts again, with no
+// extraction: estimate's consolidation term alone (1,600 input tokens per
+// fact, decision 0051), as a fold's moves cost (decision 0098).
+func EstimateConsolidation(facts int64, p Prices) Estimate {
+	in := facts * 1600
+	out := in * 15 / 100
+	return Estimate{InputTokens: in, OutputTokens: out, Cost: p.Cost(in, 0, out, 0), Duration: time.Duration(facts) * 500 * time.Millisecond}
+}
+
 func estimate(chars, facts int64, p Prices) Estimate {
 	chunks := int64(math.Ceil(float64(chars) / 30000))
 	if chunks == 0 {

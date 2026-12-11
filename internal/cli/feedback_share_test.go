@@ -750,7 +750,7 @@ func TestShareResendsAfterAServerChange(t *testing.T) {
 	step("joined server", joined("srv-1", "http://10.0.0.9:8888"), true)
 	step("same server, new address", joined("srv-1", "http://10.0.0.7:8888"), false)
 	step("another joined server", joined("srv-2", "http://10.0.0.7:8888"), true)
-	if rec, ok := feedback.LoadSharedUpload(m.d.FeedbackDir()); !ok || rec.Server != machines.TargetKey(shareTarget(m.d, m.cfg)) {
+	if rec, ok := feedback.LoadSharedUpload(m.d.FeedbackDir()); !ok || rec.Server != machines.TargetKey(retain.SendsTarget(m.d, m.cfg)) {
 		t.Errorf("record %+v, want the hash of srv-2's target", rec)
 	}
 }
@@ -772,18 +772,18 @@ func TestSharedUploadRecordHoldsNoServerText(t *testing.T) {
 		t.Fatal(err)
 	}
 	host := strings.TrimPrefix(strings.TrimPrefix(m.cfg.Server.URL, "http://"), "https://")
-	for _, text := range []string{host, m.cfg.Server.Bank, shareTarget(m.d, m.cfg)} {
+	for _, text := range []string{host, m.cfg.Server.Bank, retain.SendsTarget(m.d, m.cfg)} {
 		if strings.Contains(string(raw), text) {
 			t.Errorf("shared-upload.json holds %q: %s", text, raw)
 		}
 	}
 	rec, ok := feedback.LoadSharedUpload(m.d.FeedbackDir())
-	if !ok || rec.Server != machines.TargetKey(shareTarget(m.d, m.cfg)) {
+	if !ok || rec.Server != machines.TargetKey(retain.SendsTarget(m.d, m.cfg)) {
 		t.Fatalf("record %+v, want the target's hash", rec)
 	}
 
 	legacy := rec
-	legacy.Server = shareTarget(m.d, m.cfg)
+	legacy.Server = retain.SendsTarget(m.d, m.cfg)
 	if err := feedback.SaveSharedUpload(m.d.FeedbackDir(), legacy); err != nil {
 		t.Fatal(err)
 	}

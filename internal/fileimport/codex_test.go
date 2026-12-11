@@ -624,7 +624,7 @@ func TestSeedFromServerKnowsEachDocumentsProject(t *testing.T) {
 	SeedFromServer(&m, s, []hindsight.DocumentItem{
 		{ID: "import:s/memories_v2/rollout_summaries/a.md", Tags: []string{"project:app", "source:import"}, Metadata: map[string]string{"path": "memories_v2/rollout_summaries/a.md", "sha256": "ha"}},
 		{ID: "import:s/memories_v2/rollout_summaries/b.md", Tags: []string{"project:app", "source:import"}, Metadata: map[string]string{"path": "memories_v2/rollout_summaries/b.md", "sha256": "hb"}},
-	})
+	}, noFold)
 	if len(m.Entries) != 2 {
 		t.Fatalf("entries = %+v", m.Entries)
 	}
@@ -634,5 +634,19 @@ func TestSeedFromServerKnowsEachDocumentsProject(t *testing.T) {
 	// Same content, another project: it goes again, its old project known.
 	if b := m.Entries[1]; b.Sent || b.Project != "renamed" || b.SentProject != "app" {
 		t.Errorf("b = %+v", b)
+	}
+}
+
+// A folded project's file is sent already when its document holds the
+// name it was folded into, or still its own.
+func TestSeedFromServerReadsAFold(t *testing.T) {
+	for _, tag := range []string{"app", "shop"} {
+		m := Manifest{Source: "s", Project: "home", Preset: PresetCodex}
+		SeedFromServer(&m, scanOf(File{Rel: "a.md", SHA256: "ha", Project: "app"}), []hindsight.DocumentItem{
+			{ID: "import:s/a.md", Tags: []string{"project:" + tag}, Metadata: map[string]string{"path": "a.md", "sha256": "ha"}}},
+			func(own, to string) bool { return own == "app" && to == "shop" })
+		if e := m.Entries[0]; !e.Sent || e.Project != "app" {
+			t.Errorf("tagged %s: %+v", tag, e)
+		}
 	}
 }

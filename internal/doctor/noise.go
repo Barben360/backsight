@@ -336,7 +336,7 @@ func checkNoiseHeadless(ctx context.Context, env Env, cfg config.Config, cl *hin
 	c := Check{ID: "noise-headless", Status: OK, Summary: "no headless session was sent"}
 	dir := env.Dirs.CursorsDir()
 	files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
-	res := project.New(env.Home, cfg.Projects.Transverse)
+	res := project.New(env.Home, cfg.Projects.Transverse).WithAliases(cfg.Projects.Aliases)
 	local := map[string]string{} // session id -> project of its first directory
 	for _, f := range files {
 		sid := strings.TrimSuffix(filepath.Base(f), ".json")

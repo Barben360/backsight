@@ -176,6 +176,25 @@ func SetExcludePaths(raw []byte, paths []string) ([]byte, error) {
 	return setKey(raw, "privacy", "exclude_paths", "["+strings.Join(quoted, ", ")+"]")
 }
 
+// SetProjectAliases returns raw with [projects] aliases set to aliases,
+// one inline table on one line, its keys sorted (projects fold, decision
+// 0098); an empty map removes the key.
+func SetProjectAliases(raw []byte, aliases map[string]string) ([]byte, error) {
+	if len(aliases) == 0 {
+		return setKey(raw, "projects", "aliases", "")
+	}
+	keys := make([]string, 0, len(aliases))
+	for k := range aliases {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	pairs := make([]string, len(keys))
+	for i, k := range keys {
+		pairs[i] = strconv.Quote(k) + " = " + strconv.Quote(aliases[k])
+	}
+	return setKey(raw, "projects", "aliases", "{ "+strings.Join(pairs, ", ")+" }")
+}
+
 // SetServerBank returns raw with [server] bank set to bank.
 func SetServerBank(raw []byte, bank string) ([]byte, error) {
 	return setKey(raw, "server", "bank", strconv.Quote(bank))

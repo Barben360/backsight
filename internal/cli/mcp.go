@@ -70,7 +70,17 @@ type creditArgs struct {
 //
 // A harness that keeps no by-pid pairing (Codex) names each call's session
 // in the call itself (forCall): see liveOfCall.
+//
+// Its project is read through projects.aliases: a record written before a
+// fold names the folded project (decision 0098).
 func (d mcpDeps) live() (session.Live, string) {
+	l, found := d.liveRecord()
+	l.Project = d.cfg.Projects.Canonical(l.Project)
+	return l, found
+}
+
+// liveRecord is live, its project as recorded.
+func (d mcpDeps) liveRecord() (session.Live, string) {
 	found := "none"
 	current := func(l session.Live) bool { return d.parentStart.IsZero() || !l.At.Before(d.parentStart) }
 	if !d.harnessOf().PairsByPID() {
@@ -122,7 +132,7 @@ func (d mcpDeps) callDir() (string, string) {
 		return cwd, d.current
 	}
 	dir := d.callDirs[0]
-	return dir, project.New(d.home, d.cfg.Projects.Transverse).Project(dir)
+	return dir, resolverFor(d.home, d.cfg).Project(dir)
 }
 
 // paired: live found this server's session, by its parent pid or by the
@@ -145,6 +155,10 @@ func ownSession(found string) bool {
 // session, which gives its directory, project and turn (the recall audit).
 func hookRecorded(found string) bool { return found == "record" || found == "call" }
 
+// placed: live comes from a current hook record, whose project is the
+// session's own.
+func placed(found string) bool { return hookRecorded(found) || found == "session" }
+
 // noCallSession is memory_credit's refusal of a call naming no session,
 // under a harness that names it per call: calling again cannot help.
 const noCallSession = "memory session unknown: this call names no session, so the memories shown in it cannot be checked; nothing was credited"
@@ -162,7 +176,7 @@ func (d mcpDeps) callDirsRefusal(cfg config.Config, found string) error {
 	if hookRecorded(found) {
 		return nil
 	}
-	res := project.New(d.home, cfg.Projects.Transverse)
+	res := resolverFor(d.home, cfg)
 	for _, dir := range d.callDirs {
 		if out, why := res.OptedOut(dir, cfg.Privacy.ExcludePaths); out {
 			return refuse(telemetry.StoreReasonExcluded, &output.Error{Code: output.Blocked, Message: fmt.Sprintf(retain.RefusedTurnDir, why)})
@@ -314,6 +328,10 @@ func (d mcpDeps) harnessOf() harness.Adapter {
 // (0085 D4). d is a copy: nothing of one call reaches another. Its
 // telemetry names the call's session (callTelemetry).
 func (d mcpDeps) forCall(req *mcp.CallToolRequest) mcpDeps {
+	// A fold made or undone since this server started applies to the call.
+	if fresh, _, err := loadServerConfig(); err == nil {
+		d.cfg.Projects.Aliases = fresh.Projects.Aliases
+	}
 	a := d.harnessOf()
 	var meta map[string]any
 	if req != nil && req.Params != nil {
@@ -354,13 +372,23 @@ func (d mcpDeps) readOnlyRefusal(cwd string, projects []string) error {
 		return nil
 	}
 	cfg := d.freshPrivacy()
-	res := project.New(d.home, cfg.Projects.Transverse)
+	res := resolverFor(d.home, cfg)
 	if out, _ := res.OptedOut(cwd, cfg.Privacy.ExcludePaths); out {
 		return errors.New("this directory is excluded from memory on this PC: not searched")
 	}
-	own := res.Project(cwd) // judged by its directory just now, as memory_store does
+	// The directory's own project was judged by its directory just now, as
+	// memory_store does; any other scope read, by its name: the one an
+	// alias folds the directory's project into, or one asked for, read
+	// through the aliases and refused when either name is kept out (a fold
+	// opens nothing).
+	own := project.New(d.home, cfg.Projects.Transverse).Project(cwd)
+	scopes := []string{res.Project(cwd)}
 	for _, p := range projects {
-		if p = strings.TrimSpace(p); p == own {
+		p = strings.TrimSpace(p)
+		scopes = append(scopes, p, canonicalProject(cfg, p))
+	}
+	for _, p := range scopes {
+		if p == own {
 			continue
 		}
 		if err := nameRefusal(d.dirs, cfg, res, p); err != nil {
@@ -503,7 +531,11 @@ func newMCPServer(deps mcpDeps) *mcp.Server {
 			// Refusals first: nothing leaves the machine for a refused note.
 			live, found := deps.live()
 			cfg := deps.freshPrivacy()
-			err := checkNote(deps.dirs, deps.home, cfg, live.SessionID, live.Cwd, a.Kind, a.Project, noteText, a.Text)
+			named := a.Project
+			if named == "" && !placed(found) && live.Project != resolverFor(deps.home, cfg).Project(live.Cwd) {
+				named = live.Project // the server's own (BACKSIGHT_PROJECT): no hook record says it is the session's
+			}
+			err := checkNote(deps.dirs, deps.home, cfg, live.SessionID, live.Cwd, a.Kind, named, noteText, a.Text)
 			if err == nil {
 				err = deps.callDirsRefusal(cfg, found)
 			}
@@ -551,7 +583,7 @@ func newMCPServer(deps mcpDeps) *mcp.Server {
 				sec, eng = key.get()
 				similar = eng.Search(ctx, q)
 			}
-			res, err := storeNote(ctx, deps.dirs, deps.home, cfg, sec, deps.generation, noteSession(live.SessionID, deps.sessionID), live.Cwd, a.Kind, proj, a.Text, noteOptions{checked: true, projectArg: mcpProjectArg})
+			res, err := storeNote(ctx, deps.dirs, deps.home, cfg, sec, deps.generation, noteSession(live.SessionID, deps.sessionID), live.Cwd, a.Kind, cmp.Or(a.Project, proj), a.Text, noteOptions{checked: true, byDefault: a.Project == "", projectArg: mcpProjectArg})
 			deps.tw.Emit(storeEvent(a.Kind, res, false, err))
 			var text string
 			if res.Document == "" {
@@ -766,7 +798,7 @@ func shownProjects(shown []feedback.Show, current string) func(id string) string
 // (stored) is answered with the Updated line (decision 0096 §5).
 func (d mcpDeps) correct(ctx context.Context, key *mcpKey, live session.Live, verdict string, a creditArgs, ids []string, owner func(string) string, stored map[string]storedFact) (string, error) {
 	cfg := d.freshPrivacy()
-	resolver := project.New(d.home, cfg.Projects.Transverse)
+	resolver := resolverFor(d.home, cfg)
 	// Near: the session's project, the transverse pool and the projects it
 	// links (as memory_search scopes them). Another project's memory is
 	// retired too with feedback.cross_project_retire (config.toml only),
@@ -930,7 +962,7 @@ func (d mcpDeps) correct(ctx context.Context, key *mcpKey, live session.Live, ve
 		return "", err
 	}
 	sec, _ := key.get()
-	res, err := storeNote(ctx, d.dirs, d.home, cfg, sec, d.generation, live.SessionID, live.Cwd, "correction", proj, text, noteOptions{Replaces: ids, Evidence: evidence, checked: true, projectArg: mcpProjectArg})
+	res, err := storeNote(ctx, d.dirs, d.home, cfg, sec, d.generation, live.SessionID, live.Cwd, "correction", proj, text, noteOptions{Replaces: ids, Evidence: evidence, checked: true, byDefault: len(projects) != 1, projectArg: mcpProjectArg})
 	d.tw.Emit(storeEvent("correction", res, true, err))
 	if err != nil {
 		return "", err

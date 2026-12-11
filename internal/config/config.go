@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/pelletier/go-toml/v2"
 
@@ -193,6 +194,19 @@ type Projects struct {
 	// DenyOwners: remote owners whose repositories are never the user's,
 	// even when backsight learnt them from a session started in one.
 	DenyOwners []string `toml:"deny_owners" json:"deny_owners"`
+	// Aliases maps a folded project's name to the project it was folded
+	// into (projects fold, decision 0098): every name decided for a send
+	// or a scope goes through it. Flat: no value is also a key.
+	Aliases map[string]string `toml:"aliases" json:"aliases,omitempty"`
+}
+
+// Canonical is name through the aliases: the project it was folded into,
+// else name itself.
+func (p Projects) Canonical(name string) string {
+	if to, ok := p.Aliases[name]; ok {
+		return to
+	}
+	return name
 }
 
 type Privacy struct {
@@ -634,6 +648,9 @@ func (c Config) ValidateOn(goos, goarch string) error {
 	if len(c.Projects.Transverse) == 0 || c.Projects.Transverse[0] == "" {
 		bad("projects.transverse", "needs at least one alias (the first is canonical)")
 	}
+	if why := c.Projects.aliasesProblem(); why != "" {
+		bad("projects.aliases", "%s", why)
+	}
 	for key, list := range map[string][]string{"projects.own_owners": c.Projects.OwnOwners, "projects.deny_owners": c.Projects.DenyOwners} {
 		for _, o := range list {
 			if n := project.NormaliseRemote(o); n == "" || !strings.Contains(strings.Trim(n, "/"), "/") {
@@ -767,3 +784,49 @@ var (
 func IsTailnet(ip net.IP) bool { return cgnat.Contains(ip) || tailnet6.Contains(ip) }
 
 func isPrivate(ip net.IP) bool { return ip.IsPrivate() || cgnat.Contains(ip) }
+
+// aliasesProblem says why projects.aliases cannot hold (decision 0098),
+// "" when it can: one-line names of at most 64 characters, flat (no value
+// is also a key, so no chain and no cycle), never the transverse pool.
+func (p Projects) aliasesProblem() string {
+	keys := make([]string, 0, len(p.Aliases))
+	for k := range p.Aliases {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		v := p.Aliases[k]
+		for _, n := range []string{k, v} {
+			switch {
+			case !ProjectName(n):
+				return fmt.Sprintf("%q: a project name is one line of 1 to 64 characters, no control characters", n)
+			case n == TransverseKeyword || slices.Contains(p.Transverse, n):
+				return fmt.Sprintf("%q is the transverse pool: it is never folded nor folded into", n)
+			}
+		}
+		if k == v {
+			return fmt.Sprintf("%q is folded into itself", k)
+		}
+		if _, chained := p.Aliases[v]; chained {
+			return fmt.Sprintf("%q is folded into %q, which is folded too: fold it into %q directly", k, v, p.Aliases[v])
+		}
+	}
+	return ""
+}
+
+// TransverseKeyword names the transverse pool whatever its aliases.
+const TransverseKeyword = "transverse"
+
+// ProjectName reports whether p can be a project name: one line of 1 to
+// 64 characters, no control characters, no surrounding blanks.
+func ProjectName(p string) bool {
+	if p == "" || strings.TrimSpace(p) != p || len([]rune(p)) > 64 {
+		return false
+	}
+	for _, r := range p {
+		if unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
+}

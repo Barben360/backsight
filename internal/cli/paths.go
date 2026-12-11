@@ -9,6 +9,7 @@ import (
 
 	"github.com/Barben360/backsight/internal/config"
 	"github.com/Barben360/backsight/internal/paths"
+	"github.com/Barben360/backsight/internal/project"
 )
 
 type pathsInfo struct {
@@ -59,4 +60,11 @@ func present(p string, ok bool) string {
 		return p
 	}
 	return p + " (missing)"
+}
+
+// resolverFor is the project resolver of cfg: its transverse pool and its
+// aliases (decision 0098), so every name decided for a send or a scope is
+// the folded-into project's.
+func resolverFor(home string, cfg config.Config) *project.Resolver {
+	return project.New(home, cfg.Projects.Transverse).WithAliases(cfg.Projects.Aliases)
 }

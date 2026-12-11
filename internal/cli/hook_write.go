@@ -12,7 +12,6 @@ import (
 	"github.com/Barben360/backsight/internal/hook"
 	"github.com/Barben360/backsight/internal/instructions"
 	"github.com/Barben360/backsight/internal/paths"
-	"github.com/Barben360/backsight/internal/project"
 	"github.com/Barben360/backsight/internal/retain"
 	"github.com/Barben360/backsight/internal/session"
 	"github.com/Barben360/backsight/internal/telemetry"
@@ -188,7 +187,7 @@ func (h *hookEnv) queueSubagentReport(lockDeadline time.Time) {
 	if paused, _ := session.Paused(h.dirs.SessionsDir(), h.in.SessionID); paused {
 		return
 	}
-	if out, _ := project.New(h.home, h.cfg.Projects.Transverse).OptedOut(h.in.Cwd, h.cfg.Privacy.ExcludePaths); out {
+	if out, _ := resolverFor(h.home, h.cfg).OptedOut(h.in.Cwd, h.cfg.Privacy.ExcludePaths); out {
 		return
 	}
 	if h.cfg.Privacy.SkipsEntrypoint(parentEntrypoint(h.in.TranscriptPath)) {
@@ -201,7 +200,9 @@ func (h *hookEnv) queueSubagentReport(lockDeadline time.Time) {
 		h.tw.Emit(telemetry.Raw{Name: "subagent_report_skipped", Fields: map[string]any{"length": retain.ReportLengthBucket(text), "agent_type": h.in.AgentType}})
 		return
 	}
-	proj := canonicalProject(h.cfg, h.project)
+	// Named as its directory names it: the send reads the aliases, and
+	// knows a folded project's report from its target's own.
+	proj := retain.CanonicalProject(h.cfg.Projects.Transverse, h.resolver.WithoutAliases().Project(h.cwd))
 	// The report goes to the own repository the subagent's work is in
 	// (the path rule, decision 0072), else to its session's project.
 	source := ""
@@ -224,7 +225,7 @@ func (h *hookEnv) queueSubagentReport(lockDeadline time.Time) {
 	}
 	n := retain.NewSubagentNote(h.cfg.Server.Bank, h.in.SessionID, h.in.AgentID, h.in.AgentType, proj, text, now())
 	n.Attribution, n.HarnessTag = source, h.adapter.Tag()
-	ob := notesOutboxFor(h.dirs, h.cfg)
+	ob := notesOutboxFor(h.dirs, h.home, h.cfg)
 	ob.LockDeadline = lockDeadline // a lock held past it refuses the note before the kill
 	if _, err := appendSubagentNote(ob, n); err != nil {
 		h.tw.Emit(telemetry.Retain{Document: n.DocumentID, Items: 1, Status: "failed"})

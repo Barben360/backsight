@@ -19,7 +19,6 @@ import (
 	"github.com/Barben360/backsight/internal/instructions"
 	"github.com/Barben360/backsight/internal/output"
 	"github.com/Barben360/backsight/internal/paths"
-	"github.com/Barben360/backsight/internal/project"
 	"github.com/Barben360/backsight/internal/recall"
 	"github.com/Barben360/backsight/internal/redact"
 	"github.com/Barben360/backsight/internal/telemetry"
@@ -43,10 +42,10 @@ const (
 // fallback) else the working directory's project.
 func currentProject(home string, cfg config.Config) string {
 	if p := os.Getenv("BACKSIGHT_PROJECT"); p != "" {
-		return p
+		return cfg.Projects.Canonical(p) // set before a fold: the folded-into project
 	}
 	cwd, _ := os.Getwd()
-	return project.New(home, cfg.Projects.Transverse).Project(cwd)
+	return resolverFor(home, cfg).Project(cwd)
 }
 
 func newEngine(cfg config.Config, sec config.Secrets) (*recall.Engine, error) {
@@ -70,11 +69,17 @@ func searchMemory(ctx context.Context, d paths.Dirs, home string, cfg config.Con
 	for i, q := range queries {
 		queries[i], _ = redact.Text(q) // a key pasted into a query never leaves the machine
 	}
+	// A folded project's name asked for searches the project it was folded
+	// into (decision 0098); current is one already.
+	projects = slices.Clone(projects)
+	for i, p := range projects {
+		projects[i] = cfg.Projects.Canonical(p)
+	}
 	var related []string
 	if idx, err := recall.LoadIndex(d.EntitiesFile()); err == nil {
 		related = idx.Projects(strings.Join(queries, " "), current, cfg.Projects.Transverse)
 	}
-	linked := linkedProjects(d, cfg, project.New(home, cfg.Projects.Transverse), cwd, current)
+	linked := linkedProjects(d, cfg, resolverFor(home, cfg), cwd, current)
 	return adjusted.Search(ctx, recall.Query{Queries: queries, Current: current, Linked: linked, Projects: projects, Related: related, All: all, Limit: limit, MaxTokens: searchMaxTokens, MinScore: minScore, Kinds: true})
 }
 

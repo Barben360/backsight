@@ -14,6 +14,7 @@ import (
 
 	"github.com/Barben360/backsight/internal/output"
 	"github.com/Barben360/backsight/internal/paths"
+	"github.com/Barben360/backsight/internal/project"
 	"github.com/Barben360/backsight/internal/retain"
 	"github.com/Barben360/backsight/internal/setup"
 	"github.com/Barben360/backsight/internal/stats"
@@ -197,8 +198,11 @@ func runResendFailed(ctx context.Context, f resendFailedFlags) (resendFailedResu
 	}
 	res.Bank = cfg.Server.Bank
 	if f.project != "" {
-		if out, why := projectKeptOut(d, cfg, fl.Resolver, f.project); out {
+		if out, why := projectKeptOut(d, cfg, project.New(home, cfg.Projects.Transverse), f.project); out {
 			return res, &output.Error{Code: output.Blocked, Message: "project " + f.project + " is kept out of memory on this PC (" + why + "): nothing was changed"}
+		}
+		if why, _ := fl.FoldKeptOut(f.project); why != "" {
+			return res, &output.Error{Code: output.Blocked, Message: foldedOutText(cfg, f.project, why) + ": nothing was changed"}
 		}
 	}
 	if f.dismiss || f.forgetProject {
@@ -249,6 +253,9 @@ func runResendFailed(ctx context.Context, f resendFailedFlags) (resendFailedResu
 		dismissed, err := retain.DismissedFailures(d.State)
 		if err != nil {
 			return retain.FailedPlan{}, blocked(fmt.Errorf("the record of the sessions dismissed cannot be read: %w", err))
+		}
+		if err := readFolds(ctx, fl, d, cfg); err != nil {
+			return retain.FailedPlan{}, err
 		}
 		docs, err := fl.Client.ListDocuments(ctx, cfg.Server.Bank)
 		if err != nil {

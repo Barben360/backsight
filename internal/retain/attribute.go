@@ -22,6 +22,10 @@ type attr struct {
 	why         string
 	namedOut    string
 	namedOutDir string
+	// foldedOut: kept out because project is folded into one kept out of
+	// memory (Flusher.FoldKeptOut). foldDoubt: this PC cannot tell whether
+	// that one is: the record waits, nothing handles it for good.
+	foldedOut, foldDoubt bool
 }
 
 // attribute names the project of each record of recs, keyed by its End
@@ -48,6 +52,10 @@ type attr struct {
 // the server, so a resync names the records as the incremental flushes
 // did, as long as none of those changed. Headless entrypoints are judged by
 // sendRuns: they keep a session out, not a project.
+//
+// Projects are named as their directories name them (Resolver.OwnName),
+// not through projects.aliases: only what a segment is tagged with is
+// (segment, decision 0098).
 func (f *Flusher) attribute(sid string, recs []transcript.Record, prev attr) map[int64]attr {
 	return f.attributeNamed(sid, recs, prev, nil)
 }
@@ -80,7 +88,7 @@ func (f *Flusher) attributeNamed(sid string, recs []transcript.Record, prev attr
 		if !ok {
 			d.out, d.why = f.Resolver.OptedOut(r.CWD, f.Exclude)
 			if strings.TrimSpace(r.CWD) != "" {
-				d.name, d.strong = f.Resolver.Named(r.CWD)
+				d.name, d.strong = f.Resolver.OwnName(r.CWD)
 				if goneDir(r.CWD) {
 					if name == nil {
 						name = f.goneNames(sid, named)
@@ -119,8 +127,45 @@ func (f *Flusher) attributeNamed(sid string, recs []transcript.Record, prev attr
 			}
 			out[r.End] = a
 		}
+		if why, doubt := f.foldKeptOut(a.project); why != "" && !a.out {
+			a.out, a.why, a.foldedOut, a.foldDoubt = true, why, true, doubt
+			out[r.End] = a
+		}
 	}
 	return out
+}
+
+// foldKeptOut says why what project p sends stays on this PC though p is
+// not kept out itself: an alias folds it into a project that is, "" else;
+// doubt: into one this PC cannot tell of.
+func (f *Flusher) foldKeptOut(p string) (why string, doubt bool) {
+	if f.FoldKeptOut == nil || f.Resolver.Canonical(p) == p {
+		return "", false
+	}
+	return f.FoldKeptOut(p)
+}
+
+// foldWait says why the first of recs that waits on a fold's target does
+// (attr.foldDoubt), "" when none does.
+func (f *Flusher) foldWait(sid string, recs []transcript.Record, attrs map[int64]attr) string {
+	for _, r := range recs {
+		if k := f.runKeyOf(sid, r, attrs); k.wait {
+			return k.reason
+		}
+	}
+	return ""
+}
+
+// heldByFold says why a session is neither moved nor sent again when
+// records of it are kept out only through a fold, whose target is
+// excluded, maybe for a while: nothing is deleted for that.
+func heldByFold(recs []transcript.Record, attrs map[int64]attr) string {
+	for _, r := range recs {
+		if a := attrs[r.End]; a.foldedOut {
+			return "project " + a.project + " is folded into a project kept out of memory: " + a.why
+		}
+	}
+	return ""
 }
 
 // homeOf is the session's home project: its first named record's, kept out

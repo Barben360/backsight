@@ -43,6 +43,7 @@ type Resolver struct {
 	home       string
 	nhome      string // home in fsutil.Normal's spelling, for comparisons
 	transverse []string
+	aliases    map[string]string // a folded project → the one it was folded into (decision 0098)
 	roots      map[string]gitRoots
 	tracked    map[string]bool
 	// trackedProbe asks git which of rel (paths relative to dir) it
@@ -54,6 +55,34 @@ type gitRoots struct{ top, main, common string } // empty when not in a reposito
 
 func New(home string, transverse []string) *Resolver {
 	return &Resolver{home: filepath.Clean(home), nhome: fsutil.Normal(filepath.Clean(home)), transverse: transverse, roots: map[string]gitRoots{}, tracked: map[string]bool{}, trackedProbe: gitTracked}
+}
+
+// WithAliases makes r name a folded project by the project it was folded
+// into (projects.aliases, decision 0098), whatever gave the name: a
+// directory, git, a .backsight.toml project key or related. It returns r.
+func (r *Resolver) WithAliases(aliases map[string]string) *Resolver {
+	r.aliases = aliases
+	return r
+}
+
+// WithoutAliases is r naming every directory by its own project, its
+// cached answers shared.
+func (r *Resolver) WithoutAliases() *Resolver {
+	own := *r
+	own.aliases = nil
+	return &own
+}
+
+// Canonical is name through the aliases: the project it was folded into,
+// else name.
+func (r *Resolver) Canonical(name string) string {
+	if r == nil {
+		return name
+	}
+	if to, ok := r.aliases[name]; ok {
+		return to
+	}
+	return name
 }
 
 // Home is the home directory the resolver names projects under.
@@ -275,6 +304,13 @@ func (r *Resolver) Project(cwd string) string {
 // is only cwd's basename, which a session's later directories do not get to
 // use (decision 0071, C2a).
 func (r *Resolver) Named(cwd string) (name string, strong bool) {
+	name, strong = r.OwnName(cwd)
+	return r.Canonical(name), strong
+}
+
+// OwnName is Named before the aliases: what a session's cursor and
+// document ids keep, so that a fold, or its alias removed, changes neither.
+func (r *Resolver) OwnName(cwd string) (name string, strong bool) {
 	cwd = filepath.Clean(cwd)
 	ncwd := fsutil.Normal(cwd) // its basename is the long name, not an 8.3 one
 	claude := filepath.Join(r.nhome, ".claude")
@@ -308,7 +344,7 @@ func (r *Resolver) Related(cwd string) []string {
 	}
 	var out []string
 	for _, p := range r.settings(filepath.Clean(cwd)).related {
-		if p = strings.TrimSpace(p); p != "" && !slices.Contains(out, p) && len(out) < MaxRelated {
+		if p = r.Canonical(strings.TrimSpace(p)); p != "" && !slices.Contains(out, p) && len(out) < MaxRelated {
 			out = append(out, p)
 		}
 	}

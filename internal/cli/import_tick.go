@@ -109,7 +109,7 @@ func filesImportInTick(ctx context.Context, f *retain.Flusher, d paths.Dirs, cfg
 	if r.Left == 0 {
 		return r, nil
 	}
-	if st.Backfill != nil && len(st.Backfill.Sessions) > 0 {
+	if st.Backfill.Blocks() {
 		r.Waiting = "past_sessions"
 		return r, nil
 	}
@@ -143,7 +143,7 @@ func filesImportInTick(ctx context.Context, f *retain.Flusher, d paths.Dirs, cfg
 			continue
 		}
 		before := r
-		sent, err := sendImport(ctx, f.Client, d, m, bank, tombs, machineID, prices, importKeptOut(f), &budget, &r)
+		sent, err := sendImport(ctx, f.Client, d, m, bank, tombs, machineID, prices, importKeptOut(f), cfg.Projects.Canonical, f.FoldKeptOut, &budget, &r)
 		r.Left += left - sent
 		emitImportTick(tw.For(m.Project), m, r.Sent-before.Sent, len(r.Paused) > len(before.Paused))
 		if err != nil {
@@ -169,9 +169,10 @@ func importKeptOut(f *retain.Flusher) func(cwd string) bool {
 // sendImport sends m's unsent files until budget runs out, the cap is
 // reached or the server stays busy; it saves the manifest after each file
 // and returns the files it finished (sent or gone). optedOut checks a
-// preset's file mapped to a working folder again just before its send.
+// preset's file mapped to a working folder again just before its send;
+// canonical and foldOut are its project's alias and Flusher.FoldKeptOut.
 func sendImport(ctx context.Context, c *hindsight.Client, d paths.Dirs, m *fileimport.Manifest, bank string, tombs []state.Tombstone,
-	machineID string, prices retain.Prices, optedOut func(string) bool, budget *int, r *importTickResult) (int, error) {
+	machineID string, prices retain.Prices, optedOut func(string) bool, canonical func(string) string, foldOut func(string) (string, bool), budget *int, r *importTickResult) (int, error) {
 	done := 0
 	save := func() error { return fileimport.SaveManifest(d.ImportDir(), *m) }
 	// Whether the Codex home names a kept-out folder now: read once per
@@ -188,6 +189,9 @@ func sendImport(ctx context.Context, c *hindsight.Client, d paths.Dirs, m *filei
 		e := &m.Entries[i]
 		if e.Sent || e.Gone {
 			continue
+		}
+		if why, _ := foldOut(m.ProjectOf(*e)); why != "" {
+			continue // folded into a project kept out of memory: waits, unsent
 		}
 		if *budget == 0 {
 			return done, nil
@@ -249,7 +253,7 @@ func sendImport(ctx context.Context, c *hindsight.Client, d paths.Dirs, m *filei
 		if slices.ContainsFunc(tombs, func(t state.Tombstone) bool { return t.Document == e.Document }) {
 			e.Document = fileimport.DocumentID(m.Source, e.Rel, tombs)
 		}
-		project, movedFrom := m.ProjectOf(*e), ""
+		project, movedFrom := canonical(m.ProjectOf(*e)), "" // a folded project: the one it was folded into
 		if e.SentProject != "" && e.SentProject != project {
 			// The file now belongs to another project: what the old one drew
 			// from its document is cleared before the document is replaced

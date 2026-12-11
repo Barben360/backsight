@@ -313,10 +313,10 @@ func newJobsTickCmd(e *env) *cobra.Command {
 			if otherServer(d, cfg) != nil {
 				// Not the server this client joined: nothing is written to
 				// it, notes stay queued (decision 0073).
-				res.Notes.Kept, _ = notesOutboxFor(d, cfg).Pending()
+				res.Notes.Kept, _ = notesOutboxFor(d, home, cfg).Pending()
 				failed = &output.Error{Code: output.Partial, Message: "nothing sent: a different server answers at the joined address; run backsight doctor"}
 			} else {
-				ob := notesOutboxFor(d, cfg)
+				ob := notesOutboxFor(d, home, cfg)
 				ob.Gate = f.StartedOver // queued notes go to the server this tick began with only
 				if res.Extraction != "" {
 					// The notes wait too: sent now, each would fail on the server.
@@ -332,7 +332,7 @@ func newJobsTickCmd(e *env) *cobra.Command {
 					res.Notes.Kept, _ = ob.Pending()
 					failed = &output.Error{Code: output.Partial, Message: "nothing sent: this PC's sends started over for another server (connect) since this tick began; the next tick sends"}
 				} else {
-					if err != nil || res.Notes.Kept > 0 {
+					if err != nil || res.Notes.Kept > res.Notes.Held {
 						failed = &output.Error{Code: output.Partial, Message: "some notes stay queued; the next tick retries them"}
 					}
 					// After the sends: a slow server delays this look, never them.

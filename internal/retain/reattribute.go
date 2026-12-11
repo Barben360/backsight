@@ -43,7 +43,8 @@ import (
 const (
 	KindSubagent     = "subagent"
 	KindConversation = "conversation"
-	KindNote         = "note" // a transverse label folded into the canonical alias
+	KindNote         = "note"     // a transverse label folded into the canonical alias
+	KindDocument     = "document" // any other document a fold moves (decision 0098)
 )
 
 // Why a session is sent again.
@@ -276,12 +277,13 @@ func (f *Flusher) PlanReattribution(docs []hindsight.DocumentItem, transcripts [
 			plan.decided = append(plan.decided, e)
 		}
 		plan.Judged++
-		to := a.ReportProject(e)
-		if to == from || from == "" {
+		own := a.ReportProject(e)
+		to := f.Resolver.Canonical(own)
+		if out, _ := f.foldKeptOut(own); to == from || from == "" || out != "" || f.foldMoved(own, from) { // a fold is never undone (planSession)
 			plan.Unchanged++
 			continue
 		}
-		e.Applied = to
+		e.Applied = own
 		plan.Retags = append(plan.Retags, Retag{Document: d.ID, Session: sid, Kind: KindSubagent, From: from, To: to, Tags: retagged(d.Tags, to), entry: &e})
 	}
 	return plan
@@ -320,6 +322,9 @@ func (f *Flusher) planSession(sid, path string, docs []hindsight.DocumentItem, p
 	if home == "" {
 		home = homeOf(recs, attrs)
 	}
+	if why := heldByFold(recs, attrs); why != "" {
+		return nil, nil, 0, 0, why
+	}
 	why := ""
 	for _, d := range docs {
 		last := indexOf(recs, d.Metadata["last_uuid"])
@@ -337,10 +342,15 @@ func (f *Flusher) planSession(sid, path string, docs []hindsight.DocumentItem, p
 		} else if l := d.Metadata["legacy_last_uuid"]; l != "" {
 			legacy = indexOf(recs, l)
 		}
+		// projects: those of its records, the ones folded into one another
+		// counted once (its tag is the project they are folded into).
 		var projects []string
+		known := func(p string) bool {
+			return slices.ContainsFunc(projects, func(q string) bool { return f.Resolver.Canonical(q) == f.Resolver.Canonical(p) })
+		}
 		for i := 0; i <= last; i++ {
 			a := attrs[recs[i].End]
-			if (i <= legacy || (perProject && a.project == layout)) && !a.out && !f.headless(recs[i].Entrypoint) && !slices.Contains(projects, a.project) {
+			if (i <= legacy || (perProject && a.project == layout)) && !a.out && !f.headless(recs[i].Entrypoint) && !known(a.project) {
 				projects = append(projects, a.project)
 			}
 		}
@@ -354,10 +364,15 @@ func (f *Flusher) planSession(sid, path string, docs []hindsight.DocumentItem, p
 			unchanged++ // nothing it holds is retained any more: forget's business
 		case DocumentID(sid, home, projects[0]) != DocumentID(sid, home, cmpOr(idProject, home)):
 			why = cmpOr(why, ResendMoved)
-		case tagProject(d.Tags) != projects[0]:
-			retags = append(retags, Retag{Document: d.ID, Session: sid, Kind: KindConversation, From: tagProject(d.Tags), To: projects[0], Tags: retagged(d.Tags, projects[0])})
 		default:
-			unchanged++
+			from, to := tagProject(d.Tags), f.Resolver.Canonical(projects[0])
+			if from == to || f.foldMoved(projects[0], from) {
+				// where it belongs, or where a fold put it, maybe one of
+				// another PC or one undone since (decision 0098 §2)
+				unchanged++
+				continue
+			}
+			retags = append(retags, Retag{Document: d.ID, Session: sid, Kind: KindConversation, From: from, To: to, Tags: retagged(d.Tags, to)})
 		}
 	}
 	if why == "" {
@@ -382,8 +397,8 @@ func (f *Flusher) planSession(sid, path string, docs []hindsight.DocumentItem, p
 			continue
 		}
 		r.Records++
-		if !slices.Contains(r.Projects, a.project) {
-			r.Projects = append(r.Projects, a.project)
+		if why := f.addResent(r, a.project); why != "" {
+			return nil, nil, 0, 0, why
 		}
 		for _, t := range rec.Turns {
 			chars += int64(len(t.Content))
@@ -391,6 +406,27 @@ func (f *Flusher) planSession(sid, path string, docs []hindsight.DocumentItem, p
 	}
 	r.Estimate = EstimateSession(chars, prices)
 	return nil, r, unchanged, judged, ""
+}
+
+// foldMoved says whether a fold recorded on the server, undone since or
+// not, moved project p's documents to project to.
+func (f *Flusher) foldMoved(p, to string) bool {
+	return slices.ContainsFunc(f.Folds, func(d Fold) bool { return d.From == p && d.Into == to })
+}
+
+// addResent adds to r the project a record of project p goes to, or says
+// why the session cannot be sent again: p was folded on another PC and not
+// here, so its turns would go back under the old name.
+func (f *Flusher) addResent(r *Resend, p string) string {
+	to := f.Resolver.Canonical(p)
+	if into := FoldMap(f.Folds)[p]; into != "" && to == p {
+		return "project " + p + " was folded into " + into + " on another PC, and would be sent under its old name from here: run " +
+			FoldCommand(p, into) + " first"
+	}
+	if !slices.Contains(r.Projects, to) {
+		r.Projects = append(r.Projects, to)
+	}
+	return ""
 }
 
 // sessionHeld says why a session's own state forbids judging it now:
@@ -407,6 +443,44 @@ func (f *Flusher) sessionHeld(sid string) string {
 		return HeldPending
 	}
 	return ""
+}
+
+// FoldRetag is the move of document d from project from to project to
+// (projects fold, decision 0098): its project:<from> tag replaced by
+// project:<to>, its other tags kept in order. One tag swapped, the server
+// renames it in the scopes of the observations built next too.
+func FoldRetag(d hindsight.DocumentItem, from, to string) Retag {
+	r := Retag{Document: d.ID, Kind: KindDocument, From: from, To: to}
+	if sid, _, ok := conversationDoc(d.ID); ok {
+		r.Kind, r.Session = KindConversation, sid // moved under its session's lock
+	} else if sid, _, ok := subagentDoc(d.ID); ok {
+		r.Kind, r.Session = KindSubagent, sid
+	}
+	for _, t := range d.Tags {
+		if t == "project:"+from {
+			t = "project:" + to
+		}
+		r.Tags = append(r.Tags, t)
+	}
+	return r
+}
+
+// FoldGuard refuses a fold's writes while the server may hold less than
+// it will (a restore or an update not finished, a restore epoch not
+// reconciled) or after a connect since the run began. Unlike
+// ReattributionGuard it lets queued operations be: a re-tag deletes
+// nothing, and the fold lists its documents again after its moves.
+func (f *Flusher) FoldGuard() error {
+	if err := f.restoreHold(); err != nil {
+		return err
+	}
+	if err := f.StartedOver(); err != nil {
+		return err
+	}
+	if f.Hold != "" {
+		return errors.New(f.Hold)
+	}
+	return nil
 }
 
 // ReattributionGuard refuses to judge or write while the server may hold

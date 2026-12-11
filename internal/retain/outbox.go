@@ -158,6 +158,15 @@ type Outbox struct {
 	// fails the report gate is dropped at flush instead of sent
 	// (KeepsSubagentReport); 0 drops only an empty one.
 	ReportMinChars int
+	// Canonical, when set, names a note's project at its send: a note
+	// queued before its project was folded goes to the project it was
+	// folded into (projects.aliases, decision 0098).
+	Canonical func(string) string
+	// FoldKeptOut: Flusher.FoldKeptOut, asked of each note's project: a
+	// note is kept, not sent, while it says so; a subagent report is
+	// dropped, as one of an excluded project is never queued, unless in
+	// doubt: it is kept too.
+	FoldKeptOut func(project string) (why string, doubt bool)
 }
 
 // WithLimitsMB returns o with the limits of hooks.outbox_warn_mb and
@@ -285,6 +294,7 @@ func (o Outbox) Append(n Note) (warn bool, err error) {
 type FlushResult struct {
 	Sent        int    `json:"sent"`
 	Kept        int    `json:"kept"`
+	Held        int    `json:"held,omitempty"` // of Kept, those FoldKeptOut keeps here: no failure
 	Quarantined int    `json:"quarantined"`
 	LastError   string `json:"last_error,omitempty"`
 	// SentDocs and QuarantinedDocs name the notes this flush sent or
@@ -343,13 +353,25 @@ func (o Outbox) Flush(ctx context.Context, c *hindsight.Client, bank, machineID 
 			done[n.OperationID] = true
 			continue
 		}
+		if o.FoldKeptOut != nil {
+			if why, doubt := o.FoldKeptOut(n.Project); why != "" {
+				if done[n.OperationID] = n.Source == "subagent" && !doubt; !done[n.OperationID] {
+					res.Held++
+				}
+				continue
+			}
+		}
 		if o.Gate != nil {
 			if gateErr = o.Gate(); gateErr != nil {
 				break // this note and the rest stay as they are
 			}
 		}
+		item := n
+		if o.Canonical != nil {
+			item.Project = o.Canonical(n.Project)
+		}
 		start := time.Now()
-		err := c.Retain(ctx, bank, []hindsight.RetainItem{n.Item(machineID)}, n.OperationID)
+		err := c.Retain(ctx, bank, []hindsight.RetainItem{item.Item(machineID)}, n.OperationID)
 		ms := int(time.Since(start).Milliseconds())
 		if err == nil && o.Gate != nil {
 			if gateErr = o.Gate(); gateErr != nil {

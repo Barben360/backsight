@@ -171,7 +171,7 @@ func (a Attributor) learnOwner(launchDir string) (ok bool) {
 // learnt the worktrees and clones its transcripts made (the session's
 // and its subagents'). ok is false when the deadline passed.
 func (a Attributor) repos(launchDir, sessionTranscript string) (*attribution.Repos, bool) {
-	r := attribution.NewRepos(a.Resolver, a.Resolver.Home(), a.Transverse, launchDir, a.owners(), a.Exclude)
+	r := attribution.NewRepos(a.Resolver.WithoutAliases(), a.Resolver.Home(), a.Transverse, launchDir, a.owners(), a.Exclude)
 	r.Deny(a.Deny)
 	r.Deadline = a.Deadline
 	files := []string{sessionTranscript}
@@ -200,8 +200,10 @@ func (a Attributor) late() bool { return !a.Deadline.IsZero() && time.Now().Afte
 
 func (a Attributor) transverse(p string) bool { return slices.Contains(a.Transverse, p) }
 
-// ReportProject is the project a report of e is sent under: its applied
-// project, a transverse alias being the canonical one.
+// ReportProject is the project a report of e is filed under: its applied
+// project, a transverse alias being the canonical one. A folded project
+// keeps its own name (repos reads no alias): the send reads it through
+// them (Outbox.Canonical).
 func (a Attributor) ReportProject(e TurnEntry) string {
 	if a.transverse(e.Applied) {
 		return a.Transverse[0]
@@ -555,8 +557,12 @@ func (f *Flusher) recordTurns(sid, path string, force bool) []TurnEntry {
 			break // still running
 		}
 		turn := recs[i:j]
+		skip, wait := f.keptOut(turn, attrs)
+		if wait {
+			break // recorded once it is sent, or kept out for good
+		}
 		advance(turn[len(turn)-1])
-		if f.keptOut(turn, attrs) {
+		if skip {
 			st.Previous = attribution.Previous{} // never carried past a kept-out turn
 			continue
 		}
@@ -620,14 +626,17 @@ func appendFile(path string, data []byte) error {
 	return fh.Close()
 }
 
-// keptOut: a record of the turn is kept out of memory.
-func (f *Flusher) keptOut(turn []transcript.Record, attrs map[int64]attr) bool {
+// keptOut: a record of the turn is kept out of memory; wait: none is for
+// good, and one waits on a fold's target (attr.foldDoubt).
+func (f *Flusher) keptOut(turn []transcript.Record, attrs map[int64]attr) (out, wait bool) {
 	for _, r := range turn {
-		if attrs[r.End].out || f.headless(r.Entrypoint) {
-			return true
+		a := attrs[r.End]
+		if a.out && !a.foldDoubt || f.headless(r.Entrypoint) {
+			return true, false
 		}
+		wait = wait || a.foldDoubt
 	}
-	return false
+	return false, wait
 }
 
 // baseOf is the project most of the turn's records are filed under (the

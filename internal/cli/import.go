@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -206,9 +207,15 @@ func runFilesImport(cmd *cobra.Command, e *env, folder string, fl filesImportFla
 
 	project := retain.CanonicalProject(cfg.Projects.Transverse, retain.TransverseKeyword)
 	if fl.project != "" {
+		if why, _ := foldKeptOut(d, home, cfg)(fl.project); why != "" {
+			return &output.Error{Code: output.Blocked, Message: foldedOutText(cfg, fl.project, why) + ": nothing was imported"}
+		}
 		project = retain.CanonicalProject(cfg.Projects.Transverse, fl.project)
 	}
-	if found && fl.project != "" && project != m.Project {
+	// The manifest keeps each project's own name; its send, and the plan
+	// shown, read it through projects.aliases.
+	canonical := func(p string) string { return canonicalProject(cfg, p) }
+	if found && fl.project != "" && canonical(project) != canonical(m.Project) {
 		return &output.Error{Code: output.Usage, Message: fmt.Sprintf("this folder was imported for project %s: remove it with backsight import purge %s first to import it for %s", m.Project, source, project)}
 	}
 	if !found {
@@ -219,7 +226,7 @@ func runFilesImport(cmd *cobra.Command, e *env, folder string, fl filesImportFla
 				return err
 			}
 		}
-		fileimport.SeedFromServer(&m, scan, docs)
+		fileimport.SeedFromServer(&m, scan, docs, foldMoved(ctx, cl, d, cfg))
 	}
 	m.Entries = append([]fileimport.Entry(nil), m.Entries...) // a plan must not touch the loaded copy's array
 	res.Merge = m.Merge(scan, st.TombstonesOf(cfg.Server.Bank))
@@ -227,8 +234,12 @@ func runFilesImport(cmd *cobra.Command, e *env, folder string, fl filesImportFla
 	for _, en := range m.Unsent() {
 		unsent[en.Rel] = true
 	}
-	res.Plan = fileimport.BuildPlan(scan, func(f fileimport.File) bool { return unsent[f.Rel] }, source, m.Project, prices)
-	if st.Backfill != nil && len(st.Backfill.Sessions) > 0 {
+	scan.Files = slices.Clone(scan.Files)
+	for i, f := range scan.Files {
+		scan.Files[i].Project = canonical(f.Project)
+	}
+	res.Plan = fileimport.BuildPlan(scan, func(f fileimport.File) bool { return unsent[f.Rel] }, source, canonical(m.Project), prices)
+	if st.Backfill.Blocks() {
 		res.Warnings = appendOnce(res.Warnings, warnBackfillPending)
 	}
 	if has, err := hasImportStrategy(ctx, cl, cfg.Server.Bank); err != nil {
@@ -489,7 +500,7 @@ func newImportListCmd(e *env) *cobra.Command {
 			if err != nil {
 				return blocked(err)
 			}
-			pending := st.Backfill != nil && len(st.Backfill.Sessions) > 0
+			pending := st.Backfill.Blocks()
 			out := make([]filesImportSource, 0, len(all))
 			for _, m := range all {
 				s := filesImportSource{Source: m.Source, Root: m.Root, Project: m.Project, Preset: m.Preset, Files: len(m.Entries),

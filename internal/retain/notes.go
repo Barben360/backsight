@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Barben360/backsight/internal/config"
 	"github.com/Barben360/backsight/internal/redact"
 	"github.com/Barben360/backsight/internal/transcript"
 )
@@ -22,7 +23,7 @@ var titleKinds = []struct{ prefix, kind string }{
 
 // TransverseKeyword names the transverse project in tool calls, whatever
 // the configured aliases are.
-const TransverseKeyword = "transverse"
+const TransverseKeyword = config.TransverseKeyword
 
 // IsPool: p names the transverse pool, the keyword or one of its aliases.
 func IsPool(aliases []string, p string) bool {
