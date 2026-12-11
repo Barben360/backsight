@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -179,6 +180,107 @@ func TestJobsTickContinuesABackfill(t *testing.T) {
 		if !strings.Contains(out, want) || retained.Load() != int64(i+1) {
 			t.Errorf("tick %d: retained %d\n%s", i+1, retained.Load(), out)
 		}
+	}
+}
+
+// A queued session that waits on its fold's target lets the others go
+// first and keeps its place in the queue, with its saves, for a later run;
+// a tick's limit counts it, so that many of them cost a tick no more.
+func TestBackfillLeavesASessionInDoubtForLater(t *testing.T) {
+	home := devInstall(t, true)
+	pointAt(t, home, fakeHindsight(t))
+	fastBackfill(t)
+	old := tickBackfillLimit
+	tickBackfillLimit = 2
+	t.Cleanup(func() { tickBackfillLimit = old })
+	vault, shop := mkdir(t, home, "src", "vault"), mkdir(t, home, "shop")
+	recordRoot(t, home, "v1", "vault", vault)
+	putDir(t, vault, "retain = [\n")
+	appendConfig(t, home, "[projects]\naliases = { \"billing\" = \"vault\" }")
+	var queue []string
+	for i, sid := range []string{"w1", "w2", "x3"} {
+		oldSession(t, home, sid, time.Date(2026, 9, 20+i, 9, 0, 0, 0, time.UTC), sid == "w1")
+		queue = append(queue, filepath.Join(home, ".claude", "projects", "-home-u-billing", sid+".jsonl"))
+	}
+	raw, _ := os.ReadFile(queue[2])
+	_ = os.WriteFile(queue[2], []byte(strings.ReplaceAll(string(raw), testtool.JSONPath(filepath.Join(home, "billing")), testtool.JSONPath(shop))), 0o600)
+	d := pathsOf(home)
+	_ = state.Update(d, "test", func(s *state.State) error {
+		s.Backfill = &state.Backfill{Total: 3, MaxCost: 10, Currency: "USD", StartDay: now().UTC().Format("2006-01-02"), Sessions: queue}
+		return nil
+	})
+	left := func() string {
+		st, _ := state.Load(d.StateFile())
+		var ids []string
+		for _, p := range st.Backfill.Sessions {
+			ids = append(ids, strings.TrimSuffix(filepath.Base(p), ".jsonl"))
+		}
+		return strings.Join(ids, " ")
+	}
+	from := len(retainedDocIDs)
+	run(t, "jobs", "tick")
+	if got := left(); got != "x3 w1 w2" || len(retainedDocIDs) != from {
+		t.Fatalf("a tick's two sessions wait: queue %q, sent %v", got, retainedDocIDs[from:])
+	}
+	run(t, "jobs", "tick")
+	if got := left(); got != "w2 w1" || !slices.Equal(retainedDocIDs[from:], []string{"conversation:x3"}) {
+		t.Errorf("the next tick: queue %q, sent %v", got, retainedDocIDs[from:])
+	}
+	code, _, errText := run(t, "retain", "backfill")
+	if code != output.Partial || !strings.Contains(errText, "2 session(s) wait") || !strings.Contains(errText, ".backsight.toml") {
+		t.Errorf("exit %d: %s", code, errText)
+	}
+	// Only sessions waiting on a fold are left: they hold no import back,
+	// and doctor says why they wait.
+	appendConfig(t, home, "[llm]\nprice_input = 1.0\nprice_output = 2.0")
+	if code, _, errText := run(t, "import", importTree(t, map[string]string{"a.md": "alpha"}), "--project", "shop"); code != 0 {
+		t.Fatalf("import: exit %d %s", code, errText)
+	}
+	if _, out, _ := run(t, "import", "list"); strings.Contains(out, "past sessions") {
+		t.Errorf("import list:\n%s", out)
+	}
+	run(t, "jobs", "tick")
+	if got := importDocs(); len(got) != 1 {
+		t.Errorf("an import behind sessions that wait on a fold: sent %v", got)
+	}
+	_, text, _ := run(t, "doctor")
+	if !strings.Contains(text, "2 queued session(s) wait: their project is folded into one that may be kept out of memory on this PC") || strings.Contains(text, "backfill in progress") {
+		t.Errorf("doctor:\n%s", text)
+	}
+	_ = os.Remove(filepath.Join(vault, ".backsight.toml"))
+	from = len(retainedDocIDs)
+	if code, _, errText := run(t, "retain", "backfill"); code != 0 {
+		t.Errorf("exit %d: %s", code, errText)
+	}
+	got := slices.Sorted(slices.Values(retainedDocIDs[from:]))
+	got = slices.DeleteFunc(got, func(id string) bool { return strings.HasPrefix(id, "import:") })
+	if len(got) != 3 || !slices.Equal(got[:2], []string{"conversation:w1", "conversation:w2"}) || !strings.HasPrefix(got[2], "note:") || left() != "" {
+		t.Errorf("settled: queue %q, sent %v", left(), got)
+	}
+}
+
+// A session marked as waiting on a fold that stops for another reason
+// holds imports back again: only a fold's wait lets them by.
+func TestBackfillDropsTheFoldMarkOfASessionThatStopsOtherwise(t *testing.T) {
+	home := devInstall(t, true)
+	pointAt(t, home, fakeHindsight(t))
+	fastBackfill(t)
+	oldSession(t, home, "x1", time.Date(2026, 9, 20, 9, 0, 0, 0, time.UTC), false)
+	path := filepath.Join(home, ".claude", "projects", "-home-u-billing", "x1.jsonl")
+	d := pathsOf(home)
+	_ = state.Update(d, "test", func(s *state.State) error {
+		s.Backfill = &state.Backfill{Total: 1, MaxCost: 10, Currency: "USD", StartDay: now().UTC().Format("2006-01-02"), Sessions: []string{path},
+			FoldWaits: map[string]string{path: "a namesake is excluded"}}
+		return nil
+	})
+	retainStatus.Store(http.StatusServiceUnavailable)
+	t.Cleanup(func() { retainStatus.Store(0) })
+	if code, _, errText := run(t, "retain", "backfill"); code != output.Partial {
+		t.Fatalf("exit %d: %s", code, errText)
+	}
+	st, _ := state.Load(d.StateFile())
+	if b := st.Backfill; len(b.Sessions) != 1 || len(b.FoldWaits) != 0 || !b.Blocks() {
+		t.Errorf("%+v", b)
 	}
 }
 

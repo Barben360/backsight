@@ -124,6 +124,16 @@ Each argument is one short keyword query (at most 4). It searches like recall (t
 
 `backsight projects` lists the projects in memory with their counts and last activity.
 
+## Folding a retired project into another
+
+A project you renamed, merged into another or stopped keeps its memories under its old name, and its copies of the same claims never merge with the new project's. `backsight projects fold <old> --into <new> --plan` shows what would move and what the server's consolidation would cost; without `--plan` it takes a verified backup, moves every memory of `<old>` to `<new>` (notes and other PCs' sessions included) and writes `projects.aliases` in `config.toml`, so later sessions in an old checkout, replays and queued notes go to `<new>` ([configuration.md](configuration.md#projects)). A `.backsight.toml` that still says `project = "<old>"` counts as `<new>`.
+
+Until the jobs rebuild the project index, once a day, a prompt that names `<old>` may find nothing: name `<new>`.
+
+To take a fold back, `backsight projects fold --undo <old>`: the alias goes, later work in the old checkout keeps the name `<old>`, and what was moved stays in `<new>`. Keeping `<new>` out of memory (`backsight pause --project` in its directory) stops both: nothing is sent for `<old>` either. With several checkouts of `<new>`, one of them kept out is enough to stop `<old>`; the others still send their own work, as without a fold.
+
+The alias is per PC: run the same command once on each PC that shares the server. There it writes the alias and moves what that PC sent under `<old>` meanwhile, usually nothing; until then `backsight doctor` on that PC warns with the command. `backsight doctor` also names a project that looks retired into an active one, and a folded project that still holds memories (`projects-foldable`). Before installing an older backsight, remove the `aliases` line from `config.toml`: older versions refuse it ([troubleshooting](troubleshooting.md#an-older-backsight-refuses-configtoml)).
+
 ## Storing a fact yourself
 
 ```sh

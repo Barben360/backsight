@@ -651,7 +651,7 @@ func (f *Flusher) resendReplaced(ctx context.Context, res Result, cur Cursor, si
 		cur.SentAt = now
 		cur.Records += len(part)
 		res.Records += len(part)
-		res.Segment, res.Chars, res.Project = segNo, res.Chars+seg.Chars, project
+		res.Segment, res.Chars, res.Project = segNo, res.Chars+seg.Chars, f.Resolver.Canonical(project)
 		if !slices.Contains(res.Documents, seg.Item.DocumentID) {
 			res.Documents = append(res.Documents, seg.Item.DocumentID)
 		}

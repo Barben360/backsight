@@ -112,7 +112,7 @@ func (f *Flusher) rebuildReports(ctx context.Context, sid, transcriptPath string
 		if !f.reportGoneKept(sid, agent, reply.CWD) {
 			continue
 		}
-		project := f.Resolver.Project(reply.CWD)
+		project, _ := f.Resolver.OwnName(reply.CWD)
 		if f.ReportProject != nil {
 			project = f.ReportProject(reply.CWD)
 		}
@@ -142,7 +142,8 @@ func (f *Flusher) reportGoneKept(sid, agent, cwd string) bool {
 		return true
 	}
 	e, known := f.Attribution.loadAgent(sid, agent)
-	return known && !slices.ContainsFunc([]string{f.Resolver.Project(cwd), f.Attribution.ReportProject(e)}, func(p string) bool {
+	own, _ := f.Resolver.OwnName(cwd)
+	return known && !slices.ContainsFunc([]string{own, f.Attribution.ReportProject(e)}, func(p string) bool {
 		return f.nameKeptOut(p).out
 	})
 }

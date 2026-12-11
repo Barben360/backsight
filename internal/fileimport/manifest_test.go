@@ -128,6 +128,8 @@ func TestMergeSkipsFilesOfOverlappingSources(t *testing.T) {
 	}
 }
 
+func noFold(string, string) bool { return false }
+
 func TestSeedFromServer(t *testing.T) {
 	m := Manifest{Source: "s"}
 	s := scanOf(File{Rel: "a.md", SHA256: "ha"}, File{Rel: "b.md", SHA256: "hb"})
@@ -136,7 +138,7 @@ func TestSeedFromServer(t *testing.T) {
 		{ID: "import:s/b.md", Metadata: map[string]string{"path": "b.md", "sha256": "old"}},
 		{ID: "import:t/a.md", Metadata: map[string]string{"path": "a.md", "sha256": "ha"}},
 		{ID: "conversation:x"},
-	})
+	}, noFold)
 	byRel := map[string]Entry{}
 	for _, e := range m.Entries {
 		byRel[e.Rel] = e

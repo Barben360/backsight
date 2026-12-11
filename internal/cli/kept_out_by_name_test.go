@@ -9,9 +9,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/Barben360/backsight/internal/attribution"
+	"github.com/Barben360/backsight/internal/harness"
 	"github.com/Barben360/backsight/internal/output"
 	"github.com/Barben360/backsight/internal/retain"
+	"github.com/Barben360/backsight/internal/session"
 	"github.com/Barben360/backsight/internal/testtool"
 )
 
@@ -322,5 +326,72 @@ func TestARemovedWorktreeInAnExcludedDirectoryKeepsNothingOut(t *testing.T) {
 	appendConfig(t, home, "[privacy]\nexclude_paths = ["+testtool.TOMLStr(filepath.Join(home, "wt"))+"]")
 	if code, out, errOut := run(t, "store", "--kind", "lesson", "--project", "tool", "Retry with backoff."); code != output.OK {
 		t.Errorf("exit %d\n%s%s", code, out, errOut)
+	}
+}
+
+// A note that names no project goes under the memory server's own when no
+// hook record places the call: that name is judged as one asked for. A
+// session with a record keeps its own project, judged by its directory.
+func TestAnUnplacedNotesDefaultProjectIsJudgedByName(t *testing.T) {
+	for name, c := range map[string]struct {
+		record  time.Duration // the hook record's age from the server's start; 0: none
+		pidless bool
+		byID    bool // the record is found by the session id only
+		refused bool
+	}{
+		"no record":                    {refused: true},
+		"a previous run's record":      {record: -time.Minute, refused: true},
+		"a call without a record":      {pidless: true, refused: true},
+		"the session's hook record":    {record: time.Minute},
+		"the record of the session id": {record: time.Minute, byID: true},
+		"the record a call names":      {record: time.Minute, pidless: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home := hookHome(t)
+			recallAnswer = "[]"
+			shut, shop := putDir(t, filepath.Join(home, "src", "billing"), ""), putDir(t, filepath.Join(home, "shop"), "")
+			appendConfig(t, home, "[privacy]\nexclude_paths = ["+testtool.TOMLStr(shut)+"]")
+			t.Chdir(shop)
+			t.Setenv("BACKSIGHT_PROJECT", "billing")
+			cfg, sec, err := loadServerConfig()
+			if err != nil {
+				t.Fatal(err)
+			}
+			eng, err := newEngine(cfg, sec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			start := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+			tool := harness.Default()
+			if c.pidless {
+				tool = pidlessTool{}
+			}
+			deps := newMCPDeps(tool, func(string) string { return "" }, pathsOf(home), home, cfg, sec, eng, sendsGeneration(pathsOf(home)))
+			deps.parentPID, deps.parentStart = 4242, start
+			if c.record != 0 {
+				live := session.Live{SessionID: "fk1", Cwd: shop, Project: "billing", At: start.Add(c.record)}
+				if c.byID {
+					deps.sessionID = "fk1"
+				} else {
+					_ = session.WriteLive(pathsOf(home).SessionsDir(), 4242, live)
+				}
+				_ = session.WriteLiveSession(pathsOf(home).SessionsDir(), live)
+			}
+			ct, st := mcp.NewInMemoryTransports()
+			if _, err := newMCPServer(deps).Connect(t.Context(), st, nil); err != nil {
+				t.Fatal(err)
+			}
+			cs, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(t.Context(), ct, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = cs.Close() })
+			before := retained.Load()
+			out, isErr := callAs(t, cs, "fk1", "memory_store", map[string]any{"kind": "lesson", "text": "Retry with backoff."})
+			if isErr != c.refused || c.refused && (retained.Load() != before || len(queuedNotes(t, home)) != 0 || !strings.Contains(out, "project billing is excluded from memory")) ||
+				!c.refused && retained.Load() != before+1 {
+				t.Errorf("refused %v, %d sent: %s", isErr, retained.Load()-before, out)
+			}
+		})
 	}
 }

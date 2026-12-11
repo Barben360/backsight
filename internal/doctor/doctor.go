@@ -120,6 +120,10 @@ type Env struct {
 	// MetricsIndex reads the local metrics index, read-only (nil: not
 	// asked). The cli reduces a read failure to its class.
 	MetricsIndex func() (IndexFacts, error)
+	// KeptOut is, for a configuration, why nothing may be sent to a project
+	// from this PC, "" when it may, and whether that is in doubt (nil:
+	// never asked).
+	KeptOut func(config.Config) func(project string) (why string, doubt bool)
 	// ShimCopies lists the earlier copies of the shim a swap renamed and
 	// could not delete yet, current.exe.old-<n> (Windows; nil: not asked).
 	ShimCopies func() []string
@@ -225,6 +229,17 @@ func Run(ctx context.Context, env Env) Report {
 		briefingTriggers(ctx, cl, tg.Bank, cfg, &bank)
 	}
 	add(bank)
+	// The folds recorded on the server, else this PC's copy of them.
+	folds := retain.LoadFolds(env.Dirs.State, retain.SendsTarget(env.Dirs, cfg))
+	foldsRead, foldsErr := false, error(nil) // foldsErr: a record read and not usable
+	if cl != nil && bank.Status != Error && tg.Source == "config" {
+		recorded, err := retain.ReadFolds(ctx, cl, tg.Bank)
+		if err == nil {
+			folds, foldsRead = retain.WithLeft(recorded, folds), true
+		} else if errors.As(err, new(*retain.FoldsDamaged)) || errors.As(err, new(*retain.ForeignBank)) {
+			foldsErr = err
+		}
+	}
 	if cl != nil && bank.Status != Error {
 		add(checkUntagged(ctx, cl, tg.Bank))
 		if tg.Source == "config" {
@@ -322,6 +337,11 @@ func Run(ctx context.Context, env Env) Report {
 	add(checkUpdate(env.Dirs, buildinfo.Version, now()))
 	add(installChecks(ctx, env, ref, now())...)
 	add(checkBacksightToml(env))
+	keptOut := func(string) (string, bool) { return "", false }
+	if env.KeptOut != nil {
+		keptOut = env.KeptOut(cfg)
+	}
+	add(checkFoldable(env.Dirs, cfg, folds, foldsRead, foldsErr, keptOut, now()))
 	if serverOnly {
 		for _, id := range ClientChecks {
 			record(Check{ID: id, Status: Info, Summary: "not a client: server-only host"})
@@ -1082,6 +1102,15 @@ func checkBackfill(d paths.Dirs) Check {
 		c.Fix = "backsight retain backfill"
 	default:
 		c.Status, c.Summary = Info, fmt.Sprintf("backfill in progress: %d/%d, sent by jobs tick", b.Done, b.Total)
+		if n, why := b.Waiting(); n > 0 {
+			wait := fmt.Sprintf("%d queued session(s) wait: their project is folded into one that may be kept out of memory on this PC (%s)", n, why)
+			if !b.Blocks() {
+				c.Summary = fmt.Sprintf("backfill at %d/%d: %s", b.Done, b.Total, wait)
+			} else {
+				c.Detail = wait
+			}
+			c.Fix = "see projects-foldable; jobs tick sends them once that project can be told apart"
+		}
 	}
 	return c
 }

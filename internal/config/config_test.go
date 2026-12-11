@@ -210,6 +210,14 @@ func TestValidate(t *testing.T) {
 		{"own owner without its host", func(c *Config) { c.Projects.OwnOwners = []string{"acme"} }, "projects.own_owners"},
 		{"own owner empty", func(c *Config) { c.Projects.OwnOwners = []string{" "} }, "projects.own_owners"},
 		{"denied owner without its host", func(c *Config) { c.Projects.DenyOwners = []string{"acme"} }, "projects.deny_owners"},
+		{"alias to itself", func(c *Config) { c.Projects.Aliases = map[string]string{"a": "a"} }, "projects.aliases"},
+		{"alias chain", func(c *Config) { c.Projects.Aliases = map[string]string{"a": "b", "b": "c"} }, "projects.aliases"},
+		{"alias cycle", func(c *Config) { c.Projects.Aliases = map[string]string{"a": "b", "b": "a"} }, "projects.aliases"},
+		{"alias out of the pool", func(c *Config) { c.Projects.Aliases = map[string]string{".claude": "b"} }, "projects.aliases"},
+		{"alias into the pool", func(c *Config) { c.Projects.Aliases = map[string]string{"a": "transverse"} }, "projects.aliases"},
+		{"alias empty name", func(c *Config) { c.Projects.Aliases = map[string]string{"a": ""} }, "projects.aliases"},
+		{"alias blank-padded name", func(c *Config) { c.Projects.Aliases = map[string]string{" a": "b"} }, "projects.aliases"},
+		{"alias control character", func(c *Config) { c.Projects.Aliases = map[string]string{"a\nb": "c"} }, "projects.aliases"},
 		{"loopback bind for private", func(c *Config) { c.Network.Exposure, c.Network.BindIP = "private", "127.0.0.1" }, "network.bind_ip"},
 		{"cgnat below", func(c *Config) { c.Network.Exposure, c.Network.BindIP = "private", "100.63.255.255" }, "network.bind_ip"},
 		{"cgnat above", func(c *Config) { c.Network.Exposure, c.Network.BindIP = "private", "100.128.0.1" }, "network.bind_ip"},
@@ -422,6 +430,31 @@ func TestSetExcludePaths(t *testing.T) {
 		if _, err := SetExcludePaths([]byte(in), []string{"/x"}); err == nil {
 			t.Errorf("accepted %q", in)
 		}
+	}
+}
+
+// projects fold writes projects.aliases as one inline table, keys
+// sorted, the line's comment kept; the result loads, and an empty map
+// removes the key.
+func TestSetProjectAliases(t *testing.T) {
+	in := "# mine\n[projects]\ntransverse = [\".claude\", \"u\"]\naliases = { \"x\" = \"y\" } # kept\n"
+	got, err := SetProjectAliases([]byte(in), map[string]string{"zed": "new", "old \"one\"": "new"})
+	want := "# mine\n[projects]\ntransverse = [\".claude\", \"u\"]\naliases = { \"old \\\"one\\\"\" = \"new\", \"zed\" = \"new\" } # kept\n"
+	if err != nil || string(got) != want {
+		t.Fatalf("got  %q (%v)\nwant %q", got, err, want)
+	}
+	cfg, err := Parse(got, "config.toml", dirs, "/home/u")
+	if err != nil || len(cfg.Projects.Aliases) != 2 || cfg.Projects.Canonical(`old "one"`) != "new" || cfg.Projects.Canonical("new") != "new" {
+		t.Errorf("%+v %v", cfg.Projects.Aliases, err)
+	}
+	if got, err := SetProjectAliases([]byte("[server]\nbank = \"b\"\n"), map[string]string{"a": "b"}); err != nil || string(got) != "[server]\nbank = \"b\"\n\n[projects]\naliases = { \"a\" = \"b\" }\n" {
+		t.Errorf("new table: %q %v", got, err)
+	}
+	if got, err := SetProjectAliases([]byte(in), nil); err != nil || strings.Contains(string(got), "aliases") {
+		t.Errorf("removed: %q %v", got, err)
+	}
+	if _, err := Parse([]byte("[projects]\naliases = { \"a\" = \"b\", \"b\" = \"c\" }\n"), "config.toml", dirs, "/home/u"); err == nil || !strings.Contains(err.Error(), "projects.aliases") {
+		t.Errorf("a chained alias loaded: %v", err)
 	}
 }
 

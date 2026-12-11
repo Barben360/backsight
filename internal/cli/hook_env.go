@@ -81,7 +81,7 @@ func newHookEnv(ctx context.Context, input []byte, side string) (*hookEnv, bool)
 	if cwd == "" {
 		cwd, _ = os.Getwd()
 	}
-	h.resolver, h.cwd = project.New(h.home, h.cfg.Projects.Transverse), cwd
+	h.resolver, h.cwd = resolverFor(h.home, h.cfg), cwd
 	h.project = h.resolver.Project(cwd)
 	h.linked = linkedProjects(h.dirs, h.cfg, h.resolver, cwd, h.project)
 	// The live record is what lets pause and the MCP server find this

@@ -244,6 +244,9 @@ func reportProjects(ctx context.Context, d paths.Dirs, home string, doc doctor.R
 		}
 	}
 	add(cfg.Projects.Transverse...)
+	for from, to := range cfg.Projects.Aliases {
+		add(from, to)
+	}
 	for _, raw := range jsonFiles(d.SessionsDir()) {
 		var s struct {
 			Project  string `json:"project"`

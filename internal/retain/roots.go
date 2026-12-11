@@ -49,6 +49,15 @@ func (a Attributor) ProjectKeptOut(proj, familiesFile string) (bool, string) {
 // refused because this PC's record of its projects cannot be read.
 const RecordUnreadable = "this PC's record of its projects cannot be read"
 
+// JudgeProject is ProjectKeptOut's answer as why project proj is kept out,
+// "" when it is not. doubt: only a directory that may be another project
+// of the same name is, or this PC cannot tell: what waits for an answer
+// waits, instead of being given up.
+func (a Attributor) JudgeProject(proj, familiesFile string) (why string, doubt bool) {
+	n := a.nameOut(proj, familiesFile)
+	return n.why, n.out && !n.own
+}
+
 // nameOut is ProjectKeptOut's answer for a name, and why. own: an entry of
 // privacy.exclude_paths is the project's own directory; without it, what is
 // kept out may be another project of the same name, or could not be told.
@@ -58,6 +67,7 @@ type nameOut struct {
 }
 
 func (a Attributor) nameOut(proj, familiesFile string) nameOut {
+	a.Resolver = a.Resolver.WithoutAliases() // a directory names its own project
 	home := a.Resolver.Home()
 	for _, e := range a.Exclude {
 		dir := e

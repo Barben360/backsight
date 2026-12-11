@@ -84,6 +84,14 @@ A verified backup comes first. Running it again does nothing more.`,
 // what it left to send again, for doctor.
 func runReattribute(ctx context.Context, f reattributeFlags, opt reattributeOptions) (reattributeResult, error) {
 	res, err := reattribute(ctx, f, opt)
+	if fe := (*foldsRecordError)(nil); errors.As(err, &fe) && !f.plan {
+		if d, _, derr := machine(); derr == nil { // for doctor
+			st, _, _ := retain.LoadReattributionStatus(d.State)
+			st.Skipped, st.SkippedAt = fe.Error(), now().UTC()
+			_ = retain.SaveReattributionStatus(d.State, st)
+		}
+		return res, err
+	}
 	if res.Action == "planned" || res.Action == "" {
 		return res, err
 	}
@@ -160,6 +168,9 @@ func reattribute(ctx context.Context, f reattributeFlags, opt reattributeOptions
 	}
 	prices := retain.PricesForLLM(cfg.LLM)
 	plan := func() (retain.ReattributionPlan, map[string][]string, error) {
+		if err := readFolds(ctx, fl, d, cfg); err != nil {
+			return retain.ReattributionPlan{}, nil, err
+		}
 		docs, err := fl.Client.ListDocuments(ctx, cfg.Server.Bank)
 		if err != nil {
 			return retain.ReattributionPlan{}, nil, blocked(err)

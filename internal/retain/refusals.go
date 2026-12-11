@@ -19,6 +19,7 @@ const (
 	RefusedDirectory    = "this directory is excluded from memory (%s): nothing stored"
 	RefusedTurnDir      = "a directory of this turn is excluded from memory (%s): nothing stored"
 	RefusedProject      = "project %s is excluded from memory (%s): nothing stored"
+	RefusedFold         = "project %s is folded into %s, kept out of memory on this PC (%s): nothing stored"
 	RefusedNoProject    = "nothing stored: this directory belongs to the transverse pool, whose notes reach every project, so the note must name its project. " +
 		"Store it again with %s for a user-wide rule, else with %s, the exact name of the project the fact belongs to"
 )
@@ -35,7 +36,7 @@ const declined = "The user doesn't want to proceed with this tool use"
 var refusals = func() *regexp.Regexp {
 	var alts []string
 	for _, format := range append([]string{RefusedKind, RefusedEmpty, RefusedName, RefusedSecret, RefusedPaused, RefusedPauseUnknown,
-		RefusedNoSession, RefusedDirectory, RefusedTurnDir, RefusedProject, RefusedNoProject, declined}, olderRefusals...) {
+		RefusedNoSession, RefusedDirectory, RefusedTurnDir, RefusedProject, RefusedFold, RefusedNoProject, declined}, olderRefusals...) {
 		alts = append(alts, strings.NewReplacer("%q", ".*?", "%s", ".*?").Replace(regexp.QuoteMeta(format)))
 	}
 	return regexp.MustCompile(`(?s)^(?:` + strings.Join(alts, "|") + `)`)

@@ -271,7 +271,9 @@ func (s *Scan) Drop(held map[string]bool) {
 // SeedFromServer rebuilds a lost manifest from the source's documents on
 // the server: a scanned file whose document holds the same hash is sent;
 // one whose document holds another hash is to send again, same document.
-func SeedFromServer(m *Manifest, s Scan, docs []hindsight.DocumentItem) {
+// moved says whether a fold, in force or undone since, put project own's
+// documents under to: one found there is in its place.
+func SeedFromServer(m *Manifest, s Scan, docs []hindsight.DocumentItem, moved func(own, to string) bool) {
 	files := map[string]File{}
 	for _, f := range s.Files {
 		files[f.Rel] = f
@@ -295,7 +297,7 @@ func SeedFromServer(m *Manifest, s Scan, docs []hindsight.DocumentItem) {
 				break
 			}
 		}
-		e.Sent = d.Metadata["sha256"] == f.SHA256 && e.SentProject == m.ProjectOf(e)
+		e.Sent = d.Metadata["sha256"] == f.SHA256 && (e.SentProject == m.ProjectOf(e) || moved(m.ProjectOf(e), e.SentProject))
 		m.Entries = append(m.Entries, e)
 	}
 	slices.SortFunc(m.Entries, func(a, b Entry) int { return strings.Compare(a.Rel, b.Rel) })

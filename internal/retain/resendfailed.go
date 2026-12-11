@@ -147,6 +147,9 @@ func (f *Flusher) planFailedSession(sid, path string, docs []hindsight.DocumentI
 		attrs = f.attributeNamed(sid, recs, attr{}, named)
 		gone, why, _ = f.goneFiledAsBefore(sid, recs, attrs, named)
 	}
+	if why == "" {
+		why = heldByFold(recs, attrs)
+	}
 	if why != "" {
 		return nil, why
 	}
@@ -173,8 +176,8 @@ func (f *Flusher) planFailedSession(sid, path string, docs []hindsight.DocumentI
 			continue
 		}
 		r.Records++
-		if !slices.Contains(r.Projects, a.project) {
-			r.Projects = append(r.Projects, a.project)
+		if why := f.addResent(r, a.project); why != "" {
+			return nil, why
 		}
 		for _, t := range rec.Turns {
 			chars += int64(len(t.Content))
@@ -273,7 +276,7 @@ func (f *Flusher) goneFiledAsBefore(sid string, recs []transcript.Record, attrs 
 		var kept []int
 		recorded := true
 		for _, i := range d.recs {
-			if a := attrs[recs[i].End]; a.out || f.headless(recs[i].Entrypoint) {
+			if a := attrs[recs[i].End]; a.out && !a.foldDoubt || f.headless(recs[i].Entrypoint) {
 				continue // not sent again
 			}
 			kept = append(kept, i)

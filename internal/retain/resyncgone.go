@@ -323,7 +323,7 @@ func (f *Flusher) keepGoneOut(sid string, recs []transcript.Record, attrs map[in
 			turn = filed[r.UUID]
 		}
 		a := attrs[r.End]
-		if !gone[r.CWD] || a.out || f.headless(r.Entrypoint) {
+		if !gone[r.CWD] || a.out && !a.foldDoubt || f.headless(r.Entrypoint) {
 			continue
 		}
 		p, why, doubt := did(r.UUID), "", ""

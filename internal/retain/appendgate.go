@@ -117,6 +117,9 @@ func (f *Flusher) appendHeld(cur Cursor, sid string, send []transcript.Record, a
 	var last time.Time
 	for _, r := range send {
 		k := f.runKeyOf(sid, r, attrs)
+		if k.wait {
+			break // neither it nor what follows goes out now
+		}
 		if k.held || k.optOut {
 			continue
 		}

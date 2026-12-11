@@ -75,7 +75,13 @@ func (f *Flusher) Survey(path string) (Candidate, []transcript.Record) {
 		}
 		c.Notes = len(c.NoteEst)
 	}
-	switch out, why := f.Resolver.OptedOut(recs[0].CWD, f.Exclude); {
+	out, why := f.Resolver.OptedOut(recs[0].CWD, f.Exclude)
+	if own, _ := f.Resolver.OwnName(recs[0].CWD); !out {
+		var doubt bool
+		why, doubt = f.foldKeptOut(own)
+		out = why != "" && !doubt // in doubt, it is still to send
+	}
+	switch {
 	case out && c.Notes == 0:
 		c.Status, c.Reason = "opted_out", why
 	case f.headless(recs[0].Entrypoint) && c.Notes == 0:
@@ -95,6 +101,7 @@ const (
 	WaitNotSettled  = "not_settled" // still being written: it settles SettleAfter after its last turn
 	WaitDue         = "due"         // settled: the next tick or retain flush sends it
 	WaitAppend      = "append_gate" // an append held until enough text or time (AppendGate, Waiter.Detail)
+	WaitFold        = "fold_target" // its project is folded into one this PC cannot tell is kept out of memory or not (Waiter.Detail)
 	WaitQuarantined = "quarantined" // set aside after the server refused it: retain retry-quarantine
 )
 
@@ -106,7 +113,8 @@ type Waiter struct {
 	Reason     string        `json:"reason"`
 	Idle       time.Duration `json:"idle_ns,omitempty"` // since its last turn; 0 when quarantined
 	// Detail: for WaitAppend, the gate's rule and where the session is
-	// ("waiting for 30,000 characters or 6 h (5,120 characters pending, ...)").
+	// ("waiting for 30,000 characters or 6 h (5,120 characters pending, ...)");
+	// for WaitFold, what puts the project in doubt.
 	Detail string `json:"detail,omitempty"`
 }
 
@@ -189,9 +197,24 @@ func (f *Flusher) Waiting(files []string) []Waiter {
 				}
 			}
 		}
+		if why := f.foldWaits(cur, sid, recs); why != "" {
+			w.Reason, w.Detail = WaitFold, why
+		}
 		out = append(out, w)
 	}
 	return out
+}
+
+// foldWaits says why a record of recs (the whole transcript) past cur waits
+// on a fold's target, "" when none does.
+func (f *Flusher) foldWaits(cur Cursor, sid string, recs []transcript.Record) string {
+	if f.FoldKeptOut == nil {
+		return ""
+	}
+	pending := slices.DeleteFunc(slices.Clone(recs), func(r transcript.Record) bool { return r.Start < cur.Offset })
+	attrs := f.attribute(sid, pending, attr{project: cur.Project, namedOut: cur.OptOut, namedOutDir: cur.OptOutDir})
+	cur.keepGoneOut(pending, attrs)
+	return f.foldWait(sid, pending, attrs)
 }
 
 // CaughtUp says live retain has nothing of the transcript at file left to

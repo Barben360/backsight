@@ -412,6 +412,8 @@ func maintainReattribute(ctx context.Context, d paths.Dirs, archive, noBackup st
 			out += fmt.Sprintf(", %d session(s) to send again (%s): backsight retain reattribute --plan", n, estimateText(r.Plan.Cost))
 		}
 		return out, 0
+	} else if fe := (*foldsRecordError)(nil); errors.As(perr, &fe) {
+		return skip(fe.Error()) // no backup verified for a run that would stop there
 	}
 	_, _, ids, err := backupKeys(d, cfg, sec, false)
 	if err == nil {

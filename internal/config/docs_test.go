@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -75,6 +76,16 @@ func literal(v reflect.Value) string {
 			items = append(items, literal(v.Index(i)))
 		}
 		return "[" + strings.Join(items, ", ") + "]"
+	case reflect.Map: // an inline table: projects.aliases
+		var pairs []string
+		for _, k := range v.MapKeys() {
+			pairs = append(pairs, literal(k)+" = "+literal(v.MapIndex(k)))
+		}
+		sort.Strings(pairs)
+		if len(pairs) == 0 {
+			return "{}"
+		}
+		return "{ " + strings.Join(pairs, ", ") + " }"
 	}
 	panic(fmt.Sprintf("no literal for %s", v.Kind()))
 }

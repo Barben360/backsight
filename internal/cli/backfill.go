@@ -266,7 +266,7 @@ func surveyAll(f *retain.Flusher, files []string, fl backfillFlags, prices retai
 	var send []retain.Candidate
 	for _, file := range files {
 		c, _ := f.Survey(file)
-		if c.Status == "empty" || (!since.IsZero() && c.Start.Before(since)) || (fl.project != "" && c.Project != fl.project) {
+		if c.Status == "empty" || (!since.IsZero() && c.Start.Before(since)) || (fl.project != "" && c.Project != f.Resolver.Canonical(fl.project)) {
 			continue
 		}
 		switch c.Status {
@@ -363,7 +363,7 @@ func runBackfill(ctx context.Context, f *retain.Flusher, d paths.Dirs, cfg confi
 		say(backfillEvent{Step: step, Status: status, Session: session, Detail: detail,
 			Done: res.Done, Total: res.Total, Spent: res.Spent, Tokens: res.Tokens, Currency: prices.Currency})
 	}
-	ob := notesOutboxFor(d, cfg)
+	ob := notesOutboxFor(d, f.Resolver.Home(), cfg)
 	ob.Gate = f.StartedOver // the replayed notes go to the server this run began with only
 	// Connect started this PC's sends over: what this run would record is
 	// the old server's (a tick goes on with its other work).
@@ -396,6 +396,7 @@ func runBackfill(ctx context.Context, f *retain.Flusher, d paths.Dirs, cfg confi
 	}
 	res.Dropped = dropped
 	sent := 0
+	waits := map[string]string{} // the sessions this run left for later (Result.FoldWait), with why
 	for {
 		st, err := state.Load(d.StateFile())
 		if err != nil {
@@ -437,6 +438,12 @@ func runBackfill(ctx context.Context, f *retain.Flusher, d paths.Dirs, cfg confi
 			res.Dropped++
 			continue
 		}
+		if why := waits[b.Sessions[0]]; why != "" { // the others are done
+			if inTick {
+				return res, nil
+			}
+			return res, &output.Error{Code: output.Partial, Message: fmt.Sprintf("%d session(s) wait: their project is folded into one that may be kept out of memory on this PC (%s); rerun to continue once it is not", len(waits), why)}
+		}
 		if inTick && sent >= tickBackfillLimit {
 			return res, nil
 		}
@@ -476,6 +483,39 @@ func runBackfill(ctx context.Context, f *retain.Flusher, d paths.Dirs, cfg confi
 		r := f.FlushFile(ctx, path, retain.Options{Force: true, IgnoreSince: true})
 		reportUnconfirmed(d.State, noteOut, r)
 		res.Results = append(res.Results, r)
+		if _, marked := b.FoldWaits[path]; marked && r.FoldWait == "" {
+			// No longer waiting on a fold: it holds imports back again,
+			// whatever stops it now.
+			if err := backfillUpdate(d, f, func(s *state.State) {
+				if s.Backfill != nil {
+					delete(s.Backfill.FoldWaits, path)
+				}
+			}); errors.Is(err, errStartedOver) {
+				return startedOver()
+			} else if err != nil {
+				return res, blocked(err)
+			}
+		}
+		if r.FoldWait != "" {
+			// Its turn comes again, its saves with it, after the others'.
+			if err := backfillUpdate(d, f, func(s *state.State) {
+				if s.Backfill != nil && len(s.Backfill.Sessions) > 0 && s.Backfill.Sessions[0] == path {
+					s.Backfill.Sessions = append(s.Backfill.Sessions[1:], path)
+					if s.Backfill.FoldWaits == nil {
+						s.Backfill.FoldWaits = map[string]string{}
+					}
+					s.Backfill.FoldWaits[path] = r.FoldWait
+				}
+			}); errors.Is(err, errStartedOver) {
+				return startedOver()
+			} else if err != nil {
+				return res, blocked(err)
+			}
+			waits[path] = r.FoldWait
+			progress("session", r.Status, r.Session, r.Detail)
+			sent++
+			continue
+		}
 		switch r.Status {
 		case retain.Sent, retain.Nothing, retain.OptedOut, retain.Quarantined, retain.Held:
 		default:
@@ -509,6 +549,7 @@ func runBackfill(ctx context.Context, f *retain.Flusher, d paths.Dirs, cfg confi
 			if s.Backfill != nil && len(s.Backfill.Sessions) > 0 && s.Backfill.Sessions[0] == path {
 				s.Backfill.Sessions = s.Backfill.Sessions[1:]
 				s.Backfill.Done++
+				delete(s.Backfill.FoldWaits, path)
 			}
 			if s.Backfill != nil {
 				res.Done, res.Total = s.Backfill.Done, s.Backfill.Total

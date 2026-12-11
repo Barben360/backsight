@@ -30,9 +30,11 @@ func notesOutbox(d paths.Dirs) retain.Outbox { return retain.NotesOutbox(d) }
 // notesOutboxFor is the notes outbox with the size limits of hooks.outbox_warn_mb
 // and hooks.outbox_max_mb, and the report gate of hooks.subagent_report_min_chars:
 // use it wherever notes are appended or flushed.
-func notesOutboxFor(d paths.Dirs, cfg config.Config) retain.Outbox {
+func notesOutboxFor(d paths.Dirs, home string, cfg config.Config) retain.Outbox {
 	ob := retain.NotesOutbox(d).WithLimitsMB(cfg.Hooks.OutboxWarnMB, cfg.Hooks.OutboxMaxMB)
 	ob.ReportMinChars = cfg.Hooks.SubagentReportMinChars // what it flushes follows the report gate
+	ob.Canonical = cfg.Projects.Canonical                // a note queued before a fold
+	ob.FoldKeptOut = foldKeptOut(d, home, cfg)
 	return ob
 }
 
@@ -190,6 +192,8 @@ type noteOptions struct {
 	Replaces []string
 	Evidence string
 	checked  bool
+	// byDefault: nobody asked for the project, it is the session's.
+	byDefault bool
 	// projectArg names the project argument in the caller's syntax for a
 	// refusal (noteTarget); nil: backsight store's, --project.
 	projectArg func(string) string
@@ -206,22 +210,26 @@ func storeNote(ctx context.Context, d paths.Dirs, home string, cfg config.Config
 		}
 	}
 	text = strings.TrimSpace(text)
-	arg := cliProjectArg
+	arg, asked := cliProjectArg, proj
 	for _, o := range opts {
 		if o.projectArg != nil {
 			arg = o.projectArg
 		}
+		if o.byDefault {
+			asked = ""
+		}
 	}
-	proj, err := noteTarget(cfg, proj, project.New(home, cfg.Projects.Transverse).Project(cwd), arg)
+	proj, err := noteTarget(cfg, proj, resolverFor(home, cfg).Project(cwd), arg)
 	if err != nil {
 		return storeResult{}, err
 	}
 	n := retain.NewNote(cfg.Server.Bank, kind, proj, text, now())
+	n.Project = namedBefore(cfg, home, cwd, asked, proj)
 	n.Session = sid
 	for _, o := range opts {
 		n.Replaces, n.Evidence = o.Replaces, o.Evidence
 	}
-	ob := notesOutboxFor(d, cfg)
+	ob := notesOutboxFor(d, home, cfg)
 	warn, err := ob.Append(n)
 	if err != nil {
 		return storeResult{}, refuse(telemetry.StoreReasonOutbox, blocked(err))
@@ -346,7 +354,7 @@ func checkNote(d paths.Dirs, home string, cfg config.Config, sid, cwd, kind, pro
 			return refuse(telemetry.StoreReasonExcluded, &output.Error{Code: output.Blocked, Message: fmt.Sprintf(retain.RefusedProject, safeProject(proj), why)})
 		}
 	}
-	return nil
+	return foldedNoteRefusal(d, home, cfg, cwd, proj)
 }
 
 // projectKeptOut reports whether project proj is kept out of memory on
@@ -387,6 +395,22 @@ func noteTarget(cfg config.Config, asked, current string, arg func(string) strin
 	return current, nil
 }
 
+// namedBefore is project proj of a note as it was named before
+// projects.aliases: as asked for, else ("") as its directory cwd names
+// it; proj when that does not lead there. A queued note keeps that name,
+// so that its send tells what an alias brings to a project from its own
+// notes (foldKeptOut), and follows a fold undone meanwhile.
+func namedBefore(cfg config.Config, home, cwd, asked, proj string) string {
+	own := asked
+	if own == "" {
+		own = project.New(home, cfg.Projects.Transverse).Project(cwd)
+	}
+	if cfg.Projects.Canonical(own) == proj {
+		return own
+	}
+	return proj
+}
+
 // cliProjectArg and mcpProjectArg are the argument naming project p in
 // backsight store and in a memory_store call.
 func cliProjectArg(p string) string { return "--project " + p }
@@ -398,9 +422,10 @@ func isPool(cfg config.Config, p string) bool {
 }
 
 // canonicalProject maps the keyword and every transverse alias to the first
-// alias (one pool, SPEC §4); any other name is kept.
+// alias (one pool, SPEC §4), and a folded project to the one it was folded
+// into (projects.aliases, decision 0098); any other name is kept.
 func canonicalProject(cfg config.Config, p string) string {
-	return retain.CanonicalProject(cfg.Projects.Transverse, p)
+	return retain.CanonicalProject(cfg.Projects.Transverse, cfg.Projects.Canonical(p))
 }
 
 func storeText(res storeResult) string {

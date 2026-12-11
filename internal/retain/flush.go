@@ -80,6 +80,15 @@ type Flusher struct {
 	// server answers at the joined address (Reconcile): nothing is sent
 	// until a later run reconciles (decisions 0044, 0073).
 	Hold string
+	// Folds: the folds recorded on the server (FoldsDocument), which a
+	// re-attribution never undoes and a re-send never goes against. Never
+	// where a flush sends.
+	Folds []Fold
+	// FoldKeptOut says why the project an alias folds project into is kept
+	// out of memory on this PC ("": it is not): nothing of project is sent
+	// (decision 0098). doubt: this PC cannot tell for sure, and what it
+	// would send waits. Asked only of a name an alias changes; nil: never.
+	FoldKeptOut func(project string) (why string, doubt bool)
 	// ServerID: the id of the server this client joined (connect); ""
 	// when it joined none, which checks no id.
 	ServerID string
@@ -167,6 +176,10 @@ type Result struct {
 	// NeedsFix: the server refused backsight itself (credentials, redirect,
 	// missing bank); retrying cannot help until the user fixes it.
 	NeedsFix bool `json:"-"`
+	// FoldWait: why this flush left records of the session for later,
+	// whatever it sent before them: this PC cannot tell whether the project
+	// theirs is folded into is kept out of memory.
+	FoldWait string `json:"-"`
 	// Turns are the main turns this flush recorded (Flusher.Attribution).
 	Turns []TurnEntry `json:"-"`
 	// Unconfirmed: the replacing parts this flush gave up on unconfirmed,
@@ -344,7 +357,7 @@ func (f *Flusher) flushLocked(ctx context.Context, res Result, sid, path string,
 			return f.flushLocked(ctx, Result{Session: sid, Transcript: path, Unconfirmed: res.Unconfirmed}, sid, path, opt, true)
 		}
 	}
-	return f.sendRuns(ctx, res, cur, sid, send, attrs, tombs, now)
+	return f.sendRuns(ctx, res, cur, sid, send, attrs, tombs, now, resync)
 }
 
 // cursorStale says this PC's cursor cur of sid's transcript at path (size
@@ -390,6 +403,9 @@ func (f *Flusher) movedElsewhere(ctx context.Context, cur Cursor, sid string, se
 	seen := map[string]bool{}
 	for _, r := range send {
 		k := f.runKeyOf(sid, r, attrs)
+		if k.wait {
+			break // neither it nor what follows goes out now
+		}
 		if k.held || k.optOut || seen[k.project] {
 			continue
 		}
@@ -472,6 +488,15 @@ func (f *Flusher) resync(ctx context.Context, res Result, cur *Cursor, sid strin
 	// server is asked about, when this PC's records show the session
 	// handled; below, when only the server's documents do.
 	gone := f.keepGoneOut(sid, recs, attrs, func() bool { return f.handledBefore(sid, recs) })
+	// Records this session sent that wait on a fold's target: only their
+	// document says whether they are to go again, and it is not read. The
+	// cursor stays as it is, for a later resync to judge them.
+	for _, r := range recs {
+		if a := attrs[r.End]; a.foldDoubt && own(r.UUID) {
+			res.Status, res.Detail, res.FoldWait = Waiting, a.why, a.why
+			return nil, res, true
+		}
+	}
 	known := map[string]serverDoc{}
 	if cur.Home == "" {
 		// No cursor to keep the home from: conversation:<sid> says which
@@ -656,6 +681,7 @@ func (c *Cursor) advance(r transcript.Record, a attr) {
 type runKey struct {
 	held    bool // already on the server, sent by this session
 	optOut  bool
+	wait    bool // neither sent nor given up now (attr.foldDoubt)
 	reason  string
 	project string
 }
@@ -664,7 +690,9 @@ type runKey struct {
 // document, skipping held runs (sent already: the sent index's session key)
 // and opted-out ones (attribute). It stops at the first failure, with the
 // cursor after the last run done; the cursor is saved after every segment.
-func (f *Flusher) sendRuns(ctx context.Context, res Result, cur Cursor, sid string, send []transcript.Record, attrs map[int64]attr, tombs []state.Tombstone, now time.Time) Result {
+// It stops too, without failing the other sessions, before a run that waits
+// on a fold's target. resynced: cur was just rebuilt from the server.
+func (f *Flusher) sendRuns(ctx context.Context, res Result, cur Cursor, sid string, send []transcript.Record, attrs map[int64]attr, tombs []state.Tombstone, now time.Time, resynced bool) Result {
 	key := func(r transcript.Record) runKey { return f.runKeyOf(sid, r, attrs) }
 	status, detail := Nothing, ""
 	for len(send) > 0 {
@@ -680,6 +708,18 @@ func (f *Flusher) sendRuns(ctx context.Context, res Result, cur Cursor, sid stri
 		case k.held:
 			cur.advance(last, attrs[last.End])
 			continue
+		case k.wait:
+			res.FoldWait = k.reason
+			if status == Sent {
+				return f.save(res, cur, Sent, "partly sent; the rest waits: "+k.reason)
+			}
+			if resynced {
+				// No cursor: only a resync tells a fork's copies from its
+				// own records, and their parent may go out meanwhile.
+				res.Status, res.Detail = Waiting, k.reason
+				return res
+			}
+			return f.save(res, cur, Waiting, k.reason)
 		case k.optOut:
 			// Handled for good: a fork's copy of these records skips them
 			// with the ones already sent (the fork guard's leading run),
@@ -719,6 +759,8 @@ func (f *Flusher) runKeyOf(sid string, r transcript.Record, attrs map[int64]attr
 	switch {
 	case ownKey(f.Index, f.Bank, sid, r.UUID) != "":
 		return runKey{held: true}
+	case a.foldDoubt:
+		return runKey{wait: true, reason: a.why}
 	case a.out:
 		return runKey{optOut: true, reason: a.why}
 	case f.headless(r.Entrypoint):
@@ -775,14 +817,18 @@ func (f *Flusher) sendPart(ctx context.Context, res Result, cur Cursor, sid stri
 	if !slices.Contains(res.Documents, sent) {
 		res.Documents = append(res.Documents, sent)
 	}
-	res.Segment, res.Chars, res.Project = segNo, res.Chars+seg.Chars, project
+	res.Segment, res.Chars, res.Project = segNo, res.Chars+seg.Chars, f.Resolver.Canonical(project)
 	return res, cur, Sent, detail, false
 }
 
 // segment builds segment segNo of project's document doc from run, its
-// operation id salted by the cursor's generation.
+// operation id salted by the cursor's generation. It is tagged with the
+// project an alias folds project into; its document and its metadata keep
+// project's own name, which a resync reads with or without the alias.
 func (f *Flusher) segment(cur Cursor, sid, doc string, run []transcript.Record, segNo int, project string) Segment {
 	seg := BuildSegmentOf(f.harness(), f.Bank, sid, doc, run, segNo, project, f.MachineID, f.Version)
+	tag := "project:" + f.Resolver.Canonical(project)
+	seg.Item.Tags[0], seg.Item.ObservationScopes = tag, [][]string{{tag}}
 	if cur.Generation > 0 {
 		seg.OperationID = uuid5(nsBacksight, seg.OperationID+"\n"+strconv.Itoa(cur.Generation))
 	}

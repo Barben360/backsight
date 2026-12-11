@@ -85,7 +85,7 @@ func clock(t, now time.Time, loc *time.Location) string {
 // and tables a user reads; an id that is not here reads as itself with its
 // dashes as spaces (DoctorName).
 var doctorNames = map[string]string{
-	"attribution": "project tags", "backfill": "past-session import", "backsight-toml": "project settings file",
+	"attribution": "project tags", "backfill": "past-session import", "backsight-toml": "project settings file", "projects-foldable": "projects to fold",
 	"backup": "backup", "backup-key": "backup key", "bank": "memory", "bank-config": "memory settings", "binary": "backsight program",
 	"client": "Claude Code setup", "codex": "Codex version", "codex-plugins": "Codex plugins", "codex-drift": "Codex setup",
 	"codex-hooks": "Codex trust review", "codex-tools": "Codex tool approvals", "codex-rollouts": "Codex conversations", "codex-memories": "Codex's own memories",
