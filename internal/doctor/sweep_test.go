@@ -92,8 +92,11 @@ func remove(t *testing.T, paths []string) {
 
 func TestRetentionSweepFirstRunIsInformation(t *testing.T) {
 	f := newSweepFixture(t, 3650)
+	if c := f.check(); c.Status != Info || !strings.Contains(c.Summary, "no Claude Code transcripts") { // Codex only, say
+		t.Errorf("none: %+v", c)
+	}
 	f.add(100, 50)
-	if c := f.check(); c.ID != "retention-sweep" || c.Status != Info {
+	if c := f.check(); c.ID != "retention-sweep" || c.Status != Info || !strings.Contains(c.Summary, "no daily transcript count yet") {
 		t.Errorf("%+v", c)
 	}
 }

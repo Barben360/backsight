@@ -430,3 +430,20 @@ func TestRecallRefusesALongerPromptThanItReads(t *testing.T) {
 		}
 	}
 }
+
+// When this PC's record of its projects cannot be read, no name can be
+// checked: refused, saying so, never called excluded.
+func TestRecallSaysANameCannotBeChecked(t *testing.T) {
+	home := hookHome(t)
+	if err := os.MkdirAll(pathsOf(home).State, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(pathsOf(home).AttributionDir(), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	recallAnswer = hits(0.9)
+	code, _, out := recallJSON(t, "--project", "shop")
+	if code != output.Blocked || !strings.Contains(out, "project shop cannot be checked") || strings.Contains(out, "is excluded") {
+		t.Errorf("exit %d\n%s", code, out)
+	}
+}

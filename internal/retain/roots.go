@@ -45,6 +45,10 @@ func (a Attributor) ProjectKeptOut(proj, familiesFile string) (bool, string) {
 	return n.out, n.why
 }
 
+// RecordUnreadable begins ProjectKeptOut's reason when every name is
+// refused because this PC's record of its projects cannot be read.
+const RecordUnreadable = "this PC's record of its projects cannot be read"
+
 // nameOut is ProjectKeptOut's answer for a name, and why. own: an entry of
 // privacy.exclude_paths is the project's own directory; without it, what is
 // kept out may be another project of the same name, or could not be told.
@@ -73,7 +77,7 @@ func (a Attributor) nameOut(proj, familiesFile string) nameOut {
 	}
 	roots, err := a.RootsOf(proj)
 	if err != nil {
-		return nameOut{out: true, why: "this PC's record of its projects cannot be read: " + err.Error()}
+		return nameOut{out: true, why: RecordUnreadable + ": " + err.Error()}
 	}
 	if f, err := LoadFamilies(familiesFile); err == nil && f.Roots[proj] != "" {
 		roots = append(roots, f.Roots[proj])

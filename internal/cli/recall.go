@@ -18,6 +18,7 @@ import (
 	"github.com/Barben360/backsight/internal/paths"
 	"github.com/Barben360/backsight/internal/project"
 	"github.com/Barben360/backsight/internal/recall"
+	"github.com/Barben360/backsight/internal/retain"
 	"github.com/Barben360/backsight/internal/telemetry"
 )
 
@@ -168,7 +169,7 @@ func nameRefusal(d paths.Dirs, cfg config.Config, res *project.Resolver, name st
 	}
 	if out, why := projectKeptOut(d, cfg, res, name); out {
 		msg := "project " + safeProject(name) + " is excluded from memory on this PC: not searched"
-		if strings.HasPrefix(why, "this PC's record") {
+		if strings.HasPrefix(why, retain.RecordUnreadable) {
 			msg = "project " + safeProject(name) + " cannot be checked against this PC's exclusions (its record of projects cannot be read): not searched"
 		}
 		return &output.Error{Code: output.Blocked, Message: msg}
