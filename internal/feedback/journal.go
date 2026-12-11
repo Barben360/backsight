@@ -214,6 +214,16 @@ type Event struct {
 	// recall.prompt_skip_kinds); 0, left out, when the rule did nothing.
 	Moved   int `json:"moved,omitempty"`
 	Skipped int `json:"skipped,omitempty"`
+	// Arm, InForce and Rules: on a briefing line (KindBriefing, decision
+	// 0100 §2), the A/B arm the session drew ("" with the A/B off), and
+	// for a page whether its In force survived the size cut (InForce*)
+	// and how many of its rules it kept. Source is the briefing's source.
+	Arm     string `json:"arm,omitempty"`
+	InForce string `json:"in_force,omitempty"`
+	Rules   int    `json:"rules,omitempty"`
+	// Briefed: on a settle line, the sessions whose briefing outcome that
+	// settle reported (decision 0100 §2), each reported once.
+	Briefed []string `json:"briefed,omitempty"`
 }
 
 // CrossProject reports a retire or hide of a memory of another project

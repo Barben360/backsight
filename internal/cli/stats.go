@@ -276,7 +276,7 @@ func newStatsCmd(e *env) *cobra.Command {
 	addViewFlags(cmd, &f)
 	cmd.Flags().BoolVar(&parity, "parity", false, "compare with the baseline measured on the Hindsight integration backsight replaced")
 	_ = cmd.Flags().MarkHidden("parity")
-	cmd.AddCommand(newStatsIndexCmd(e))
+	cmd.AddCommand(newStatsIndexCmd(e), newStatsBriefingCmd(e, &f))
 	for _, v := range metrics.Views {
 		cmd.AddCommand(newStatsViewCmd(e, v, &f))
 	}

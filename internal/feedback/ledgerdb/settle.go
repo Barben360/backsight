@@ -39,37 +39,53 @@ var afterDecide func()
 // open, read, append or fold is the error, with a zero result; a failed
 // export is an error wrapping ErrExport, with the result.
 func Settle(ctx context.Context, o Options, p feedback.Params, clock func() time.Time) (feedback.SettleResult, error) {
+	res, _, err := SettleBriefings(ctx, o, p, clock)
+	return res, err
+}
+
+// SettleBriefings is Settle, which also reports the briefing outcomes of
+// the sessions over since the last settle (feedback.BriefingOutcomes,
+// decision 0100 §2): their sessions go in the settle line it journals
+// (Briefed), so that each is reported once. A settle line is journaled
+// when a show settled, a credit came late or a briefing was reported.
+// The outcomes are returned once that line is written, with a failed
+// fold or export too: the line says they were reported.
+func SettleBriefings(ctx context.Context, o Options, p feedback.Params, clock func() time.Time) (feedback.SettleResult, []feedback.BriefingOutcome, error) {
 	var res feedback.SettleResult
 	o = o.withDefaults()
 	w, err := OpenWriter(ctx, o)
 	if errors.Is(err, ErrUpdateInProgress) {
-		return res, nil
+		return res, nil, nil
 	}
 	if err != nil {
-		return res, err
+		return res, nil, err
 	}
 	defer func() { _ = w.Close() }()
 	now := clock()
 	dir := w.journalDir()
 	events, _, err := feedback.Read(dir, now.Add(-feedback.SettleWindow))
 	if err != nil {
-		return res, err
+		return res, nil, err
 	}
 	settled, late := feedback.Decide(events, p, now)
+	briefings := feedback.BriefingOutcomes(events, now)
 	if afterDecide != nil {
 		afterDecide()
 	}
-	if len(settled) > 0 || late > 0 {
+	if len(settled) > 0 || late > 0 || len(briefings) > 0 {
 		// Even with no show, the event marks where these late credits were
 		// counted: the next settle counts only later ones.
 		e := feedback.Event{Kind: "settle", TS: now.UTC(), Settled: settled, Params: p.Record()}
+		for _, b := range briefings {
+			e.Briefed = append(e.Briefed, b.Session)
+		}
 		if err := feedback.NewJournal(dir, feedback.Common{Binary: o.BinaryVersion}).Append(e); err != nil {
-			return res, err
+			return res, nil, err
 		}
 	}
 	fr, err := w.Fold(ctx, p)
 	if err != nil {
-		return res, err
+		return res, briefings, err
 	}
 	if fr.Reason == ReasonSetAside {
 		res.Rebuilt = ReasonSetAside
@@ -90,7 +106,7 @@ func Settle(ctx context.Context, o Options, p feedback.Params, clock func() time
 		}
 	}
 	if err := w.Export(); err != nil {
-		return res, fmt.Errorf("%w: %w", ErrExport, err)
+		return res, briefings, fmt.Errorf("%w: %w", ErrExport, err)
 	}
-	return res, nil
+	return res, briefings, nil
 }

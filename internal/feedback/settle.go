@@ -29,6 +29,10 @@ const (
 	OpenTurnLimit = 2 * time.Hour
 	// SettleWindow is how far back Settle reads the journal.
 	SettleWindow = 62 * 24 * time.Hour
+	// SessionIdle: a session whose latest journal line is this old is
+	// over (decision 0100 §1): its briefing page's show settles, and its
+	// briefing outcome is reported. The bound of a turn that never ended.
+	SessionIdle = OpenTurnLimit
 )
 
 // Params are the values settling, folding and the boost use; a half-life
@@ -105,6 +109,9 @@ type pendingShow struct {
 // of its session names at or after it, though that credit attached to a
 // later show, is never a confident miss: it settles as shown (issue 399).
 // A show whose memory was forgotten at or after it settles as forgotten.
+// A briefing page's show waits for its session to be over (SessionIdle,
+// decision 0100 §1), so a credit of the page in any turn attaches; it is
+// declared by any credit of the main agent at or after it.
 func Decide(events []Event, p Params, now time.Time) (settled []Settled, late int) {
 	var seen []Event
 	var lastSettle time.Time
@@ -125,7 +132,12 @@ func Decide(events []Event, p Params, now time.Time) (settled []Settled, late in
 	turns := map[string][]Event{}       // session's turn events, in time order
 	forgotten := map[string]time.Time{} // id: its latest forget
 	usedAt := map[string]time.Time{}    // session|id: its latest used credit
+	lastAt := map[string]time.Time{}    // session: its latest line
+	mainCreditAt := map[string]time.Time{}
 	for _, e := range SortByTime(seen) {
+		if e.Session != "" {
+			lastAt[e.Session] = laterOf(lastAt[e.Session], e.TS)
+		}
 		switch e.Kind {
 		case "turn":
 			turns[e.Session] = append(turns[e.Session], e)
@@ -150,6 +162,9 @@ func Decide(events []Event, p Params, now time.Time) (settled []Settled, late in
 			}
 		case "credit":
 			mark(marks.declared, marks.declaredAt, e)
+			if e.Agent == "" {
+				mainCreditAt[e.Session] = laterOf(mainCreditAt[e.Session], e.TS)
+			}
 			if e.Verdict != "used" && e.Verdict != "confirmed" {
 				continue // confirmed credits like used: the session checked the memory
 			}
@@ -176,8 +191,17 @@ func Decide(events []Event, p Params, now time.Time) (settled []Settled, late in
 			continue
 		}
 		turn := ownTurn(s.Show, turns[s.session])
-		if age < OpenTurnLimit && !marks.overFor(s, turn, turns[s.session]) {
+		page := IsBriefingPage(s.ID)
+		switch {
+		case page && now.Sub(lastAt[s.session]) < SessionIdle:
+			continue // its session goes on: a later turn may credit it
+		case !page && age < OpenTurnLimit && !marks.overFor(s, turn, turns[s.session]):
 			continue
+		}
+		declared := marks.declaredFor(s, turn)
+		if page {
+			at, ok := mainCreditAt[s.session]
+			declared = ok && !at.Before(s.At)
 		}
 		forgot, wasForgotten := forgotten[s.ID]
 		used, wasUsed := usedAt[s.session+"|"+s.ID]
@@ -187,7 +211,7 @@ func Decide(events []Event, p Params, now time.Time) (settled []Settled, late in
 			outcome = OutcomeForgotten
 		case s.credited:
 			outcome = OutcomeCredit
-		case !marks.declaredFor(s, turn):
+		case !declared:
 			outcome = OutcomeUnknown
 		case wasUsed && !used.Before(s.At):
 			// used later in its session: shown, never a miss

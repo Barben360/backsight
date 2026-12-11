@@ -281,12 +281,14 @@ func ledgerOptions(d paths.Dirs, home string) ledgerdb.Options {
 // files only, so a server down never delays it. A failure is logged and
 // never fails the tick: a failed settle or fold as ledger_fold (nothing
 // counted), a failed export of ledger.json as ledger_export (the settle
-// stands, the next tick exports again).
+// stands, the next tick exports again). Each session the settle found
+// over gets its briefing_outcome (decision 0100 §3).
 func settleFeedback(d paths.Dirs, home string, cfg config.Config, tw *telemetry.Writer) feedback.SettleResult {
 	if !cfg.Feedback.Enabled {
 		return feedback.SettleResult{}
 	}
-	res, err := ledgerdb.Settle(context.Background(), ledgerOptions(d, home), feedbackParams(cfg), now)
+	res, briefings, err := ledgerdb.SettleBriefings(context.Background(), ledgerOptions(d, home), feedbackParams(cfg), now)
+	emitBriefingOutcomes(tw, briefings)
 	switch {
 	case errors.Is(err, ledgerdb.ErrExport):
 		tw.Emit(telemetry.FeedbackError(telemetry.FeedbackReasonLedgerExport))
@@ -437,4 +439,19 @@ func checkHidden(ctx context.Context, cl *hindsight.Client, bank string, ledger 
 func notFound(err error) bool {
 	var apiErr *hindsight.APIError
 	return errors.As(err, &apiErr) && apiErr.Kind == hindsight.NotFound
+}
+
+// emitBriefingOutcomes emits each outcome under its session, project and tool
+// (decision 0100 §3); the listed memories used are an empty list, never
+// null.
+func emitBriefingOutcomes(tw *telemetry.Writer, outcomes []feedback.BriefingOutcome) {
+	for _, o := range outcomes {
+		used := o.UsedIDs
+		if used == nil {
+			used = []string{}
+		}
+		tw.ForSession(o.Session).For(o.Project).ForClient(o.Client).Emit(telemetry.BriefingOutcome{UsedIDs: used, Source: o.Source, Arm: o.Arm, Page: o.Page,
+			PageCredited: o.PageCredited, PageTurn: o.PageTurn, Items: o.Items, Turns: o.Turns, Used: o.Used, FirstSearched: o.FirstSearched,
+			InForce: o.InForce, Rules: o.Rules})
+	}
 }

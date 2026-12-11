@@ -1,0 +1,139 @@
+package cli
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/Barben360/backsight/internal/output"
+	"github.com/Barben360/backsight/internal/stats"
+)
+
+// briefingDays is `stats briefing`'s default window: an A/B runs 3 to 4
+// weeks.
+const briefingDays = 28
+
+// newStatsBriefingCmd is `stats briefing` (decision 0100 §5): what the
+// sessions of the window did with their briefing, per A/B arm, and the
+// comparison of the rule fixed before the data. Read only, from the
+// local telemetry.
+func newStatsBriefingCmd(e *env, f *viewFlags) *cobra.Command {
+	return &cobra.Command{
+		Use:   "briefing",
+		Short: "Compare the two briefings: what the sessions did with theirs, per arm of recall.briefing_ab (default the last 28 days)",
+		Args:  usageArgs(cobra.NoArgs),
+		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+			return refuseViewFlags(cmd, append([]string{"client"}, viewFlagNames...)...)
+		},
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			from, to, err := briefingWindow(cmd, *f)
+			if err != nil {
+				return err
+			}
+			d, _, err := machine()
+			if err != nil {
+				return err
+			}
+			rows, err := stats.LoadBriefingOutcomes(d.TelemetryDir(), from, to)
+			if err != nil {
+				return blocked(err)
+			}
+			r := stats.Briefings(rows, from, to)
+			return e.emit("stats briefing", r, func() string { return briefingText(r) })
+		},
+	}
+}
+
+// briefingWindow is the window --days or --since/--until give, the last
+// briefingDays days without them.
+func briefingWindow(cmd *cobra.Command, f viewFlags) (from, to time.Time, err error) {
+	days := briefingDays
+	if cmd.Flags().Changed("days") {
+		if f.since != "" || f.until != "" {
+			return from, to, &output.Error{Code: output.Usage, Message: "give either --days or --since/--until"}
+		}
+		if f.days < 1 || f.days > 365 {
+			return from, to, &output.Error{Code: output.Usage, Message: "days: a whole number from 1 to 365"}
+		}
+		days = f.days
+	}
+	to = now()
+	if f.until != "" {
+		if f.since == "" {
+			return from, to, &output.Error{Code: output.Usage, Message: "--until needs --since"}
+		}
+		if to, err = parseWhen(f.until); err != nil {
+			return from, to, &output.Error{Code: output.Usage, Message: "--until: " + err.Error()}
+		}
+	}
+	from = to.Add(-time.Duration(days) * 24 * time.Hour)
+	if f.since != "" {
+		if from, err = parseWhen(f.since); err != nil {
+			return from, to, &output.Error{Code: output.Usage, Message: "--since: " + err.Error()}
+		}
+		if !from.Before(to) || to.Sub(from) > 366*24*time.Hour {
+			return from, to, &output.Error{Code: output.Usage, Message: "--since must be before --until (or now), at most 366 days before"}
+		}
+	}
+	return from, to, nil
+}
+
+// armNames are the arms' column headings.
+var armNames = map[string]string{stats.ArmModel: "page (model)", stats.ArmRecent: "list (recent)", stats.ArmOutside: "outside the A/B"}
+
+// briefingText is `stats briefing` as text: one column per arm.
+func briefingText(r stats.BriefingReport) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Briefings of the sessions over from %s → %s (UTC)\n\n", r.From.UTC().Format("2006-01-02 15:04"), r.To.UTC().Format("2006-01-02 15:04"))
+	row := func(label string, cell func(a stats.BriefingArm) string) {
+		line := fmt.Sprintf("%-26s", label)
+		for _, a := range r.Arms {
+			line += fmt.Sprintf("%-20s", cell(a))
+		}
+		b.WriteString(strings.TrimRight(line, " ") + "\n")
+	}
+	row("", func(a stats.BriefingArm) string { return armNames[a.Arm] })
+	row("Sessions", func(a stats.BriefingArm) string { return fmt.Sprint(a.Sessions) })
+	row("Briefing used", func(a stats.BriefingArm) string {
+		return fmt.Sprintf("%d of %d (%s)", a.Used, a.Compared, pct(a.Used, a.Compared))
+	})
+	row("Page credited", func(a stats.BriefingArm) string {
+		if a.Pages == 0 {
+			return "-"
+		}
+		return fmt.Sprintf("%d of %d", a.PagesCredited, a.Pages)
+	})
+	row("Listed memories used", func(a stats.BriefingArm) string { return fmt.Sprintf("%d of %d", a.ItemsUsed, a.Items) })
+	row("Memories used per turn", func(a stats.BriefingArm) string {
+		if a.Turns == 0 {
+			return "-"
+		}
+		return fmt.Sprintf("%.2f (%d turns)", a.UsedPerTurn, a.Turns)
+	})
+	row("First turn searched", func(a stats.BriefingArm) string { return pct(a.FirstSearched, a.Sessions) })
+	row("In force (pages)", func(a stats.BriefingArm) string {
+		var parts []string
+		for _, k := range stats.InForceKeys(a.InForce) {
+			parts = append(parts, fmt.Sprintf("%s %d", k, a.InForce[k]))
+		}
+		if len(parts) == 0 {
+			return "-"
+		}
+		return strings.Join(parts, ", ")
+	})
+	b.WriteString("\n")
+	c := r.Comparison
+	if c == nil {
+		b.WriteString("Comparison   not yet: each arm needs a session with a briefing that was not empty (turn on recall.briefing_ab)\n")
+		return b.String()
+	}
+	verdict := "the page is not ahead by that"
+	if c.ModelAhead {
+		verdict = "the page is ahead by at least that"
+	}
+	fmt.Fprintf(&b, "Comparison   briefing used, page less list: %+.1f points; these counts detect %.1f points or more: %s\n", 100*c.Difference, 100*c.Detectable, verdict)
+	b.WriteString("Rule         the page stays the default only when it is ahead by at least what the counts detect; otherwise the list by date becomes it\n")
+	return b.String()
+}

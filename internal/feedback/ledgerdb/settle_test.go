@@ -448,3 +448,39 @@ func TestDecidingProcess(t *testing.T) {
 	b, _ := json.Marshal(res)
 	fmt.Printf("DECIDED %s\n", b)
 }
+
+// Decision 0100 §2: a session's briefing is reported once it is over, by
+// one settle only: its settle line names the session (briefed), even
+// when no show settled with it.
+func TestSettleReportsABriefingOnce(t *testing.T) {
+	o := tempOpts(t)
+	appendLines(t, o,
+		feedback.Event{Kind: feedback.KindBriefing, TS: settleStart, Source: "observations", Arm: "recent"},
+		feedback.Event{Kind: "turn", TS: settleStart.Add(time.Minute), Turn: "p1", N: 1},
+	)
+	brief := func(now time.Time) []feedback.BriefingOutcome {
+		t.Helper()
+		_, b, err := SettleBriefings(context.Background(), o, testParams, at(now))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	if b := brief(settleStart.Add(time.Hour)); len(b) != 0 {
+		t.Fatalf("reported an hour in: %+v", b)
+	}
+	b := brief(settleAt)
+	if len(b) != 1 || b[0].Session != "s1" || b[0].Arm != "recent" || b[0].Turns != 1 {
+		t.Fatalf("reported %+v", b)
+	}
+	settles := settleEvents(t, o)
+	if len(settles) != 1 || !slices.Equal(settles[0].Briefed, []string{"s1"}) || len(settles[0].Settled) != 0 {
+		t.Fatalf("settle lines %+v, want one naming s1", settles)
+	}
+	if b := brief(settleAt.Add(time.Hour)); len(b) != 0 {
+		t.Errorf("reported again: %+v", b)
+	}
+	if n := len(settleEvents(t, o)); n != 1 {
+		t.Errorf("%d settle lines after a settle with nothing to do, want 1", n)
+	}
+}

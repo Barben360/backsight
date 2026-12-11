@@ -100,6 +100,7 @@ backsight server upgrade	full
 backsight setup	full
 backsight stats	full
 backsight stats bank	full
+backsight stats briefing	full
 backsight stats cost	full
 backsight stats days	full
 backsight stats defs	full

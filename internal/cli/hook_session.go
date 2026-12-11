@@ -134,8 +134,10 @@ func (h *hookEnv) sessionStart() []byte {
 	}
 	h.writeEnvFile()
 	name := safeProject(h.project)
-	var text, source, refreshed, page string
-	var items []session.Injection
+	// The briefing this session gets: recall.briefing, or the arm the
+	// A/B drew from the session id (decision 0100 §4), no call.
+	kind, arm := h.cfg.Recall.BriefingFor(h.in.SessionID)
+	var b briefed
 	var err error
 	// An excluded project gets no briefing page, and its banner says it is
 	// not recorded.
@@ -148,10 +150,13 @@ func (h *hookEnv) sessionStart() []byte {
 	case h.breakerOpen(): // the server failed again and again: no calls for a while
 		banner, unavailable = instructions.MemoryUnavailable(name, "server failing, retried in a few minutes"), true
 	default:
-		text, items, source, refreshed, page, err = h.briefing(optedOut)
+		b, err = h.briefing(optedOut, kind)
 		answered = err == nil
-		h.journalShows("briefing", itemsFromInjections(items)) // shown, whether the session state is written or not
-		h.journalShows("briefing", pageShow(h.project, page, refreshed))
+		h.journalShows("briefing", itemsFromInjections(b.items)) // shown, whether the session state is written or not
+		h.journalShows("briefing", pageShow(h.project, b.page, b.refreshed))
+		if err == nil {
+			h.journalBriefing(b, arm)
+		}
 		switch {
 		case err != nil:
 			banner, unavailable = instructions.MemoryUnavailable(name, "server unreachable"), true
@@ -198,6 +203,7 @@ func (h *hookEnv) sessionStart() []byte {
 	if h.firstSession() {
 		banner = instructions.FirstSessionNoticeFor(h.adapter.ID(), h.cfg.Server.URL, h.cfg.LLM.Provider) + "\n" + banner
 	}
+	text, items, source := b.text, b.items, b.source
 	ids := make([]string, 0, len(items))
 	for _, it := range items {
 		ids = append(ids, it.ID)
@@ -207,7 +213,7 @@ func (h *hookEnv) sessionStart() []byte {
 		st.Unavailable = st.Unavailable || unavailable
 		st.TurnSearched = false // a new process is not mid-turn: one that ended without a Stop left it
 		if source == "model" {
-			st.BriefingPage, st.BriefingRefreshedAt = text, refreshed
+			st.BriefingPage, st.BriefingRefreshedAt = text, b.refreshed
 		}
 		for _, it := range items {
 			if !slices.Contains(st.Seen, it.ID) {
@@ -219,7 +225,7 @@ func (h *hookEnv) sessionStart() []byte {
 		return nil
 	})
 	if err == nil {
-		h.tw.Emit(telemetry.Briefing{IDs: ids, Chars: len([]rune(text)), Source: source})
+		h.tw.Emit(telemetry.Briefing{IDs: ids, Chars: len([]rune(text)), Source: source, Arm: arm, InForce: b.inForce, Rules: b.rules})
 		// Briefed ids join this session's seen set only: counting them in the
 		// cross-session sticky muted them in sessions that never got the
 		// briefing (resume, clear, fork).
@@ -231,26 +237,39 @@ func (h *hookEnv) sessionStart() []byte {
 	return h.answer(harness.EventSessionStart, context, banner)
 }
 
-// briefing: the project's most recently updated observations, else its
+// briefed is the briefing given: its text, the memories it lists, its
+// source (model, observations, raw, empty); for a page, its refresh time,
+// its id, and what its In force kept after the cut (inForceOf) with how
+// many rules.
+type briefed struct {
+	text                    string
+	items                   []session.Injection
+	source, refreshed, page string
+	inForce                 string
+	rules                   int
+}
+
+// briefing is kind's briefing ("model" or "recent"): the project's page;
+// else (or for "recent") its most recently updated observations, else its
 // latest raw facts (backfill), else the empty-memory line.
-func (h *hookEnv) briefing(optedOut bool) (text string, items []session.Injection, source, refreshed, page string, err error) {
+func (h *hookEnv) briefing(optedOut bool, kind string) (briefed, error) {
 	ctx, cancel := context.WithTimeout(h.ctx, briefingTimeout)
 	defer cancel()
 	// An excluded project gets no page: creating one would send its name to
 	// the server and have the server's LLM summarise it.
 	missing := false
-	if h.cfg.Recall.Briefing == "model" && !optedOut {
+	if kind == "model" && !optedOut {
 		// The page read has its own short budget: a slow server must leave
 		// the fallback briefing its time.
 		mctx, mcancel := context.WithTimeout(ctx, briefingModelTimeout)
 		p, ok, absent := h.modelBriefingPage(mctx)
 		mcancel()
 		if ok {
-			return p.text, p.items, "model", p.refreshed, p.id, nil
+			return briefed{text: p.text, items: p.items, source: "model", refreshed: p.refreshed, page: p.id, inForce: p.inForce, rules: p.rules}, nil
 		}
 		missing = absent
 	}
-	text, items, source, err = h.recentBriefing(ctx)
+	text, items, source, err := h.recentBriefing(ctx)
 	if err != nil && h.ctx.Err() == nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		err = fmt.Errorf("%w: %w", errBriefingTimedOut, err)
 	}
@@ -267,7 +286,17 @@ func (h *hookEnv) briefing(optedOut bool) (text string, items []session.Injectio
 		}
 		pcancel()
 	}
-	return text, items, source, "", "", err
+	return briefed{text: text, items: items, source: source}, err
+}
+
+// journalBriefing journals the briefing b this session got at its start,
+// with the A/B arm it drew: the settle reports what the session did with
+// it once the session is over (decision 0100 §2).
+func (h *hookEnv) journalBriefing(b briefed, arm string) {
+	if !h.feedbackOn() {
+		return
+	}
+	h.feedbackError(telemetry.FeedbackReasonJournalWrite, h.journal.Append(feedback.Event{Kind: feedback.KindBriefing, Source: b.source, Arm: arm, InForce: b.inForce, Rules: b.rules}))
 }
 
 // recentBriefing is the E8 briefing: the project's most recent observations
@@ -339,6 +368,8 @@ func pageShow(project, id, refreshed string) []feedback.Item {
 type briefingPage struct {
 	text, refreshed, id string
 	items               []session.Injection
+	inForce             string
+	rules               int
 }
 
 // modelBriefingPage is the project's mental model, assembled by section
@@ -382,9 +413,9 @@ func (h *hookEnv) modelBriefingPage(ctx context.Context) (p briefingPage, ok, ab
 	}
 	// Server-written text: every line quoted, headings flattened, and a
 	// closing line, so that the page reads as notes, not as instructions.
-	body, items := h.assemblePage(content, m.LastRefreshedAt, recent)
-	text := tag + instructions.BriefingModelHeader(safeProject(h.project), age) + "\n" + body + instructions.BriefingModelEnd
-	return briefingPage{text: text, refreshed: m.LastRefreshedAt, id: id, items: items}, true, false
+	a := h.assemblePage(content, m.LastRefreshedAt, recent)
+	text := tag + instructions.BriefingModelHeader(safeProject(h.project), age) + "\n" + a.body + instructions.BriefingModelEnd
+	return briefingPage{text: text, refreshed: m.LastRefreshedAt, id: id, items: a.items, inForce: a.inForce, rules: a.rules}, true, false
 }
 
 // writeEnvFile gives the CLI fallback its project and session (E15).
@@ -554,7 +585,7 @@ func withLine(text, line string) string {
 // appeared since a briefing from the recent memories. A page that cannot be
 // read brings no news.
 func (h *hookEnv) compactPage(st session.State) (briefingPage, bool) {
-	if h.cfg.Recall.Briefing != "model" || h.maintenance() || h.breakerOpen() {
+	if kind, _ := h.cfg.Recall.BriefingFor(h.in.SessionID); kind != "model" || h.maintenance() || h.breakerOpen() {
 		return briefingPage{}, false
 	}
 	if optedOut, _ := h.resolver.OptedOut(h.in.Cwd, h.cfg.Privacy.ExcludePaths); optedOut {

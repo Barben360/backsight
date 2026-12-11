@@ -3,6 +3,7 @@ package config
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"math"
@@ -104,6 +105,29 @@ const (
 
 // ServerOnly reports a host that only serves the memory (no coding tool).
 func (c Config) ServerOnly() bool { return c.Server.Role == RoleServer }
+
+// briefingABSalt keeps the A/B's draw apart from any other hash of a
+// session id.
+const briefingABSalt = "backsight briefing ab\x00"
+
+// BriefingFor is the briefing session gets, and the A/B arm it drew ("",
+// with recall.briefing_ab off): the first byte of SHA-256(salt, session
+// id), even "model", odd "recent" (decision 0100 §4). A pure function of
+// the id: no state, the same draw at a compaction, about even over many
+// sessions.
+func (r Recall) BriefingFor(session string) (briefing, arm string) {
+	if !r.BriefingAB {
+		return r.Briefing, ""
+	}
+	if sum := sha256.Sum256([]byte(briefingABSalt + session)); sum[0]%2 == 0 {
+		return "model", "model"
+	}
+	return "recent", "recent"
+}
+
+// BriefingPages: some session may be served a briefing page, so the pages
+// are kept and reconciled: briefing "model", or the A/B on.
+func (r Recall) BriefingPages() bool { return r.Briefing == "model" || r.BriefingAB }
 
 // Clients: one table per coding tool (harness) backsight wires, for what
 // it keeps in that tool's own settings (issue 277). Claude Code's table
@@ -236,6 +260,9 @@ type Recall struct {
 	// Briefing: "model" (a per-project mental model the server keeps,
 	// decision 0060) or "recent" (the 5 latest observations, E8).
 	Briefing string `toml:"briefing" json:"briefing"`
+	// BriefingAB: each session draws its briefing, "model" or "recent",
+	// from its id instead of Briefing (decision 0100 §4; BriefingFor).
+	BriefingAB bool `toml:"briefing_ab" json:"briefing_ab"`
 	// BriefingRefreshInterval: the least time between two refreshes of a
 	// briefing page by the server (decision 0083 C2); 0 is no floor.
 	BriefingRefreshInterval Duration `toml:"briefing_refresh_interval" json:"briefing_refresh_interval"`

@@ -17,7 +17,7 @@ import (
 // intervals show up. A failed listing says nothing: the check is about the
 // bank.
 func briefingTriggers(ctx context.Context, cl *hindsight.Client, bank string, cfg config.Config, c *Check) {
-	if cfg.Recall.Briefing != "model" || !cfg.Components.Read {
+	if !cfg.Recall.BriefingPages() || !cfg.Components.Read {
 		return // jobs tick deletes the pages
 	}
 	models, err := cl.MentalModels(ctx, bank)

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Barben360/backsight/internal/feedback"
 	"github.com/Barben360/backsight/internal/hindsight"
 	"github.com/Barben360/backsight/internal/instructions"
 	"github.com/Barben360/backsight/internal/recall"
@@ -210,9 +211,35 @@ func dateWord(mentioned, updated bool) string {
 	return ""
 }
 
+// inForceOf says what a page's In force kept of the rules it wrote after
+// the size cut (decision 0100 §3): every one, some, none, or there were
+// none.
+func inForceOf(written, kept int) string {
+	switch {
+	case written == 0:
+		return feedback.InForceNone
+	case kept == 0:
+		return feedback.InForceDropped
+	case kept < written:
+		return feedback.InForceCut
+	}
+	return feedback.InForceKept
+}
+
+// assembledPage is a page as assemblePage serves it: its text after its
+// header line, the memories its Recent shows, and what its In force kept
+// (inForceOf) with how many rules.
+type assembledPage struct {
+	body    string
+	items   []session.Injection
+	inForce string
+	rules   int
+}
+
 // assemblePage is the page's text after its header line: its sections in
-// their budgets, each line quoted; and the memories its Recent shows.
-func (h *hookEnv) assemblePage(content, refreshed string, recent []hindsight.Memory) (string, []session.Injection) {
+// their budgets, each line quoted; the memories its Recent shows; and
+// what its In force kept.
+func (h *hookEnv) assemblePage(content, refreshed string, recent []hindsight.Memory) assembledPage {
 	p := splitPage(content)
 	openHeading, open := h.openItems(refreshed, p.open)
 	o, oUsed, _ := fitSection(openHeading, open, briefingOpenChars)
@@ -222,12 +249,16 @@ func (h *hookEnv) assemblePage(content, refreshed string, recent []hindsight.Mem
 	if p.inForceHeading {
 		inForceHeading = instructions.BriefingInForceHeading
 	}
-	f, _, _ := fitSection(inForceHeading, p.inForce, briefingModelChars-oUsed-rUsed)
+	f, _, fKept := fitSection(inForceHeading, p.inForce, briefingModelChars-oUsed-rUsed)
 	var b strings.Builder
 	for _, sec := range [][]string{o, r, f} {
 		for _, l := range sec {
 			b.WriteString("> " + l + "\n")
 		}
 	}
-	return b.String(), items[:rKept]
+	inForce := inForceOf(len(p.inForce), fKept)
+	if inForce == feedback.InForceKept && f[len(f)-1] != p.inForce[fKept-1] {
+		inForce = feedback.InForceCut // its only rule, clipped to the room left
+	}
+	return assembledPage{body: b.String(), items: items[:rKept], inForce: inForce, rules: fKept}
 }

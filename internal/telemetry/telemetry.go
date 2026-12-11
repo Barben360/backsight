@@ -62,6 +62,18 @@ func (w *Writer) ForSession(session string) *Writer {
 	return &Writer{dir: w.dir, common: c, now: w.now}
 }
 
+// ForClient is a Writer whose events name client (a harnessid id) instead
+// of w's: the tick reports sessions of every coding tool. An empty client
+// keeps w's. nil stays nil.
+func (w *Writer) ForClient(client string) *Writer {
+	if w == nil || client == "" {
+		return w
+	}
+	c := w.common
+	c.Client = client
+	return &Writer{dir: w.dir, common: c, now: w.now}
+}
+
 // Failures counts events that could not be written by this Writer.
 func (w *Writer) Failures() int64 { return w.failures.Load() }
 
