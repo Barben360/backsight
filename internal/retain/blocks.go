@@ -329,6 +329,26 @@ type Cursor struct {
 	// cursor kept out for a removed directory (keepGoneOut); the flushes
 	// that follow keep them out too, until the cursor is past them.
 	GoneOut []string `json:"gone_out,omitempty"`
+	// Release: a release (retain resend-failed --release-held) of
+	// records this cursor had passed, until it is past them again.
+	Release *ReleaseMark `json:"release,omitempty"`
+}
+
+// ReleaseMark is a release of held records never sent (ApplyRelease). Its
+// flush rebuilds the cursor from the server (Rewind) and sends Records;
+// up to Last, the last record the rewound cursor had passed, the records
+// neither sent from here nor released stay held, by this flush and those
+// after it until the cursor is past Last: kept out when they ran, they
+// are not judged again by today's rules. They are known by their place in
+// the transcript, not by offset or the sent index, either of which a
+// rewrite or a loss would change.
+type ReleaseMark struct {
+	Rewind  bool     `json:"rewind,omitempty"`
+	Records []string `json:"records"`
+	Last    string   `json:"last"`
+	// end: Last's end offset, read by this flush; the cursor saved past it
+	// drops the mark.
+	end int64
 }
 
 // SplitBase is a document's position on the server: its segment and the

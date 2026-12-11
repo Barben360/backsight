@@ -355,7 +355,7 @@ func TestDoctorNamesASessionAResyncHeldBack(t *testing.T) {
 	c := check(t, f.run(), "resync-held")
 	const ref = "troubleshooting#doctor-a-session-holds-back-turns-of-a-removed-directory"
 	if c.Status != Warn || !strings.HasPrefix(c.Summary, "1 session(s)") || c.Detail != "since 2026-12-07: 01234567" ||
-		!strings.Contains(c.Fix, "--since 2026-12-07 --session <id> --release-held") || !strings.Contains(c.Fix, ref) ||
+		!strings.Contains(c.Fix, "--since 2026-12-07 --session <id> --release-held") || !strings.Contains(c.Fix, "--since 2026-12-07 --release-held --all") || !strings.Contains(c.Fix, "nothing is deleted") || !strings.Contains(c.Fix, ref) ||
 		strings.Index(c.Fix, "--since 2026-12-07 --session <id> --dismiss") <= 0 || strings.Index(c.Fix, "--dismiss") >= strings.Index(c.Fix, "--release-held") {
 		t.Errorf("held: %+v", c)
 	}

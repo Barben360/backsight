@@ -15,6 +15,7 @@ import (
 	"github.com/Barben360/backsight/internal/fsutil"
 	"github.com/Barben360/backsight/internal/hindsight"
 	"github.com/Barben360/backsight/internal/paths"
+	"github.com/Barben360/backsight/internal/state"
 	"github.com/Barben360/backsight/internal/stats"
 	"github.com/Barben360/backsight/internal/transcript"
 )
@@ -30,6 +31,10 @@ import (
 
 // ResendFailed is the reason of such a re-send.
 const ResendFailed = "failed"
+
+// ResendReleased is the reason of a release of held records never sent
+// (Resend.ReleaseOnly): nothing is deleted, they alone go.
+const ResendReleased = "released"
 
 // FailedPages: the pages of failed operations read (100 each, the newest
 // first) to name the sessions to send again; a longer list is cut.
@@ -95,7 +100,11 @@ func (f *Flusher) PlanFailedResends(named, resent, dismissed map[string]time.Tim
 			plan.Held = append(plan.Held, HeldSession{Session: sid, Reason: why})
 			continue
 		}
-		r, held := f.planFailedSession(sid, path, byDoc[sid], prices)
+		// a failure since the last whole re-send or dismissal: only a whole
+		// re-send mends it, a release included
+		failed := f.Failed[sid]
+		whole := !failed.IsZero() && !resent[sid].After(failed) && !dismissed[sid].After(failed)
+		r, held := f.planFailedSession(sid, path, byDoc[sid], prices, whole)
 		switch {
 		case held != "":
 			plan.Held = append(plan.Held, HeldSession{Session: sid, Reason: held})
@@ -109,8 +118,10 @@ func (f *Flusher) PlanFailedResends(named, resent, dismissed map[string]time.Tim
 
 // planFailedSession is the whole re-send of one session: every record its
 // transcript holds that is not kept out, under today's projects. nil when
-// it holds none.
-func (f *Flusher) planFailedSession(sid, path string, docs []hindsight.DocumentItem, prices Prices) (*Resend, string) {
+// it holds none. A release (Release) of a session that needs no whole
+// re-send (whole false) sends its held records alone, deleting nothing,
+// when its cursor can be rewound (releaseOnly).
+func (f *Flusher) planFailedSession(sid, path string, docs []hindsight.DocumentItem, prices Prices, whole bool) (*Resend, string) {
 	recs, _, err := readConversation(f.harnessFor(path), path)
 	if err != nil {
 		return nil, "its transcript cannot be read: " + err.Error()
@@ -119,17 +130,24 @@ func (f *Flusher) planFailedSession(sid, path string, docs []hindsight.DocumentI
 	gone, why, held := f.goneFiledAsBefore(sid, recs, attrs, nil)
 	var release []string
 	if f.Release[sid] {
-		// Those held now (as a resync would hold them without the
-		// release) go under today's rules, unless their project is kept
-		// out today; one held later is not released.
+		// Those held now (as a resync would hold them without any
+		// release, an earlier one not sent yet included) under the
+		// directories named go under today's rules, unless their project
+		// is kept out today; one held later is not released.
 		g := *f
-		g.Release = nil
+		g.Release, g.unreleased = nil, true
 		heldAttrs := g.attribute(sid, recs, attr{})
 		g.keepGoneOut(sid, recs, heldAttrs, func() bool { return true })
 		for _, r := range recs {
-			if heldAttrs[r.End].why == keptOutGone {
+			if heldAttrs[r.End].why == keptOutGone && f.releasedDir(r.CWD) {
 				release = append(release, r.UUID)
 			}
+		}
+		switch {
+		case len(release) == 0 && len(f.ReleaseUnder) > 0:
+			return nil, HeldNoneUnder
+		case len(release) == 0 && !whole:
+			return nil, HeldNoneHeld
 		}
 		if v := f.keepGoneOut(sid, recs, attrs, func() bool { return true }); len(v.today) > 0 {
 			return nil, HeldKeptOutToday + " (" + strings.Join(v.today, "; ") + ")"
@@ -171,6 +189,11 @@ func (f *Flusher) planFailedSession(sid, path string, docs []hindsight.DocumentI
 			return nil, HeldElsewhere
 		}
 	}
+	if f.Release[sid] && !whole {
+		if cur, ok, _ := LoadCursor(f.Dirs.CursorsDir(), sid); ok && state.SameBank(cur.Bank, f.Bank) {
+			return f.releaseOnly(sid, path, recs, attrs, release, prices)
+		}
+	}
 	r := &Resend{Session: sid, Transcript: path, Reason: ResendFailed, Documents: []string{}, Projects: []string{}, Gone: gone, Named: named, Release: release}
 	for _, d := range docs {
 		r.Documents = append(r.Documents, d.ID)
@@ -196,6 +219,41 @@ func (f *Flusher) planFailedSession(sid, path string, docs []hindsight.DocumentI
 	}
 	r.Estimate = EstimateSession(chars, prices)
 	return r, ""
+}
+
+// releaseOnly is the release of session sid's held records release, never
+// sent: they alone go, under today's projects (attrs, the release's), and
+// nothing is deleted.
+func (f *Flusher) releaseOnly(sid, path string, recs []transcript.Record, attrs map[int64]attr, release []string, prices Prices) (*Resend, string) {
+	r := &Resend{Session: sid, Transcript: path, Reason: ResendReleased, Documents: []string{}, Projects: []string{}, Release: release, ReleaseOnly: true}
+	var chars int64
+	for _, rec := range recs {
+		if a := attrs[rec.End]; slices.Contains(release, rec.UUID) && !a.out && !f.headless(rec.Entrypoint) {
+			r.Records++
+			if why := f.addResent(r, a.project); why != "" {
+				return nil, why
+			}
+			for _, t := range rec.Turns {
+				chars += int64(len(t.Content))
+			}
+		}
+	}
+	if r.Records == 0 {
+		return nil, HeldNothing
+	}
+	r.Gone = r.Records
+	r.Estimate = EstimateSession(chars, prices)
+	return r, ""
+}
+
+// releasedDir says whether a release (Release) covers directory dir's held
+// records: it names no directory (ReleaseUnder), or dir is one it names or
+// lies under one.
+func (f *Flusher) releasedDir(dir string) bool {
+	return len(f.ReleaseUnder) == 0 || slices.ContainsFunc(f.ReleaseUnder, func(root string) bool {
+		d, root := filepath.Clean(dir), filepath.Clean(root)
+		return inside(d, strings.TrimSuffix(root, string(filepath.Separator))) || root == string(filepath.Separator)
+	})
 }
 
 // goneFiledAsBefore checks the records of recs whose directory no longer

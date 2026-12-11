@@ -182,7 +182,7 @@ func TestResendFailedSendsAHeldSessionUnderTheProjectNamed(t *testing.T) {
 	home := heldGoneSession(t)
 	d := pathsOf(home)
 	code, out, _ := run(t, "retain", "resend-failed", "--plan")
-	if code != output.OK || !strings.Contains(out, "left alone: session settled (directory gone") || !strings.Contains(out, "--session <id> --release-held sends them under today's rules; --session <id> --project <name>") {
+	if code != output.OK || !strings.Contains(out, "left alone: session settled (directory gone") || !strings.Contains(out, "--session <id> --release-held sends them under today's rules (--release-held --all: every session held, --dir <path>: the turns of that directory); --session <id> --project <name>") {
 		t.Fatalf("held: exit %d\n%s", code, out)
 	}
 	code, out, errOut := run(t, "retain", "resend-failed", "--plan", "--session", "settled", "--project", "ledger")

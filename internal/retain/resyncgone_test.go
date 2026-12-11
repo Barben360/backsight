@@ -779,7 +779,7 @@ func TestAHeldRecordGoesOnlyOnceReleased(t *testing.T) {
 	if _, where := e.resendNamed("alpha"); strings.Contains(fmt.Sprint(where), "PENDINGWORK") {
 		t.Fatalf("--project sent the held record: %v", where)
 	}
-	if p := e.release("s1"); !reflect.DeepEqual(p.Resends[0].Release, []string{"u2"}) {
+	if p := e.release(); !reflect.DeepEqual(p.Resends[0].Release, []string{"u2"}) {
 		t.Errorf("released %v, want the held record alone", p.Resends[0].Release)
 	}
 	if from := e.resendReleased(); !e.sentText(from, "PENDINGWORK") {
@@ -787,11 +787,12 @@ func TestAHeldRecordGoesOnlyOnceReleased(t *testing.T) {
 	}
 }
 
-// release plans the release of session sid's held records, as retain
+// release plans the release of session s1's held records, as retain
 // resend-failed --release-held does, and records the records it
 // releases: the plan, one re-send.
-func (e *env) release(sid string) FailedPlan {
+func (e *env) release() FailedPlan {
 	e.t.Helper()
+	const sid = "s1"
 	e.f.Release = map[string]bool{sid: true}
 	p := e.planFailed(map[string]time.Time{sid: clockAt(12, 0)}, nil)
 	e.f.Release = nil
@@ -862,7 +863,7 @@ func TestTheSurveyKeepsARemovedDirectorysRecordsOut(t *testing.T) {
 // flushes: the index in e.hs.retains its sends start at.
 func (e *env) resendReleased() int {
 	e.t.Helper()
-	p := e.release("s1")
+	p := e.release()
 	if err := e.f.ApplyResendNamed(context.Background(), p.Resends[0]); err != nil {
 		e.t.Fatal(err)
 	}
@@ -900,7 +901,9 @@ func (e *env) loseCursors() {
 }
 
 // What this PC kept out when it ran (a bare uuid in the index, nothing
-// more) is never held for the user to release: a release leaves it out, also once a resync that waited carried it in its
+// more) is never held for the user to release: a release finds nothing
+// held, and one that sends the session again whole (a failure names it
+// too) leaves it out, also once a resync that waited carried it in its
 // cursor's gone_out.
 func TestAReleaseNeverSendsWhatWasKeptOutWhenItRan(t *testing.T) {
 	for _, waits := range []bool{false, true} {
@@ -927,7 +930,13 @@ func TestAReleaseNeverSendsWhatWasKeptOutWhenItRan(t *testing.T) {
 			if e.heldNamed() {
 				t.Error("named as held")
 			}
+			e.f.Release = map[string]bool{"s1": true}
+			if p := e.planFailed(map[string]time.Time{"s1": clockAt(12, 0)}, nil); len(p.Resends) != 0 || len(p.Held) != 1 || p.Held[0].Reason != HeldNoneHeld {
+				t.Errorf("a release with nothing held: %+v", p)
+			}
+			e.f.Release = nil
 			e.loseCursors()
+			e.f.Failed = map[string]time.Time{"s1": clockAt(11, 0)}
 			from := e.resendReleased()
 			e.leaked(from)
 			if !e.sentText(from, "alpha one") {
@@ -1068,7 +1077,8 @@ func TestHandledBeforeSkipsTheForkGuardsLeadingRun(t *testing.T) {
 }
 
 // What this PC kept out when it ran is not sent by naming its removed
-// directory's project, nor by a release made after that.
+// directory's project, nor by a release made after that (of a session a
+// failure names too: sent again whole).
 func TestNamingAProjectMakesNothingKeptOutReleasable(t *testing.T) {
 	e, wt := excludedWorktreeSession(t)
 	expect(t, e.flush("s1", Options{}), Sent, 2, 1)
@@ -1076,6 +1086,7 @@ func TestNamingAProjectMakesNothingKeptOutReleasable(t *testing.T) {
 	from := len(e.hs.retains)
 	e.resendNamed("alpha")
 	e.leaked(from)
+	e.f.Failed = map[string]time.Time{"s1": clockAt(11, 0)}
 	from = e.resendReleased()
 	e.leaked(from)
 	if !e.sentText(from, "alpha one") {

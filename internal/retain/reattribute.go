@@ -87,8 +87,13 @@ type Resend struct {
 	Named map[string]string `json:"named,omitempty"`
 	// Release: the held records of a removed directory the user releases
 	// (retain resend-failed --release-held), by uuid.
-	Release  []string `json:"release,omitempty"`
-	Estimate Estimate `json:"estimate"`
+	Release []string `json:"release,omitempty"`
+	// ReleaseOnly: a release of records never sent; nothing is deleted
+	// (Documents is empty), the cursor is rewound (ApplyRelease) and the
+	// next flush sends the released records alone, holding those the
+	// cursor had passed.
+	ReleaseOnly bool     `json:"release_only,omitempty"`
+	Estimate    Estimate `json:"estimate"`
 }
 
 // Why a session is not judged.
@@ -102,6 +107,11 @@ const (
 	// HeldKeptOutToday: a release of its held records refused, a held
 	// record's project being kept out of memory today.
 	HeldKeptOutToday = "a held record's project is kept out of memory on this PC"
+	// HeldNoneUnder: a release under directories (ReleaseUnder) that none
+	// of its held records ran in.
+	HeldNoneUnder = "no turn it holds back ran under the directories named"
+	// HeldNoneHeld: a release of a session that holds no record back now.
+	HeldNoneHeld = "no turn of it is held back now"
 )
 
 // HeldSession is a session a re-attribution leaves alone, and why.
@@ -710,6 +720,9 @@ func ChangedNothing(err error) bool {
 // having changed nothing, the record is put back as it was; failing after
 // a change, the names stay, as the next flush resyncs the session.
 func (f *Flusher) ApplyResendNamed(ctx context.Context, r Resend) error {
+	if r.ReleaseOnly {
+		return f.ApplyRelease(r)
+	}
 	if len(r.Named) == 0 {
 		return f.ApplyResend(ctx, r)
 	}
@@ -733,6 +746,46 @@ func (f *Flusher) ApplyResendNamed(ctx context.Context, r Resend) error {
 		return fmt.Errorf("%w (and the projects named for it could not be put back as they were: %w)", err, undo)
 	}
 	return err
+}
+
+// ApplyRelease applies a release of held records never sent
+// (Resend.ReleaseOnly), recorded first (RecordReleasedHeld): it deletes
+// nothing, and rewinds the session's cursor (Cursor.Release), so that the
+// next flush rebuilds it from the server and sends them. With no cursor
+// left, that flush rebuilds it anyway. An earlier release's mark, its
+// flush stopped half way or not past the mark yet, adds its records, and
+// the hold reaches the furthest of its last record and the cursor's.
+func (f *Flusher) ApplyRelease(r Resend) error {
+	if err := f.StartedOver(); err != nil {
+		return unchangedError{err}
+	}
+	unlock, err := f.lockSession(r.Session)
+	if err != nil {
+		return unchangedError{err}
+	}
+	defer unlock()
+	cur, ok, err := LoadCursor(f.Dirs.CursorsDir(), r.Session)
+	if err != nil || !ok {
+		return err
+	}
+	m := ReleaseMark{Rewind: true, Last: cur.LastUUID}
+	if cur.Release != nil {
+		recs, _, err := readConversation(f.harnessFor(r.Transcript), r.Transcript)
+		if err != nil {
+			return unchangedError{err}
+		}
+		m.Records = cur.Release.Records
+		if indexOf(recs, cur.Release.Last) > indexOf(recs, m.Last) {
+			m.Last = cur.Release.Last
+		}
+	}
+	for _, u := range r.Release {
+		if !slices.Contains(m.Records, u) {
+			m.Records = append(m.Records, u)
+		}
+	}
+	cur.Release = &m
+	return SaveCursor(f.Dirs.CursorsDir(), r.Session, cur)
 }
 
 // ErrQueued: a re-send waits for the server's queue to empty; nothing was

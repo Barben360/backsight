@@ -275,15 +275,26 @@ func goneDirs(recs []transcript.Record) map[string]bool {
 	return gone
 }
 
-// released says which held records of session sid the user released:
-// every one in this run's plan (Release), else those the record names
-// (read once).
-func (f *Flusher) released(sid string) func(uuid string) bool {
+// released says which held records of session sid (recs, its transcript)
+// the user released: those in this run's plan (Release, under
+// ReleaseUnder), and those the record names (read once).
+func (f *Flusher) released(sid string, recs []transcript.Record) func(uuid string) bool {
+	if f.unreleased {
+		return func(string) bool { return false }
+	}
+	chosen := map[string]bool{}
 	if f.Release[sid] {
-		return func(string) bool { return true }
+		for _, r := range recs {
+			if f.releasedDir(r.CWD) {
+				chosen[r.UUID] = true
+			}
+		}
 	}
 	var recorded map[string]bool
 	return func(u string) bool {
+		if chosen[u] {
+			return true
+		}
 		if recorded == nil {
 			recorded = map[string]bool{}
 			m, _ := ReleasedHeld(f.Dirs.State)
@@ -333,7 +344,7 @@ func (f *Flusher) keepGoneOut(sid string, recs []transcript.Record, attrs map[in
 		_, judged := f.seenFor(seen, r, at)
 		return known && !judged // past the run that saw it
 	}
-	did, free, filed := f.proofs(sid), f.released(sid), f.Attribution.filedTurns(sid)
+	did, free, filed := f.proofs(sid), f.released(sid, recs), f.Attribution.filedTurns(sid)
 	turn := "" // the project the record's turn was filed under, "" unknown
 	for _, r := range recs {
 		if attribution.IsPrompt(r) {

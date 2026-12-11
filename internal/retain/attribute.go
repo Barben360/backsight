@@ -26,6 +26,10 @@ type attr struct {
 	// memory (Flusher.FoldKeptOut). foldDoubt: this PC cannot tell whether
 	// that one is: the record waits, nothing handles it for good.
 	foldedOut, foldDoubt bool
+	// passed: a release holds it, its rewound cursor past it
+	// (Cursor.Release): never sent from here, and not released.
+	// releasing: that release sends it.
+	passed, releasing bool
 }
 
 // attribute names the project of each record of recs, keyed by its End
@@ -89,7 +93,7 @@ func (f *Flusher) attributeNamed(sid string, recs []transcript.Record, prev attr
 	pauses := f.pauses(sid)
 	var name func(string) string // read only once a directory is missing
 	var seen map[string]seenDir  // so is this
-	did, released := f.proofs(sid), f.released(sid)
+	did, released := f.proofs(sid), f.released(sid, recs)
 	// A removed directory's records past the run that saw it are judged
 	// apart.
 	type key struct {

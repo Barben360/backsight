@@ -149,8 +149,9 @@ func TestAnExclusionAddedAfterADirectoryWasSeenKeepsItsTurnsOut(t *testing.T) {
 }
 
 // A directory kept out when a run last saw it stays out once removed,
-// although the exclusion was lifted since, and no release sends its turns.
-// Lifted while it still exists, the next run sees it allowed.
+// although the exclusion was lifted since, and no release sends its turns
+// (one of a session a failure names too: sent again whole). Lifted while
+// it still exists, the next run sees it allowed.
 func TestALiftedExclusionCountsOnlyWhileTheDirectoryExists(t *testing.T) {
 	for _, gone := range []bool{true, false} {
 		t.Run(fmt.Sprintf("lifted once gone %v", gone), func(t *testing.T) {
@@ -170,6 +171,7 @@ func TestALiftedExclusionCountsOnlyWhileTheDirectoryExists(t *testing.T) {
 			if e.sentText(0, "WTWORK") == gone {
 				t.Errorf("sent %v", !gone)
 			}
+			e.f.Failed = map[string]time.Time{"s1": clockAt(11, 0)}
 			if from := e.resendReleased(); e.sentText(from, "WTWORK") == gone {
 				t.Errorf("released: sent %v", !gone)
 			}
