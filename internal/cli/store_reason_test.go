@@ -7,9 +7,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Barben360/backsight/internal/instructions"
 	"github.com/Barben360/backsight/internal/output"
+	"github.com/Barben360/backsight/internal/retain"
 	"github.com/Barben360/backsight/internal/session"
 	"github.com/Barben360/backsight/internal/telemetry"
 	"github.com/Barben360/backsight/internal/testtool"
@@ -316,5 +318,63 @@ func TestACodexPoolSessionGetsTheLine(t *testing.T) {
 		if got := strings.Contains(h.Specific.Context, instructions.PoolStoreLine); got != want {
 			t.Errorf("%s: line %v, want %v\n%s", cwd, got, want, h.Specific.Context)
 		}
+	}
+}
+
+// Every refusal memory_store answers is one a backfill recognises, and will
+// not replay. A failure that refuses nothing is not.
+func TestMemoryStoresRefusalsAreRecognised(t *testing.T) {
+	note := func(kind, project, text string) map[string]any {
+		return map[string]any{"kind": kind, "project": project, "text": text}
+	}
+	exclude := func(t *testing.T, dir string) {
+		appendConfig(t, os.Getenv("HOME"), "[privacy]\nexclude_paths = ["+testtool.TOMLStr(dir)+"]")
+	}
+	pause := func(sid string) func(*testing.T, string) {
+		return func(_ *testing.T, home string) {
+			_ = sessions(home).Update(sid, func(st *session.State) error { st.SetPaused(true, time.Now()); return nil })
+		}
+	}
+	live := func(cwd, project string) func(*testing.T, string) {
+		return func(_ *testing.T, home string) {
+			_ = session.WriteLive(pathsOf(home).SessionsDir(), 4848, session.Live{SessionID: "S", Cwd: filepath.Join(home, cwd), Project: project, At: time.Now()})
+		}
+	}
+	for name, c := range map[string]struct {
+		setUp func(t *testing.T, home string)
+		args  map[string]any
+		want  string // the telemetry reason
+		not   bool   // a failure, no refusal of the note
+	}{
+		"kind":      {nil, note("idea", "billing", "Keep 16."), telemetry.StoreReasonKind, false},
+		"empty":     {nil, note("lesson", "billing", "  "), telemetry.StoreReasonEmpty, false},
+		"project":   {nil, note("lesson", "bill\ning", "Keep 16."), telemetry.StoreReasonProject, false},
+		"secret":    {nil, note("lesson", "billing", "The CI token is ghp_"+"a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8."), telemetry.StoreReasonSecret, false},
+		"paused":    {pause("S"), note("lesson", "billing", "Keep 16."), telemetry.StoreReasonPaused, false},
+		"directory": {func(t *testing.T, home string) { exclude(t, filepath.Join(home, "proj")) }, note("lesson", "", "Keep 16."), telemetry.StoreReasonExcluded, false},
+		"by name": {func(t *testing.T, home string) { exclude(t, putDir(t, filepath.Join(home, "src", "billing"), "")) },
+			note("lesson", "billing", "Keep 16."), telemetry.StoreReasonExcluded, false},
+		"no project": {live("", "transverse"), note("lesson", "", "Keep 16."), telemetry.StoreReasonNoProject, false},
+		"a pause it cannot place": {func(t *testing.T, home string) { mcpParentPID = 4949; pause("other")(t, home) },
+			note("lesson", "billing", "Keep 16."), telemetry.StoreReasonPauseOpen, false},
+		"outbox": {func(t *testing.T, home string) {
+			appendConfig(t, home, "[hooks]\noutbox_warn_mb = 1\noutbox_max_mb = 1\n")
+			_ = os.MkdirAll(pathsOf(home).OutboxDir(), 0o700)
+			_ = os.WriteFile(filepath.Join(pathsOf(home).OutboxDir(), "notes.jsonl"), []byte(strings.Repeat("x", 1<<20)), 0o600)
+		}, note("lesson", "billing", "Keep 16."), telemetry.StoreReasonOutbox, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, home := creditSession(t)
+			if c.setUp != nil {
+				c.setUp(t, home)
+			}
+			out, isErr := call(t, mcpConnect(t, home), "memory_store", c.args)
+			if !isErr || retain.Refused(out) == c.not {
+				t.Errorf("error %v, recognised %v: %s", isErr, retain.Refused(out), out)
+			}
+			if got := storeReasons(t, home); !slices.Equal(got, []string{c.want}) {
+				t.Errorf("reasons %q, want %s", got, c.want)
+			}
+		})
 	}
 }

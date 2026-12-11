@@ -217,13 +217,50 @@ func TestAResyncKeepsOutTurnsWhoseProjectTodayIsKeptOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	today := e.f.attribute("s1", recs, attr{})[recs[1].End].project
-	e.f.ProjectKeptOut = func(p string) (bool, string) { return p == today, "excluded" }
+	e.f.namesOut = map[string]nameOut{today: {out: true, why: "excluded"}}
 	from := len(e.hs.retains)
 	if r := e.flush("s1", Options{}); r.Status != Sent {
 		t.Fatalf("the resync: %+v", r)
 	}
 	if e.sentText(from, "CSV quoting") || e.sentText(from, "fix the export") || e.heldNamed() {
 		t.Errorf("project %s kept out today: sent %+v, named %v", today, e.hs.retains[from:], e.heldNamed())
+	}
+}
+
+// When this PC's record of its projects cannot be listed, no name is known
+// to be free: a removed worktree's turns, sent before or not, wait, the
+// session named for doctor, and no release sends them.
+func TestAResyncHoldsARemovedWorktreeWhileNoNameCanBeChecked(t *testing.T) {
+	e, snap := removedWorktreeSession(t)
+	e.loseTurns()
+	if err := os.WriteFile(e.f.Attribution.Dir, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.restoredTo(snap, clockAt(11, 30), clockAt(12, 30))
+	from := len(e.hs.retains)
+	e.flush("s1", Options{})
+	if e.sentText(from, "CSV quoting") || e.sentText(from, "fix the export") || !e.heldNamed() {
+		t.Errorf("sent %+v, named %v", e.hs.retains[from:], e.heldNamed())
+	}
+
+	e = pendingWorktreeHeld(t)
+	e.f.namesOut = map[string]nameOut{"alpha": {out: true, unsure: true, why: "its record cannot be read"}}
+	e.f.Release = map[string]bool{"s1": true}
+	p := e.planFailed(map[string]time.Time{"s1": clockAt(12, 0)}, nil)
+	if len(p.Resends) != 0 || len(p.Held) != 1 || !strings.Contains(p.Held[0].Reason, "its record cannot be read") {
+		t.Errorf("the plan of a release: %+v", p)
+	}
+}
+
+// The transverse pool is not kept out by its name, whatever directory of
+// it is excluded: its directories are judged by their path.
+func TestTheTransversePoolIsNotKeptOutByName(t *testing.T) {
+	e := newEnv(t)
+	e.attributed()
+	pool, other := e.ownRepo("pool", ""), e.ownRepo("other", "")
+	e.f.Exclude, e.f.Attribution.Transverse = []string{pool, other}, []string{"pool"}
+	if e.f.nameKeptOut("pool").out || !e.f.nameKeptOut("other").out {
+		t.Errorf("pool %+v, other %+v", e.f.nameKeptOut("pool"), e.f.nameKeptOut("other"))
 	}
 }
 
@@ -715,7 +752,7 @@ func (e *env) release(sid string) FailedPlan {
 // memory today: the plan holds the session, saying so.
 func TestAReleaseIsRefusedForAProjectKeptOutToday(t *testing.T) {
 	e := pendingWorktreeHeld(t)
-	e.f.ProjectKeptOut = func(p string) (bool, string) { return p == "alpha", "excluded" }
+	e.f.namesOut = map[string]nameOut{"alpha": {out: true, why: "excluded"}}
 	e.f.Release = map[string]bool{"s1": true}
 	p := e.planFailed(map[string]time.Time{"s1": clockAt(12, 0)}, nil)
 	e.f.Release = nil

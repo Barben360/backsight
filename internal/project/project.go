@@ -324,6 +324,37 @@ func (r *Resolver) Root(cwd string) string {
 	return filepath.Clean(cwd)
 }
 
+// NameRoot is the directory cwd's project is named from, which an
+// exclusion must cover to keep the project itself out (a subdirectory or
+// one worktree of it excluded does not): the topmost directory from cwd up
+// with the same strong name, a linked worktree giving its main checkout
+// when that has the name too (a repository whose git directory is set apart
+// has no other checkout). A weak name is cwd's alone.
+func (r *Resolver) NameRoot(cwd string) string {
+	dir := filepath.Clean(cwd)
+	name, strong := r.Named(dir)
+	if !strong {
+		return dir
+	}
+	for up := filepath.Dir(dir); up != filepath.Dir(up); up = filepath.Dir(up) {
+		if n, s := r.Named(up); !s || n != name {
+			break
+		}
+		dir = up
+	}
+	if g := r.git(dir); g.main != "" && !gitApart(dir) && fsutil.Normal(resolved(dir)) == fsutil.Normal(resolved(g.top)) && r.Project(g.main) == name {
+		return g.main
+	}
+	return dir
+}
+
+// gitApart: top's .git is a file that points to a git directory of its own
+// (git init --separate-git-dir), not into another checkout's worktrees/.
+func gitApart(top string) bool {
+	raw, err := os.ReadFile(filepath.Join(top, ".git"))
+	return err == nil && !strings.Contains(filepath.ToSlash(string(raw)), "/worktrees/")
+}
+
 // OptedOut reports whether sessions in cwd must not be retained, and why.
 // An unreadable .backsight.toml, or no directory at all, fails closed.
 func (r *Resolver) OptedOut(cwd string, exclude []string) (bool, string) {

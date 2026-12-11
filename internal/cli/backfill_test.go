@@ -880,3 +880,61 @@ func TestBackfillSpanningConnectLeavesTheNewQueue(t *testing.T) {
 		t.Errorf("a run after connect: %+v %v, state %+v, %d retained", res, err, st.Backfill, retained.Load())
 	}
 }
+
+// saveLine is memory_store's call id, in session s1 run in billing, and its
+// answer, as Claude Code writes them.
+func saveLine(home, id, project, text, answer string, refused bool) string {
+	at := `"sessionId":"s1","cwd":"` + testtool.JSONPath(filepath.Join(home, "billing")) + `","timestamp":"2026-09-20T09:00:00Z"`
+	return `{"type":"assistant","uuid":"a-` + id + `",` + at + `,"message":{"role":"assistant","content":[{"type":"tool_use","id":"` + id + `","name":"mcp__plugin_backsight_memory__memory_store","input":{"kind":"lesson","project":"` + project + `","text":"` + text + `"}}]}}` + "\n" +
+		`{"type":"user","uuid":"r-` + id + `",` + at + `,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"` + id + `","content":"` + answer + `","is_error":` + strconv.FormatBool(refused) + `}]}}` + "\n"
+}
+
+// A note memory_store refused never leaves through the past sessions: the
+// plan does not count it and neither backfill nor the tick that continues
+// a queued one sends it. A note whose project was kept out since is left
+// too; one queued while the server was down, or whose call was cut, goes out.
+func TestBackfillSendsNoRefusedNote(t *testing.T) {
+	for name, send := range map[string]func(t *testing.T){
+		"retain backfill": func(t *testing.T) { run(t, "retain", "backfill") },
+		"jobs tick": func(t *testing.T) {
+			run(t, "retain", "backfill", "--queue")
+			run(t, "jobs", "tick")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home := devInstall(t, true)
+			pointAt(t, home, fakeHindsight(t))
+			fastBackfill(t)
+			oldSession(t, home, "s1", time.Date(2026, 9, 20, 9, 0, 0, 0, time.UTC), false)
+			recordLaunch(t, home, "o1", "secret", putDir(t, filepath.Join(home, "src", "secret"), "retain = false\n"))
+			p := filepath.Join(home, ".claude", "projects", "-home-u-billing", "s1.jsonl")
+			fh, err := os.OpenFile(p, os.O_APPEND|os.O_WRONLY, 0o600)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _ = fh.WriteString(saveLine(home, "t1", "gone", "REFUSED-THEN", "project gone is excluded from memory (privacy.exclude_paths contains /src/gone): nothing stored", true) +
+				saveLine(home, "t2", "secret", "KEPT-OUT-SINCE", "stored (lesson, project secret) note:x", false) +
+				saveLine(home, "t3", "shop", "QUEUED-THEN", "queued (lesson, project shop) note:y", false) +
+				saveLine(home, "t4", "shop", "CUT-THEN", "MCP error -32000: Connection closed", true))
+			_ = fh.Close()
+			_, out, _ := run(t, "retain", "backfill", "--plan", "--json")
+			var env struct {
+				Data backfillResult `json:"data"`
+			}
+			_ = json.Unmarshal([]byte(out), &env)
+			if env.Data.Plan.Notes != 2 {
+				t.Errorf("the plan counts %d notes, want 2\n%s", env.Data.Plan.Notes, out)
+			}
+			send(t)
+			var notes []string
+			for i, tags := range retainedTags {
+				if strings.Contains(tags, "source:note") {
+					notes = append(notes, retainedContents[i])
+				}
+			}
+			if len(notes) != 2 || !strings.Contains(strings.Join(notes, " "), "QUEUED-THEN") || !strings.Contains(strings.Join(notes, " "), "CUT-THEN") {
+				t.Errorf("notes sent: %q", notes)
+			}
+		})
+	}
+}

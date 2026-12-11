@@ -232,7 +232,9 @@ func (f *Flusher) UnsentSessions(files []string) []string {
 // either from records a purge deleted, nor a save whose note was purged
 // (its document, or the same text stored live under another id); with
 // tombstones that cannot be read, none at
-// all: a purge must not come back through a replay.
+// all: a purge must not come back through a replay. Nor a save refused when
+// it was made, nor one naming another project than its record's that is
+// kept out of memory now (ProjectKeptOut), as memory_store refuses it.
 func (f *Flusher) Notes(sid string, recs []transcript.Record) []Note {
 	tombs, err := f.tombstones()
 	if err != nil {
@@ -245,9 +247,40 @@ func (f *Flusher) Notes(sid string, recs []transcript.Record) []Note {
 		return a.project, !a.out && !gone[r.UUID]
 	})
 	return slices.DeleteFunc(notes, func(n Note) bool {
+		if n.replay.refused || n.replay.named != "" && f.nameKeptOut(n.replay.named).out {
+			return true
+		}
 		h := ContentHash(n.Content)
 		return slices.ContainsFunc(tombs, func(t state.Tombstone) bool { return t.Document == n.DocumentID || t.ContentSHA256 == h })
 	})
+}
+
+// nameOut is whether a project is kept out of memory, by its name, and
+// why; unsure: this PC's record of its directories cannot be read.
+type nameOut struct {
+	out, unsure bool
+	why         string
+}
+
+// nameKeptOut is ProjectKeptOut for a project a saved note names, or one a
+// removed directory's records go under, asked once per name in a run. The
+// transverse pool never is: its directories are judged by their path.
+func (f *Flusher) nameKeptOut(proj string) nameOut {
+	if f.Attribution.transverse(proj) {
+		return nameOut{}
+	}
+	n, ok := f.namesOut[proj]
+	if !ok {
+		a := Attributor{Resolver: f.Resolver, Exclude: f.Exclude, Dir: f.Dirs.AttributionDir()}
+		var err error
+		n.out, n.why, err = a.projectKeptOut(proj, f.Dirs.FamiliesFile())
+		n.unsure = err != nil
+		if f.namesOut == nil {
+			f.namesOut = map[string]nameOut{}
+		}
+		f.namesOut[proj] = n
+	}
+	return n
 }
 
 // purgedRecords are the uuids of recs (a whole transcript) that a purge

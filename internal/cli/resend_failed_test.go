@@ -413,6 +413,8 @@ func TestResendFailedRefusesBadSessionFlags(t *testing.T) {
 		"not a session":       {[]string{"--session", "../x", "--dismiss"}, output.Usage},
 		"a session not named": {[]string{"--session", "other", "--dismiss"}, output.Usage},
 		"kept-out project":    {[]string{"--session", "settled", "--project", "secret", "--answer", "resend=yes"}, output.Blocked},
+		"an excluded parent":  {[]string{"--session", "settled", "--project", "acme", "--answer", "resend=yes"}, output.Blocked},
+		"retain = false":      {[]string{"--session", "settled", "--project", "vault", "--answer", "resend=yes"}, output.Blocked},
 	}
 	cfg := pathsOf(home).ConfigFile()
 	raw, err := os.ReadFile(cfg)
@@ -421,6 +423,8 @@ func TestResendFailedRefusesBadSessionFlags(t *testing.T) {
 	}
 	secret := filepath.Join(home, "secret")
 	_ = os.MkdirAll(secret, 0o700)
+	recordRoot(t, home, "s9", "vault", putDir(t, filepath.Join(home, "src", "vault"), "retain = false\n"))
+	recordRoot(t, home, "s8", "acme", putDir(t, filepath.Join(secret, "acme"), ""))
 	put(cfg, string(raw)+"\n[privacy]\nexclude_paths = ["+testtool.TOMLStr(secret)+"]\n")
 	for name, c := range cases {
 		code, out, errOut := run(t, append([]string{"retain", "resend-failed"}, c.args...)...)

@@ -143,8 +143,7 @@ func (f *Flusher) reportGoneKept(sid, agent, cwd string) bool {
 	}
 	e, known := f.Attribution.loadAgent(sid, agent)
 	return known && !slices.ContainsFunc([]string{f.Resolver.Project(cwd), f.Attribution.ReportProject(e)}, func(p string) bool {
-		out, _ := f.projectKeptOut(p)
-		return out
+		return f.nameKeptOut(p).out
 	})
 }
 

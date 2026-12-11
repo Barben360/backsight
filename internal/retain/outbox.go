@@ -57,6 +57,9 @@ type Note struct {
 	// document's metadata.
 	Replaces []string `json:"replaces,omitempty"`
 	Evidence string   `json:"evidence,omitempty"`
+	// replay is what NotesFromRecords read beside the note (Flusher.Notes
+	// decides on it); never kept.
+	replay noteReplay
 	// HarnessTag: the harness: tag of the harness the note came from, as
 	// its adapter gave it; "" (a note queued before harnesses had tags, or
 	// from a shell) is Claude Code's.

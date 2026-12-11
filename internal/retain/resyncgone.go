@@ -15,7 +15,6 @@ import (
 	"github.com/Barben360/backsight/internal/config"
 	"github.com/Barben360/backsight/internal/fsutil"
 	"github.com/Barben360/backsight/internal/paths"
-	"github.com/Barben360/backsight/internal/project"
 	"github.com/Barben360/backsight/internal/state"
 	"github.com/Barben360/backsight/internal/transcript"
 )
@@ -118,32 +117,6 @@ func lockedUpdate[V any](stateDir, path string, change func(map[string]V)) error
 		return err
 	}
 	return fsutil.WriteAtomic(path, raw, 0o600)
-}
-
-// ExcludedProject says whether project p is the project of a directory
-// privacy.exclude_paths lists (exclude), as res names it, and which entry.
-func ExcludedProject(res *project.Resolver, exclude []string, p string) (bool, string) {
-	for _, e := range exclude {
-		dir := e
-		switch {
-		case e == "~":
-			dir = res.Home()
-		case strings.HasPrefix(e, "~/"):
-			dir = filepath.Join(res.Home(), e[2:])
-		}
-		if res.Project(dir) == p {
-			return true, "privacy.exclude_paths contains " + e
-		}
-	}
-	return false, ""
-}
-
-// projectKeptOut is Flusher.ProjectKeptOut, else ExcludedProject.
-func (f *Flusher) projectKeptOut(p string) (bool, string) {
-	if f.ProjectKeptOut != nil {
-		return f.ProjectKeptOut(p)
-	}
-	return ExcludedProject(f.Resolver, f.Exclude, p)
 }
 
 // heldKey indexes a record held for a removed directory (sendRuns): its
@@ -321,8 +294,8 @@ func (f *Flusher) released(sid string) func(uuid string) bool {
 const keptOutBefore = "a removed directory's record this PC kept out when it ran"
 
 // goneVerdict is what keepGoneOut did: the records it kept out, by End,
-// those among them held for want of proof, and the projects kept out
-// today that unproven records would go under, with why.
+// those among them held for want of proof, and why unproven records cannot
+// go under their projects today (kept out, or their names not checkable).
 type goneVerdict struct {
 	out, held map[int64]bool
 	today     []string
@@ -350,7 +323,7 @@ func (f *Flusher) keepGoneOut(sid string, recs []transcript.Record, attrs map[in
 		if !gone[r.CWD] || a.out || f.headless(r.Entrypoint) {
 			continue
 		}
-		p, why := did(r.UUID), ""
+		p, why, unsure := did(r.UUID), "", ""
 		switch {
 		case p == wasOut:
 			why = keptOutBefore
@@ -359,16 +332,23 @@ func (f *Flusher) keepGoneOut(sid string, recs []transcript.Record, attrs map[in
 		default:
 			for _, name := range []string{a.project, turn} {
 				if _, ok := today[name]; !ok && name != "" {
-					if out, by := f.projectKeptOut(name); out {
-						today[name] = "the project of a removed directory's record, " + name + ", is kept out of memory on this PC (" + by + ")"
-					} else {
+					switch n := f.nameKeptOut(name); {
+					case n.unsure:
+						unsure = n.why
+					case n.out:
+						today[name] = "the project of a removed directory's record, " + name + ", is kept out of memory on this PC (" + n.why + ")"
+					default:
 						today[name] = ""
 					}
 				}
 				why = cmpOr(why, today[name])
 			}
-			if why != "" && p == unproven && !slices.Contains(v.today, why) {
-				v.today = append(v.today, why)
+			reason := why
+			if why == "" && unsure != "" {
+				why, reason, v.held[r.End] = keptOutGone, unsure, true
+			}
+			if why != "" && p == unproven && !slices.Contains(v.today, reason) {
+				v.today = append(v.today, reason)
 			}
 		}
 		if why != "" {

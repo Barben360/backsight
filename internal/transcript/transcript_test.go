@@ -318,3 +318,29 @@ func TestMetadataRecordsOfNovember2026AreKnown(t *testing.T) {
 		t.Errorf("unknown: %v", got)
 	}
 }
+
+// A tool call answered with an error keeps the answer's start, whatever
+// comes between and whether it is a string or blocks; one answered without,
+// or not at all, keeps none.
+func TestToolCallsKeepTheirError(t *testing.T) {
+	use := func(id string) string {
+		return `{"type":"assistant","uuid":"a-` + id + `","message":{"role":"assistant","content":[{"type":"tool_use","id":"` + id + `","name":"memory_store","input":{"text":"x"}}]}}` + "\n"
+	}
+	result := func(id, content, isError string) string {
+		return `{"type":"user","uuid":"r-` + id + `","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"` + id + `","content":` + content + isError + `}]}}` + "\n"
+	}
+	recs, _, err := Read(strings.NewReader(use("string")+use("stored")+use("blocks")+use("long")+use("false")+use("none")+
+		result("blocks", `[{"type":"text","text":"no"},{"type":"text","text":"way"}]`, `,"is_error":true`)+
+		result("stored", `"stored"`, "")+result("false", `"stored"`, `,"is_error":false`)+
+		result("long", `"`+strings.Repeat("y", maxError+9)+`"`, `,"is_error":true`)+
+		result("string", `"refused"`, `,"is_error":true`)), 0)
+	if err != nil || len(recs) != 6 {
+		t.Fatalf("%d records, %v", len(recs), err)
+	}
+	want := map[string]string{"string": "refused", "blocks": "no\nway", "long": strings.Repeat("y", maxError)}
+	for _, r := range recs {
+		if tu := r.Tools[0]; tu.Error != want[tu.ID] {
+			t.Errorf("%s: error %q", tu.ID, tu.Error)
+		}
+	}
+}

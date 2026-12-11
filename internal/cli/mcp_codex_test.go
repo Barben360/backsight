@@ -315,7 +315,7 @@ func TestACodexCallWithoutItsSessionFailsClosed(t *testing.T) {
 		_ = sessions(home).Update("other", func(st *session.State) error { st.SetPaused(paused, time.Now()); return nil })
 		for name, meta := range map[string]map[string]any{"no _meta": nil, "a bad id": bad, "an excluded workspace": excluded} {
 			out, isErr := callMeta(t, cs, meta, "memory_store", map[string]any{"kind": "decision", "text": "Decision (2026-11-11): keep 16."})
-			if !isErr || !strings.Contains(out, "not stored") && !strings.Contains(out, "nothing stored") {
+			if !isErr || !retain.Refused(out) {
 				t.Errorf("%s, paused %v: %v %s", name, paused, isErr, out)
 			}
 			if name == "an excluded workspace" && !strings.Contains(out, "excluded from memory") {

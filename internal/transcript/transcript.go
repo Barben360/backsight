@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -43,6 +44,10 @@ type ToolUse struct {
 	ID    string
 	Name  string
 	Input map[string]json.RawMessage
+	// Error is the start of its answer, read later in the same file, when
+	// that is an error; from a harness that marks none, what a
+	// memory_store call was answered.
+	Error string
 }
 
 // Known are the record types Claude Code writes besides user and assistant
@@ -202,11 +207,69 @@ func readRecords(r io.Reader, from int64, sidechain bool) ([]Record, Stats, erro
 		}
 		prevTS = ts
 		turns, tools := normalise(rr, ts)
+		if rr.Type == "user" {
+			markErrors(recs, rr.Message)
+		}
 		if len(turns) == 0 {
 			continue
 		}
 		recs = append(recs, Record{UUID: rr.UUID, SessionID: rr.SessionID, CWD: rr.CWD, Entrypoint: rr.Entrypoint, Timestamp: ts,
 			Start: start, End: off, Turns: turns, Tools: tools})
+	}
+}
+
+// markErrors marks the tool calls of recs that a user message answers with
+// an error.
+func markErrors(recs []Record, message json.RawMessage) {
+	if !bytes.Contains(message, []byte(`"is_error"`)) {
+		return
+	}
+	var msg struct {
+		Content []struct {
+			Type      string          `json:"type"`
+			ToolUseID string          `json:"tool_use_id"`
+			IsError   bool            `json:"is_error"`
+			Content   json.RawMessage `json:"content"`
+		} `json:"content"`
+	}
+	if json.Unmarshal(message, &msg) != nil {
+		return
+	}
+	for _, b := range msg.Content {
+		if b.Type == "tool_result" && b.IsError {
+			SetError(recs, b.ToolUseID, resultText(b.Content))
+		}
+	}
+}
+
+// resultText is a tool result's text: a string, or its text blocks.
+func resultText(content json.RawMessage) string {
+	var s string
+	if json.Unmarshal(content, &s) == nil {
+		return s
+	}
+	var blocks []block
+	_ = json.Unmarshal(content, &blocks)
+	var texts []string
+	for _, b := range blocks {
+		if b.Type == "text" {
+			texts = append(texts, b.Text)
+		}
+	}
+	return strings.Join(texts, "\n")
+}
+
+// maxError bounds the part of an answer a record keeps, in bytes.
+const maxError = 4096
+
+// SetError gives the tool call id of recs its answer: a result follows its
+// call closely, so it is looked for from the end.
+func SetError(recs []Record, id, answer string) {
+	for i := len(recs) - 1; i >= 0 && id != ""; i-- {
+		if j := slices.IndexFunc(recs[i].Tools, func(t ToolUse) bool { return t.ID == id }); j >= 0 {
+			recs[i].Tools[j].Error = strings.Clone(answer[:min(len(answer), maxError)])
+			return
+		}
 	}
 }
 

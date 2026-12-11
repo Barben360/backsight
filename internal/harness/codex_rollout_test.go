@@ -742,3 +742,35 @@ func fixtureRolloutBytes(name string) []byte {
 	raw, _ := os.ReadFile(filepath.Join("..", "testdata", "codex", "0.167.0", "rollouts", name))
 	return raw
 }
+
+// A rollout marks no error: what backsight's own memory_store answered is
+// kept, without Codex's line before it. Another server's tool of the same
+// name, and another tool of backsight's, keep none.
+func TestCodexKeepsWhatMemoryStoreAnswered(t *testing.T) {
+	item := func(payload map[string]any) string {
+		raw, _ := json.Marshal(map[string]any{"timestamp": "2026-11-10T10:00:00Z", "type": "response_item", "payload": payload})
+		return string(raw) + "\n"
+	}
+	call := func(id, server, tool string, output any) string {
+		return item(map[string]any{"type": "function_call", "call_id": id, "namespace": "mcp__" + server, "name": tool, "arguments": `{"text":"x"}`}) +
+			item(map[string]any{"type": "function_call_output", "call_id": id, "output": output})
+	}
+	blocks := func(text string) []any {
+		return []any{map[string]any{"type": "input_text", "text": "Wall time: 0.3923 seconds\nOutput:"}, map[string]any{"type": "input_text", "text": text}}
+	}
+	in := call("blocks", CodexServer, "memory_store", blocks("empty text")) +
+		call("string", CodexServer, "memory_store", "Wall time: 0.1 seconds\nOutput:\nempty text") +
+		call("bare", CodexServer, "memory_store", "tool call timed out") +
+		call("other server", "notes", "memory_store", blocks("empty text")) +
+		call("other tool", CodexServer, "memory_search", blocks("nothing in memory"))
+	recs, _, err := Codex{}.ReadConversation(strings.NewReader(in), 0)
+	if err != nil || len(recs) != 5 {
+		t.Fatalf("%d records, %v", len(recs), err)
+	}
+	want := map[string]string{"blocks": "empty text", "string": "empty text", "bare": "tool call timed out"}
+	for _, r := range recs {
+		if tu := r.Tools[0]; tu.Error != want[tu.ID] {
+			t.Errorf("%s: %q", tu.ID, tu.Error)
+		}
+	}
+}
