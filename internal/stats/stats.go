@@ -329,6 +329,19 @@ type Report struct {
 			Shows   int `json:"shows"`
 			Credits int `json:"credits"`
 		} `json:"imported"`
+		// BelowFloor: from the feedback journal (the caller sets it),
+		// issue 401, to tune the prompt recall's floor on evidence. In
+		// the turns whose prompt recall's floor cut candidates (a
+		// below_floor record): the memories used after a search (a used
+		// or confirmed credit of a memory a memory_search of the same
+		// turn had shown, each once per turn), and how many of them were
+		// among the cut candidates the turn recorded (its 3 best), by
+		// score band ("0.4-0.5").
+		BelowFloor struct {
+			UsedAfterSearch int            `json:"used_after_search"`
+			AmongCut        int            `json:"among_cut"`
+			Bands           map[string]int `json:"bands"`
+		} `json:"below_floor"`
 		// CrossProject: the memories a session of another project
 		// retired or hid in the window, from the feedback journal (the
 		// caller sets it), for the user to review and undo.
@@ -366,6 +379,7 @@ func Compute(events []Event, from, to time.Time) Report {
 	r.Prompts.Skips, r.Turns.Credit, r.Prompts.ByLang, r.Prompts.ByInjected = map[string]int{}, map[string]int{}, map[string][2]int{}, map[int]int{}
 	r.Gate, r.Tools, r.Live, r.Retains, r.HookFailures, r.Unknown = map[string]int{}, map[string]int{}, map[string]int{}, map[string]int{}, map[string]int{}, map[string]int{}
 	r.Feedback.Checks, r.Feedback.Verdicts, r.Feedback.Flags = map[string]int{}, map[string]int{}, map[string]int{}
+	r.Feedback.BelowFloor.Bands = map[string]int{}
 	searched, stored, bySearch := map[turn]bool{}, map[turn]bool{}, map[turn]bool{}
 	returned := map[string]map[string]time.Time{} // session → memory id → first time a tool returned it
 	for _, e := range events {

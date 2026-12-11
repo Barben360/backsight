@@ -42,7 +42,17 @@ type Prompt struct {
 	// (Skipped, recall.prompt_skip_kinds).
 	Moved   int `json:"moved,omitempty"`
 	Skipped int `json:"skipped,omitempty"`
+	// What the reranker floors cut (issue 401): the best score among the
+	// candidates they cut (BestBelow) and how many of those scored at
+	// least NearFloorFrom (NearFloor); absent when nothing was cut.
+	BestBelow float64 `json:"best_below,omitempty"`
+	NearFloor int     `json:"near_floor,omitempty"`
 }
+
+// NearFloorFrom is the lower end of the band under the floor that the
+// prompt event counts (Prompt.NearFloor): the candidates in
+// [NearFloorFrom, floor).
+const NearFloorFrom = 0.3
 
 // Store is one backsight store or memory_store call: saved, updated (the
 // note replaces memories) or refused. Kind is the note kind, empty when

@@ -940,3 +940,53 @@ func TestSearchShownKindsAreKnownOrNil(t *testing.T) {
 		t.Errorf("ShownKinds reached the JSON output: %s", js)
 	}
 }
+
+// The candidates the floors cut stay in the result, best first (issue
+// 401): ids and scores from the answers the search already had, never a
+// hit, never another call. A candidate one scope cut and another kept is
+// a hit, not a cut one; one cut twice is listed once, at its better score
+// whichever answer brought it; one hidden on this machine or of a kind
+// the search leaves out could never have been returned: not listed.
+func TestSearchKeepsTheCandidatesTheFloorsCut(t *testing.T) {
+	f := &fakeBank{scopes: map[string][]hit{
+		own: {{"ok", "over the floor", "billing", 0.7}, {"near", "just under", "billing", 0.45}, {"low", "far under", "billing", 0.12},
+			{"later", "better in the second answer", "billing", 0.31}, {"split", "kept here", "billing", 0.55}, {"hidden", "hidden here", "billing", 0.4}},
+		"": {{"ok", "over the floor", "billing", 0.7}, {"near", "just under", "billing", 0.42}, {"far", "another project", "infra", 0.55},
+			{"farok", "another project, strong", "infra", 0.65}, {"later", "better in the second answer", "billing", 0.38}, {"split", "cut here", "billing", 0.45}},
+	}}
+	e := engine(t, f)
+	var asked []string
+	e.Adjust = func(ids []string) map[string]Adjustment {
+		asked = append(asked, strings.Join(ids, ","))
+		return map[string]Adjustment{"hidden": {Hidden: true}}
+	}
+	res := e.Search(context.Background(), Query{Queries: []string{"q"}, Current: "billing", MinReranker: 0.5, GlobalMinReranker: 0.6})
+	if hitIDs(res.Hits) != "ok,farok,split" {
+		t.Fatalf("hits %+v", res.Hits)
+	}
+	want := []Candidate{{ID: "far", Reranker: 0.55}, {ID: "near", Reranker: 0.45}, {ID: "later", Reranker: 0.38}, {ID: "low", Reranker: 0.12}}
+	if !slices.Equal(res.Below, want) {
+		t.Errorf("below %+v, want %+v", res.Below, want)
+	}
+	if len(f.requests) != 2 {
+		t.Errorf("%d calls, want one per scope", len(f.requests))
+	}
+	if !slices.Equal(asked, []string{"far,farok,hidden,later,low,near,ok,split"}) {
+		t.Errorf("Adjust asked %q, want once with the hits and the cut candidates", asked)
+	}
+	raw, _ := json.Marshal(res)
+	if strings.Contains(string(raw), "near") {
+		t.Errorf("the cut candidates are no part of the result's JSON: %s", raw)
+	}
+	// A kind the search leaves out is no candidate either.
+	res = ranked(t, 0, Query{MinReranker: 0.5, SkipKinds: []string{"state"}},
+		obs{"over", "x", 0.7, "", nil}, obs{"state", "x", 0.45, "", []string{"state"}}, obs{"decision", "x", 0.44, "", []string{"decision"}})
+	if !slices.Equal(res.Below, []Candidate{{ID: "decision", Reranker: 0.44}}) {
+		t.Errorf("with a skipped kind, below %+v", res.Below)
+	}
+	// Without a floor nothing is cut.
+	res = engine(t, f).Search(context.Background(), Query{Queries: []string{"q"}, Current: "billing"})
+	if len(res.Below) != 0 {
+		t.Errorf("no floor, below %+v", res.Below)
+	}
+}

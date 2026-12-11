@@ -18,6 +18,7 @@ Credits      turns with memories shown: declared 1, after a block 0, undeclared 
 Retirements  0 raw fact(s) invalidated on the server (0 verdict(s) the server refused halfway), 0 observation(s) hidden on this machine
 Ledger       settled 4 live shows: 1 credits, 1 confident misses (33% of uncredited), 0 unknown, 0 late; imported 0 shows of earlier history (0 credits); honesty flags: none
 Boost        changed the shown set of 1 of 1 prompt recalls (100%) and 0 of 1 searches (0%)
+Floor cuts   in turns whose prompt recall cut candidates under its floor, 0 of 0 (-) memories used after a search were among the 3 best cut candidates; by score: none
 Hook failures none; unknown transcript records: none
 Extraction   unavailable: GET /v1/default/banks/claude-memory/llm-requests/stats: HTTP 500 (server_error): 
 

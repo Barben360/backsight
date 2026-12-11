@@ -184,6 +184,22 @@ type Result struct {
 	// the floors would have kept (telemetry).
 	Moved   int `json:"moved,omitempty"`
 	Skipped int `json:"skipped,omitempty"`
+	// Below: the candidates the reranker floors cut (MinReranker, or
+	// GlobalMinReranker for a project far from the current one) that the
+	// search could have returned otherwise: not kept by another answer,
+	// not hidden on this machine (Engine.Adjust, asked in the same call
+	// as the hits), not of a kind SkipKinds leaves out. Each once at its
+	// best score, best first, from the answers the search had anyway
+	// (issue 401: what the floor cut, to tune it on evidence). None of
+	// them is a hit. Not part of any output.
+	Below []Candidate `json:"-"`
+}
+
+// Candidate is a memory a reranker floor cut: its id and the server's
+// score.
+type Candidate struct {
+	ID       string
+	Reranker float64
 }
 
 type scope struct {
@@ -261,6 +277,12 @@ func (e *Engine) Search(ctx context.Context, q Query) Result {
 		answers = append(answers, raw...)
 	}
 	best := map[string]Hit{}
+	below := map[string]Hit{} // cut by a floor, at its best reranker score
+	cut := func(h Hit) {
+		if prev, ok := below[h.ID]; !ok || h.Reranker > prev.Reranker {
+			below[h.ID] = h
+		}
+	}
 	for _, a := range answers {
 		m, seen := res.Scopes[a.scope]
 		if !seen {
@@ -288,9 +310,14 @@ func (e *Engine) Search(ctx context.Context, q Query) Result {
 			}
 			h.ShownKinds = hitKinds(r, sourceTokens > 0)
 			if q.GlobalMinReranker > 0 && h.Reranker < q.GlobalMinReranker && !e.near(q, h.Project) {
+				cut(h)
 				continue
 			}
-			if prev, ok := best[h.ID]; h.Reranker >= q.MinReranker && (!ok || h.Score > prev.Score) {
+			if h.Reranker < q.MinReranker {
+				cut(h)
+				continue
+			}
+			if prev, ok := best[h.ID]; !ok || h.Score > prev.Score {
 				best[h.ID] = h
 			}
 		}
@@ -302,7 +329,8 @@ func (e *Engine) Search(ctx context.Context, q Query) Result {
 			res.TimedOut = res.TimedOut || a.err != nil
 		}
 	}
-	res.Hits, res.Skipped = e.adjust(best, q)
+	maps.DeleteFunc(below, func(id string, _ Hit) bool { _, kept := best[id]; return kept })
+	res.Hits, res.Below, res.Skipped = e.adjust(best, below, q)
 	if q.Limit > 0 && len(res.Hits) > q.Limit {
 		res.Hits = res.Hits[:q.Limit]
 	}
@@ -311,6 +339,25 @@ func (e *Engine) Search(ctx context.Context, q Query) Result {
 	}
 	res.QueryHits = queryHits(answers, len(q.Queries), res.Hits)
 	return res
+}
+
+// cutCandidates is the candidates of below the search could have
+// returned: neither hidden (learned) nor of a kind q.SkipKinds leaves
+// out; best score first, then by id.
+func cutCandidates(below map[string]Hit, learned map[string]Adjustment, q Query) []Candidate {
+	var out []Candidate
+	for id, h := range below {
+		if !learned[id].Hidden && !skipKind(h.ShownKinds, q.SkipKinds) {
+			out = append(out, Candidate{ID: id, Reranker: h.Reranker})
+		}
+	}
+	slices.SortFunc(out, func(a, b Candidate) int {
+		if c := cmp.Compare(b.Reranker, a.Reranker); c != 0 {
+			return c
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return out
 }
 
 // queryHits counts, for each of n queries, the hits its answers held.
@@ -336,8 +383,9 @@ func queryHits(answers []answer, n int, hits []Hit) []int {
 }
 
 // adjust applies Engine.Adjust, asked once with every merged hit's id
-// (sorted), after the floors on the server's score: hidden ones are
-// dropped, each boost is added to its score, which q.MinScore then sees.
+// and every cut candidate's of below (sorted), after the floors on the
+// server's score (cut: see cutCandidates): hidden hits are dropped, each
+// boost is added to its score, which q.MinScore then sees.
 // The hits q.SkipKinds leaves out go next (skipped counts those the
 // floor would have kept). The hits come best first (rankOrder), those
 // drawn from the same fact as a better one collapsed into it
@@ -346,11 +394,16 @@ func queryHits(answers []answer, n int, hits []Hit) []int {
 // (MinScore on the unboosted score, ranked and collapsed the same way),
 // 0 for a hit the boost lifted over MinScore or out from under a better
 // hit of its fact.
-func (e *Engine) adjust(best map[string]Hit, q Query) (hits []Hit, skipped int) {
+func (e *Engine) adjust(best, below map[string]Hit, q Query) (hits []Hit, cut []Candidate, skipped int) {
 	var learned map[string]Adjustment
-	if e.Adjust != nil && len(best) > 0 {
-		learned = e.Adjust(slices.Sorted(maps.Keys(best)))
+	if e.Adjust != nil && len(best)+len(below) > 0 {
+		// one call for the hits and the cut candidates (never both: a
+		// candidate another answer kept is a hit), sorted
+		ids := slices.AppendSeq(slices.Collect(maps.Keys(best)), maps.Keys(below))
+		slices.Sort(ids)
+		learned = e.Adjust(ids)
 	}
+	cut = cutCandidates(below, learned, q)
 	var all []scoredHit
 	for _, h := range best {
 		base := h.Score
@@ -391,7 +444,7 @@ func (e *Engine) adjust(best map[string]Hit, q Query) (hits []Hit, skipped int) 
 			hits = append(hits, r.hit)
 		}
 	}
-	return collapseSameFact(hits), skipped
+	return collapseSameFact(hits), cut, skipped
 }
 
 // scoredHit is a hit with the scores it ranks by: rank with the learned

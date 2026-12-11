@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -174,6 +175,9 @@ func newFeedbackLogCmd(e *env) *cobra.Command {
 func resolveLogged(ref string, events []feedback.Event) (string, error) {
 	var known []feedback.Show
 	for _, e := range events {
+		if belowFloor(e) {
+			continue // never shown: a cut candidate is no memory to name
+		}
 		for _, it := range e.Items {
 			known = append(known, feedback.Show{ID: it.ID})
 		}
@@ -189,6 +193,12 @@ func resolveLogged(ref string, events []feedback.Event) (string, error) {
 		return ref, nil
 	}
 	return id, nil
+}
+
+// belowFloor reports the journal line of what a prompt recall's floor
+// cut: candidates never shown.
+func belowFloor(e feedback.Event) bool {
+	return e.Kind == feedback.KindRecall && slices.Contains(e.Flags, feedback.FlagBelowFloor)
 }
 
 // resolveSession is the session ref names among the journal's sessions:
@@ -359,6 +369,18 @@ func logDetail(ev logEvent, withIDs bool) string {
 		}
 		if len(items) > 0 {
 			parts = append(parts, strings.Join(items, ", "))
+		}
+	case feedback.KindRecall:
+		if !slices.Contains(ev.Flags, feedback.FlagBelowFloor) {
+			break
+		}
+		parts = append(parts, "prompt floor cut: "+plural(len(ev.Items), "candidate"))
+		if withIDs && len(ev.Items) > 0 {
+			cut := make([]string, len(ev.Items))
+			for i, it := range ev.Items {
+				cut[i] = shortID(it.ID) + " " + strconv.FormatFloat(it.Reranker, 'f', -1, 64)
+			}
+			parts = append(parts, "("+strings.Join(cut, ", ")+")")
 		}
 	case "credit":
 		parts = append(parts, ev.Verdict)
