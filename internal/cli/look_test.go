@@ -55,7 +55,7 @@ func TestLookPlainCommandsFromSpec(t *testing.T) {
 	root := lookRoot()
 	want := map[lookClass][]string{
 		lookPlain: {"mcp", "completion", "completion bash", "jobs", "jobs tick", "jobs maintain", "secret", "secret set", "secret list",
-			"server token", "backup identity show", "recall-prompt", "detect-replay", "__install-shim"},
+			"server token", "backup identity show", "recall-prompt", "recall", "detect-replay", "__install-shim"},
 		lookNoSplash: {"guide"},
 		lookFull:     {"", "help", "version", "doctor", "update check", "update apply", "stats index", "backup identity import"},
 	}

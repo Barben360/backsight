@@ -164,7 +164,8 @@ func newJobsMaintainCmd(e *env) *cobra.Command {
 			// This run counts as maintain running: the snapshot must not
 			// find maintain late after a weekend off.
 			tw.Emit(telemetry.Job{Name: "maintain", Status: "started"})
-			rep := doctorRun(cmd.Context(), doctorEnv(d, home))
+			denv := doctorEnv(d, home)
+			rep := doctorRun(cmd.Context(), denv)
 			// Not on a day the server consolidates moved memories again: the
 			// reading would be taken mid-way, and serve as next week's base.
 			if moved == 0 && serverSettled(cmd.Context()) {
@@ -176,6 +177,9 @@ func newJobsMaintainCmd(e *env) *cobra.Command {
 				_ = fsutil.WriteAtomic(filepath.Join(d.State, "doctor-snapshot.json"), raw, 0o600)
 			}
 			res.DoctorHistory = maintainDoctorHistory(d, rep, now)
+			// The day's transcript count, doctor's retention-sweep baseline
+			// (decision 0099 §5): file dates only, never their contents.
+			_ = doctor.RecordTranscripts(d.State, denv.WiredLocation(), denv.ManagedDir, now())
 			res.ServerDaily = maintainServerDaily(cmd.Context(), d, now)
 			res.MemoryDocs = maintainMemoryDocs(cmd.Context(), d, home, now)
 			maintainConfig(tw, now, localZone())

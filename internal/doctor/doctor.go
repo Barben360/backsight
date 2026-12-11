@@ -85,9 +85,12 @@ type Env struct {
 	Cwd        string // where doctor runs: its .backsight.toml files are checked
 	Getenv     func(string) string
 	ManagedDir string
-	Docker     func(context.Context) (string, error)
-	GPUs       func() []string
-	FreeBytes  func(path string) (uint64, error)
+	// Profile is the Claude Code directory backsight is wired to, whose
+	// transcripts it reads ("": the one Getenv names).
+	Profile   string
+	Docker    func(context.Context) (string, error)
+	GPUs      func() []string
+	FreeBytes func(path string) (uint64, error)
 	// ClaudePlugins runs `claude plugin list --json` in a profile ("" =
 	// default); nil skips asking Claude Code.
 	ClaudePlugins func(profile string) ([]byte, error)
@@ -143,7 +146,7 @@ const (
 // sessions, notes and recall. A server-only host (server.role = "server")
 // has none: each reads "not a client" there.
 var ClientChecks = []string{"attribution", "backfill", "backsight-toml", "client", "feedback-journal", "feedback-ledger", "feedback-shared", "latency", "learning", "machines-share", "metrics-index", "noise-headless", "noise-subagent",
-	"noise-transverse", "notes", "own-owners", "recall", "reference", "remotes", "replace-unconfirmed", "restore-epoch", "resync-held", "retention", "searches", "server-reach", "split-session", "states-check", "transcripts",
+	"noise-transverse", "notes", "own-owners", "recall", "reference", "remotes", "replace-unconfirmed", "restore-epoch", "resync-held", "retention", "retention-sweep", "searches", "server-reach", "split-session", "states-check", "transcripts",
 	"transverse-keyword", "usage", "version-skew", "writes"}
 
 // Run performs every check in a fixed order.
@@ -258,6 +261,7 @@ func Run(ctx context.Context, env Env) Report {
 	add(checkDisk(env))
 	add(checkReference(ref, refErr))
 	add(checkRetention(loc, env.ManagedDir))
+	add(checkRetentionSweep(env.WiredLocation(), env.ManagedDir, env.Dirs.State, now()))
 	if !serverOnly { // it asks Claude Code
 		var wiring *config.Config // nil: the config is unreadable (its own check says so)
 		if cfgErr == nil {

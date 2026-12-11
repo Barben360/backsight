@@ -87,9 +87,8 @@ const (
 	// descriptions, or a compacted context, still has it.
 	shortGuideHead = "The user's long-term memory of past sessions, all projects; each tool's description says when and how to use it. " +
 		"Search before a factual question, a recommendation or a new task. "
-	shortGuideTail = "Store decisions, corrections, conventions, pitfalls and lessons with `memory_store`. " +
-		"User-wide rules override conflicting project facts, except a project's own standing convention, decision or correction, which wins there; a past event never does. " +
-		SourceWords
+	shortGuideTail = "Store decisions, corrections, conventions, pitfalls and lessons with `memory_store`. " + precedence + SourceWords
+	precedence     = "User-wide rules override conflicting project facts, except a project's own standing convention, decision or correction, which wins there; a past event never does. "
 	// SourceWords names the source word of a memory's tag (decision 0089
 	// P2), once, where every session and subagent reads it.
 	SourceWords = "Tags name a memory's source: session (a past conversation, which may quote what the agent read), note (agent-stored), subagent, import, other, mixed; " +
@@ -107,6 +106,10 @@ const Guide = "Memory: an issue, PR or link in the prompt: read it first, then s
 
 // ShortGuide is the MCP server's instructions (≤ 1 000 chars).
 const ShortGuide = shortGuideHead + CreditAsk + " " + emptySearch + shortGuideTail
+
+// ShortGuideReadOnly is the instructions of the read-only server (`mcp
+// --read-only`, decision 0099 §2): no credit ask, no store rule.
+const ShortGuideReadOnly = shortGuideHead + emptySearch + precedence + SourceWords
 
 // Reminder is added to the first prompt of a session (and after a gap).
 const Reminder = reminderHead + ". " + CreditAsk

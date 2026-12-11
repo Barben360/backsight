@@ -89,6 +89,31 @@ func TestRootsOfAProjectKeptOut(t *testing.T) {
 	}
 }
 
+// A checkout whose turns were filed under a name it no longer gives is not
+// that name's: a namesake renamed by its .backsight.toml is told apart.
+func TestRootsOfLeavesACheckoutNamedOtherwiseToday(t *testing.T) {
+	e := newEnv(t)
+	e.attributed()
+	alpha := e.ownRepo("alpha", "")
+	// only the record of its turns knows alpha's checkout
+	for _, x := range turns("s1", 1, clockAt(12, 0), "alpha") {
+		x.Agent = x.Turn
+		x.Votes.Roots = map[string]string{"alpha": alpha}
+		if _, err := e.f.Attribution.keepAgent(x); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := e.rootsOf("alpha"); len(got) != 1 {
+		t.Fatalf("before: %v", got)
+	}
+	if err := os.WriteFile(filepath.Join(alpha, ".backsight.toml"), []byte("project = \"alpha-client\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.rootsOf("alpha"); len(got) != 0 {
+		t.Errorf("renamed: %v", got)
+	}
+}
+
 // A launch directory is a project's root only when it names the project:
 // its main checkout, never a subdirectory, a clone in a throwaway place, a
 // directory named otherwise or a removed worktree.

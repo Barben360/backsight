@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Barben360/backsight/internal/doctor"
 	"github.com/Barben360/backsight/internal/output"
 	"github.com/Barben360/backsight/internal/setup"
 	"github.com/Barben360/backsight/internal/state"
@@ -154,6 +155,47 @@ func TestJobsInstallReportsAFailingActivation(t *testing.T) {
 	}
 }
 
+// The day's transcript count is of the profile client install recorded (a
+// scheduled job has no CLAUDE_CONFIG_DIR), with its directory and
+// retention, and doctor compares the same one.
+func TestJobsMaintainCountsTheWiredProfilesTranscripts(t *testing.T) {
+	home := devInstall(t, true)
+	appendConfig(t, home, "[backup]\nenabled = false")
+	withClock(t, time.Date(2026, 10, 25, 4, 0, 0, 0, time.UTC))
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	profile := filepath.Join(home, ".claude-dev")
+	if err := state.Update(pathsOf(home), "test", func(s *state.State) error { s.Client = &state.Client{Profile: profile}; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	transcripts := func(dir string, n int) {
+		_ = os.MkdirAll(filepath.Join(dir, "projects", "-proj"), 0o700)
+		for i := range n {
+			p := filepath.Join(dir, "projects", "-proj", "s"+strconv.Itoa(i)+".jsonl")
+			if err := os.WriteFile(p, []byte("{}\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			at := time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC)
+			_ = os.Chtimes(p, at, at)
+		}
+	}
+	transcripts(filepath.Join(home, ".claude"), 2)
+	transcripts(profile, 30)
+	if err := os.WriteFile(filepath.Join(profile, "settings.json"), []byte(`{"cleanupPeriodDays": 400}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errOut := run(t, "jobs", "maintain"); code != output.OK {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+	counts, err := doctor.LoadTranscriptCounts(pathsOf(home).State)
+	if err != nil || len(counts) != 1 || counts[0].Dir != filepath.Join(profile, "projects") || counts[0].Retention != 400 || counts[0].Days["2026-09-01"] != 30 {
+		t.Fatalf("%v %+v", err, counts)
+	}
+	_ = os.RemoveAll(filepath.Join(profile, "projects", "-proj"))
+	if _, out, _ := run(t, "doctor"); !strings.Contains(out, "30 of 30 transcripts") {
+		t.Errorf("doctor does not see the wired profile's loss:\n%s", out)
+	}
+}
+
 // jobs maintain rotates telemetry past 13 months, writes a doctor
 // snapshot and logs its run; it skips during maintenance.
 func TestJobsMaintain(t *testing.T) {
@@ -167,9 +209,18 @@ func TestJobsMaintain(t *testing.T) {
 	for _, m := range []string{"2025-09", "2025-10", "2026-10"} {
 		_ = os.WriteFile(filepath.Join(d.TelemetryDir(), "events-"+m+".jsonl"), []byte("{}\n"), 0o600)
 	}
+	transcript := filepath.Join(home, ".claude", "projects", "-proj", "s1.jsonl")
+	_ = os.MkdirAll(filepath.Dir(transcript), 0o700)
+	_ = os.WriteFile(transcript, []byte("{}\n"), 0o600)
+	written := time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC)
+	_ = os.Chtimes(transcript, written, written)
 	code, out, _ := run(t, "jobs", "maintain")
 	if code != output.OK || !strings.Contains(out, "1 telemetry file(s) rotated") {
 		t.Fatalf("exit %d\n%s", code, out)
+	}
+	// The day's transcript count, for doctor's retention-sweep check.
+	if raw, err := os.ReadFile(filepath.Join(d.State, "transcript-days.jsonl")); err != nil || !strings.Contains(string(raw), `"days":{"2026-09-01":1}`) || !strings.Contains(string(raw), `"at":"2026-10-25T04:00:00Z"`) {
+		t.Errorf("transcript counts: %v\n%s", err, raw)
 	}
 	if _, err := os.Stat(filepath.Join(d.TelemetryDir(), "events-2025-09.jsonl")); err == nil {
 		t.Error("a 14-month-old file kept")

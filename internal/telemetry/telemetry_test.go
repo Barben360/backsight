@@ -269,3 +269,20 @@ func TestForSessionNamesTheCallsSession(t *testing.T) {
 		t.Error("nil writer")
 	}
 }
+
+// Discard and every writer derived from it write nothing (its directory is
+// empty: a write would land under the working directory).
+func TestDiscardWritesNothing(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	w := Discard()
+	for _, x := range []*Writer{w, w.For("p"), w.ForSession("s"), w.WithClock(time.Now)} {
+		x.Emit(Raw{Name: "x", Fields: map[string]any{"a": 1}})
+		if x.Failures() != 0 {
+			t.Errorf("failures %d", x.Failures())
+		}
+	}
+	if ents, _ := os.ReadDir(dir); len(ents) != 0 {
+		t.Errorf("written: %v", ents)
+	}
+}

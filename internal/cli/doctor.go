@@ -160,7 +160,7 @@ const hindsightTimeout = 10 * time.Second
 // through the server runtime's own runners (tests fake those), the machine
 // probes after them (tests replace those whole).
 func doctorEnv(d paths.Dirs, home string) doctor.Env {
-	denv := doctor.Env{Dirs: d, Home: home, Getenv: os.Getenv, Timeout: hindsightTimeout}
+	denv := doctor.Env{Dirs: d, Home: home, Getenv: os.Getenv, Profile: wiredProfile(claudeCode), Timeout: hindsightTimeout}
 	denv.Cwd, _ = os.Getwd()
 	runtimeProbes(&denv)
 	denv.MetricsIndex = func() (doctor.IndexFacts, error) { return indexFacts(context.Background(), d, home) }

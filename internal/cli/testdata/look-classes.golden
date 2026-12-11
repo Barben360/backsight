@@ -64,6 +64,7 @@ backsight paths	full
 backsight pause	full
 backsight projects	full
 backsight read	full
+backsight recall	plain
 backsight recall-prompt	plain
 backsight report	full
 backsight restore	full
