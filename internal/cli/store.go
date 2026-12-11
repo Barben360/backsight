@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -339,17 +338,8 @@ func checkNote(d paths.Dirs, home string, cfg config.Config, sid, cwd, kind, pro
 // directory only: a note for another project is refused then, as one
 // from there would be.
 func projectKeptOut(d paths.Dirs, cfg config.Config, res *project.Resolver, proj string) (bool, string) {
-	for _, e := range cfg.Privacy.ExcludePaths {
-		dir := e
-		switch {
-		case e == "~":
-			dir = res.Home()
-		case strings.HasPrefix(e, "~/"):
-			dir = filepath.Join(res.Home(), e[2:])
-		}
-		if res.Project(dir) == proj {
-			return true, "privacy.exclude_paths contains " + e
-		}
+	if out, why := retain.ExcludedProject(res, cfg.Privacy.ExcludePaths, proj); out {
+		return true, why
 	}
 	if f, ok := familiesFile(d); ok {
 		if root := f.Roots[proj]; root != "" {

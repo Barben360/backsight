@@ -137,6 +137,7 @@ func (f *Flusher) appendWaits(cur Cursor, sid, file string, size int64, recs []t
 		return "", false
 	}
 	attrs := f.attribute(sid, pending, attr{project: cur.Project, namedOut: cur.OptOut, namedOutDir: cur.OptOutDir})
+	cur.keepGoneOut(pending, attrs)
 	return f.appendHeld(cur, sid, send, attrs, tombs, now)
 }
 

@@ -83,8 +83,11 @@ type Resend struct {
 	// Named: the removed directories whose records go under the project
 	// the user named (retain resend-failed --project), recorded once the
 	// re-send is applied.
-	Named    map[string]string `json:"named,omitempty"`
-	Estimate Estimate          `json:"estimate"`
+	Named map[string]string `json:"named,omitempty"`
+	// Release: the held records of a removed directory the user releases
+	// (retain resend-failed --release-held), by uuid.
+	Release  []string `json:"release,omitempty"`
+	Estimate Estimate `json:"estimate"`
 }
 
 // Why a session is not judged.
@@ -95,6 +98,9 @@ const (
 	HeldElsewhere   = "another machine" // a document holds records this transcript lacks, or this PC found it split
 	HeldGone        = "directory gone"  // a directory of its records no longer exists: today's names would be guesses
 	HeldNothing     = "nothing to send: every record is kept out of memory"
+	// HeldKeptOutToday: a release of its held records refused, a held
+	// record's project being kept out of memory today.
+	HeldKeptOutToday = "a held record's project is kept out of memory on this PC"
 )
 
 // HeldSession is a session a re-attribution leaves alone, and why.

@@ -22,6 +22,7 @@ backfill
 price
 split-session
 replace-unconfirmed
+resync-held
 disk
 reference
 retention

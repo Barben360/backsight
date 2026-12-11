@@ -41,7 +41,8 @@ func SubagentReport(text string) string {
 // <session>/subagents/agent-<id>.jsonl beside its transcript as
 // SubagentStop builds them: never one a purge deleted (its document or its
 // text), one the outbox already holds, nor one the hook's rules keep out
-// (a paused session or stretch, an opted-out directory, a headless parent
+// (a paused session or stretch, an opted-out directory, a removed one
+// without proof (reportGoneKept), a headless parent
 // session, a report under the report gate). Only a report written after since (where the lost window
 // opens: what the backup holds, or was never sent, stays as it is). tombs
 // nil reads this client's. It returns the documents queued.
@@ -108,6 +109,9 @@ func (f *Flusher) rebuildReports(ctx context.Context, sid, transcriptPath string
 		if slices.ContainsFunc(tombs, func(t state.Tombstone) bool { return t.ContentSHA256 == h }) {
 			continue
 		}
+		if !f.reportGoneKept(sid, agent, reply.CWD) {
+			continue
+		}
 		project := f.Resolver.Project(reply.CWD)
 		if f.ReportProject != nil {
 			project = f.ReportProject(reply.CWD)
@@ -126,6 +130,22 @@ func (f *Flusher) rebuildReports(ctx context.Context, sid, transcriptPath string
 		queued = append(queued, doc)
 	}
 	return queued, nil
+}
+
+// reportGoneKept says whether a lost report written in directory cwd may
+// be queued again: when cwd was removed since, only when this PC decided
+// its project as it was queued (the ledger's decision: the hook stores one
+// only for a report it keeps), and neither that project nor today's is
+// kept out of memory today.
+func (f *Flusher) reportGoneKept(sid, agent, cwd string) bool {
+	if cwd == "" || !goneDir(cwd) {
+		return true
+	}
+	e, known := f.Attribution.loadAgent(sid, agent)
+	return known && !slices.ContainsFunc([]string{f.Resolver.Project(cwd), f.Attribution.ReportProject(e)}, func(p string) bool {
+		out, _ := f.projectKeptOut(p)
+		return out
+	})
 }
 
 // outbox is f.Outbox, else the notes outbox of f.Dirs.

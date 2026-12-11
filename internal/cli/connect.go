@@ -339,9 +339,12 @@ func connectConfig(d paths.Dirs, home string, raw []byte, tok token.Token) ([]by
 // connectMeta is what resetRetain records next to the files it moved: the
 // state they went with, so the move can be read or undone.
 type connectMeta struct {
-	MovedAt      time.Time           `json:"moved_at"`
-	URL          string              `json:"url,omitempty"`
-	Mode         string              `json:"mode,omitempty"`
+	MovedAt time.Time `json:"moved_at"`
+	URL     string    `json:"url,omitempty"`
+	Mode    string    `json:"mode,omitempty"`
+	// Bank names the keys of the sent index moved: without it, what it
+	// says was sent or kept out cannot be read (retain's resync guard).
+	Bank         string              `json:"bank,omitempty"`
 	RetainSince  *time.Time          `json:"retain_since,omitempty"`
 	Backfill     *state.Backfill     `json:"backfill,omitempty"`
 	RestoreEpoch *state.RestoreEpoch `json:"restore_epoch,omitempty"`
@@ -372,7 +375,7 @@ func resetRetain(d paths.Dirs, keep string, epoch state.RestoreEpoch, at time.Ti
 	meta := connectMeta{MovedAt: at.UTC(), RetainSince: st.RetainSince, Backfill: st.Backfill, RestoreEpoch: st.RestoreEpoch, RemoteServer: st.RemoteServer}
 	if home, herr := os.UserHomeDir(); herr == nil {
 		if cfg, cerr := config.Load(d.ConfigFile(), d, home); cerr == nil {
-			meta.URL, meta.Mode = cfg.Server.URL, cfg.Server.Mode
+			meta.URL, meta.Mode, meta.Bank = cfg.Server.URL, cfg.Server.Mode, cfg.Server.Bank
 		}
 	}
 	raw, err := json.MarshalIndent(meta, "", "  ")

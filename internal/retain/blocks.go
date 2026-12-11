@@ -325,6 +325,10 @@ type Cursor struct {
 	// records there. Another PC's segment 1 applied after it would replace
 	// them: the tick then sends them again (checkReplaces).
 	Replaces map[string]PendingReplace `json:"replaces,omitempty"`
+	// GoneOut: the records after Offset that the resync which wrote this
+	// cursor kept out for a removed directory (keepGoneOut); the flushes
+	// that follow keep them out too, until the cursor is past them.
+	GoneOut []string `json:"gone_out,omitempty"`
 }
 
 // SplitBase is a document's position on the server: its segment and the

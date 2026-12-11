@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Barben360/backsight/internal/guide"
 	"github.com/Barben360/backsight/internal/retain"
 )
 
@@ -327,5 +328,60 @@ func TestDoctorFailedOperationsReadStopsAtTheCap(t *testing.T) {
 	}
 	if b := check(t, r, "bank"); !strings.Contains(b.Detail, "3000 failed operations (read in part, the newest 2000: 2000 retain)") {
 		t.Errorf("bank: %+v", b)
+	}
+}
+
+// A session whose turns of a removed directory a resync held back warns
+// (issue 448), naming it and the --since that reaches it, with both ways
+// out and the guide's section on it, until it is sent again or dismissed;
+// one held back again later is named again. A session this PC cannot
+// send again (no cursor naming its transcript) is not named.
+func TestDoctorNamesASessionAResyncHeldBack(t *testing.T) {
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	f := newFixture(t)
+	f.env.Now = func() time.Time { return now }
+	d := f.env.Dirs
+	if c := check(t, f.run(), "resync-held"); c.Status != OK {
+		t.Fatalf("nothing held: %+v", c)
+	}
+	held := now.Add(-3 * 24 * time.Hour)
+	if err := retain.RecordGoneHeld(d.State, "0123456789abcdef", held); err != nil {
+		t.Fatal(err)
+	}
+	if c := check(t, f.run(), "resync-held"); c.Status != OK {
+		t.Errorf("a session with no transcript here: %+v", c)
+	}
+	f.sentHere("0123456789abcdef")
+	c := check(t, f.run(), "resync-held")
+	const ref = "troubleshooting#doctor-a-session-holds-back-turns-of-a-removed-directory"
+	if c.Status != Warn || !strings.HasPrefix(c.Summary, "1 session(s)") || c.Detail != "since 2026-12-07: 01234567" ||
+		!strings.Contains(c.Fix, "--since 2026-12-07 --session <id> --release-held") || !strings.Contains(c.Fix, ref) ||
+		strings.Index(c.Fix, "--since 2026-12-07 --session <id> --dismiss") <= 0 || strings.Index(c.Fix, "--dismiss") >= strings.Index(c.Fix, "--release-held") {
+		t.Errorf("held: %+v", c)
+	}
+	corpus, err := guide.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, tp := range corpus.Topics {
+		for _, s := range tp.Sections {
+			found = found || s.Ref() == ref
+		}
+	}
+	if !found {
+		t.Errorf("the docs have no section %s", ref)
+	}
+	if err := retain.DismissFailed(d.State, []string{"0123456789abcdef"}, now.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if c := check(t, f.run(), "resync-held"); c.Status != OK {
+		t.Errorf("dismissed: %+v", c)
+	}
+	if err := retain.RecordGoneHeld(d.State, "0123456789abcdef", now); err != nil {
+		t.Fatal(err)
+	}
+	if c := check(t, f.run(), "resync-held"); c.Status != Warn || c.Detail != "since 2026-12-10: 01234567" {
+		t.Errorf("held again: %+v", c)
 	}
 }
