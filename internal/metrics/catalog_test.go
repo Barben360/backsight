@@ -57,7 +57,7 @@ var catalogRows = []catalogRow{
 	{"bank.by_project", "Memories per project", "count", "none", 0, none, none, "", false, false, "none", "server", false, "bank", "none", "backsight stats projects", ""},
 	{"bank.consolidation", "Summaries waiting", "count", "none", 0, none, none, "", false, true, "none", "server", false, "bank", "none", "backsight doctor", "pending,failed,last_consolidated_at"},
 	{"bank.churn", "Retired, hidden, restored", "count", "none", 0, none, none, "", false, false, "none", "machine", false, "bank", "weekly", "backsight memory stale", "forget,retire,hide,unhide,by_kind"},
-	{"notes.stored", "Facts stored", "count", "none", 0, none, none, "", false, false, "none", "machine", false, "bank", "none", "backsight stats bank", "by_result,by_kind,by_reason"},
+	{"notes.stored", "Facts stored", "count", "none", 0, none, none, "", false, false, "none", "machine", false, "bank", "none", "backsight stats bank", "by_result,by_kind,by_reason,by_secret_kind"},
 	{"imports.sent", "Files imported", "count", "none", 0, none, none, "", false, false, "none", "machine", false, "bank", "none", "backsight import list", "by_action"},
 	{"pipeline.flow", "Items sent", "ratio", "up", 0, none, none, "", false, true, "wilson", "machine", false, "pipeline", "daily", "backsight stats pipeline", "ok,failed,set_aside,waiting,backlog_oldest_ms,sessions,notes,subagent_reports"},
 	{"retain.outcomes", "Sends by result", "count", "none", 0, none, none, "", false, false, "none", "machine", false, "pipeline", "daily", "backsight stats pipeline", "by_status,p95_ms"},

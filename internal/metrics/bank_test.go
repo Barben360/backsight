@@ -445,21 +445,27 @@ func TestNotesStored(t *testing.T) {
 	x.store(base.Add(4*time.Minute), "refused", "decision", "alpha") // written before the reason was: unknown
 	x.tel(base.Add(5*time.Minute), telemetry.Store{Result: "refused", Kind: "state", Reason: telemetry.StoreReasonNoProject}, "s1", "alpha")
 	x.tel(base.Add(6*time.Minute), telemetry.Store{Result: "refused", Kind: "lesson", Reason: telemetry.StoreReasonNoProject}, "s1", "alpha")
-	x.tel(base.Add(7*time.Minute), telemetry.Store{Result: "refused", Reason: telemetry.StoreReasonSecret}, "s1", "alpha")
+	x.tel(base.Add(7*time.Minute), telemetry.Store{Result: "refused", Reason: telemetry.StoreReasonSecret}, "s1", "alpha") // written before the kinds were: unknown
+	x.tel(base.Add(8*time.Minute), telemetry.Store{Result: "refused", Reason: telemetry.StoreReasonSecret, SecretKinds: []string{"high_entropy"}}, "s1", "alpha")
+	x.tel(base.Add(9*time.Minute), telemetry.Store{Result: "refused", Reason: telemetry.StoreReasonSecret, SecretKinds: []string{"github_token", "high_entropy"}}, "s1", "alpha")
 	x.store(fxNow.Add(-10*24*time.Hour), "saved", "decision", "alpha") // before the window
 	m := bankOf(x, x.query(7))["notes.stored"]
 	if val(m) != 4 || m.Status != StatusOK {
 		t.Fatalf("stored = %v (%s), want 4", m.Value, m.Status)
 	}
-	if want := map[string]int64{"saved": 3, "updated": 1, "refused": 4}; !reflect.DeepEqual(m.Extra["by_result"], want) {
+	if want := map[string]int64{"saved": 3, "updated": 1, "refused": 6}; !reflect.DeepEqual(m.Extra["by_result"], want) {
 		t.Errorf("by_result = %v, want %v", m.Extra["by_result"], want)
 	}
-	if want := map[string]int64{"decision": 3, "pitfall": 1, "convention": 1, "state": 1, "lesson": 1, "unknown": 1}; !reflect.DeepEqual(m.Extra["by_kind"], want) {
+	if want := map[string]int64{"decision": 3, "pitfall": 1, "convention": 1, "state": 1, "lesson": 1, "unknown": 3}; !reflect.DeepEqual(m.Extra["by_kind"], want) {
 		t.Errorf("by_kind = %v, want %v", m.Extra["by_kind"], want)
 	}
 	// the refusals by reason, the saved and updated ones left out
-	if want := map[string]int64{"no_project": 2, "secret": 1, "unknown": 1}; !reflect.DeepEqual(m.Extra["by_reason"], want) {
+	if want := map[string]int64{"no_project": 2, "secret": 3, "unknown": 1}; !reflect.DeepEqual(m.Extra["by_reason"], want) {
 		t.Errorf("by_reason = %v, want %v", m.Extra["by_reason"], want)
+	}
+	// what the secret refusals found: a store counts once under each kind
+	if want := map[string]int64{"high_entropy": 2, "github_token": 1, "unknown": 1}; !reflect.DeepEqual(m.Extra["by_secret_kind"], want) {
+		t.Errorf("by_secret_kind = %v, want %v", m.Extra["by_secret_kind"], want)
 	}
 	q := x.query(7)
 	q.Project = "beta"

@@ -256,6 +256,12 @@ func TestNotesStoredReasonLine(t *testing.T) {
 	if got := ExtraLines(d, m); len(got) != 1 || got[0] != want {
 		t.Errorf("lines %q, want %q", got, want)
 	}
+	// what the secret refusals found, under the name the refusal gives it
+	m.Extra["by_secret_kind"] = map[string]int64{"github_token": 1, "high_entropy": 3, "unknown": 2}
+	if got := ExtraLines(d, m); len(got) != 2 || got[0] != want || got[1] != "looked like a secret: high_entropy 3, kind not recorded 2, github_token 1" {
+		t.Errorf("lines %q", got)
+	}
+	m.Extra["by_secret_kind"] = map[string]int64{}
 	m.Extra["by_reason"] = map[string]int64{}
 	if got := ExtraLines(d, m); len(got) != 0 {
 		t.Errorf("no refusal: lines %q", got)

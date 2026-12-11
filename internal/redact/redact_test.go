@@ -350,6 +350,7 @@ func TestLocalSecrets(t *testing.T) {
 	t.Cleanup(func() { SetLocalSecrets(nil) })
 	for _, in := range []string{
 		"the llm key is " + plain + " now",
+		plain + " and " + plain, // every copy
 		"see https://x/?k=" + url.QueryEscape(odd) + "&a=1",
 		"GET /banks/" + url.PathEscape(odd) + "/memories",
 		"GET /banks/" + strings.ReplaceAll(url.PathEscape(odd), ":", "%3A") + "/memories",

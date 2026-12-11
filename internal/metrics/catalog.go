@@ -294,9 +294,9 @@ var Catalog = withDrills([]Def{
 	{
 		ID: "notes.stored", Label: "Facts stored", Unit: "count", Direction: "none", MinN: 0,
 		CI: "none", Scope: "machine", Source: "telemetry", Family: "bank", Series: "none", Command: "backsight stats bank",
-		Extra:      []string{"by_result", "by_kind", "by_reason"},
+		Extra:      []string{"by_result", "by_kind", "by_reason", "by_secret_kind"},
 		Question:   "How many facts did Claude store?",
-		Definition: "Store events by result (saved, updated, refused) and by kind, and the refused ones by reason (no project named in a directory shared by every project, a secret, a pause, an excluded directory and the others; unknown for those recorded before the reason was).",
+		Definition: "Store events by result (saved, updated, refused) and by kind, and the refused ones by reason (no project named in a directory shared by every project, a secret, a pause, an excluded directory and the others; unknown for those recorded before the reason was); those refused because something looked like a secret, a refused correction among them, also by the kind of secret it looked like.",
 		Action:     "Many refusals mean Claude stores things the rules reject; their reasons say which rule.",
 	},
 	{

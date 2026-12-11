@@ -125,6 +125,18 @@ var typedCases = []typedCase{
 		"tel_store", map[string]any{"result": "refused", "kind": "convention", "reason": "no_project"}},
 	{"store", map[string]any{"result": "refused", "kind": "", "reason": "the text holds a secret"},
 		"tel_store", map[string]any{"result": "refused", "kind": nil, "reason": "other"}},
+	// what a secret refusal found (issue 451) is kept with the reason: the
+	// detector's own kinds, each once, sorted; anything else is other
+	{"store", map[string]any{"result": "refused", "kind": "lesson", "reason": "secret", "secret_kinds": []string{"secret_value", "high_entropy", "high_entropy"}},
+		"tel_store", map[string]any{"result": "refused", "kind": "lesson", "reason": "secret:high_entropy,secret_value"}},
+	{"store", map[string]any{"result": "refused", "kind": "lesson", "reason": "secret", "secret_kinds": []string{"my_own_rule", "github_token", "zx9k"}},
+		"tel_store", map[string]any{"result": "refused", "kind": "lesson", "reason": "secret:github_token,other"}},
+	// a secret refusal written before the kinds were; kinds on any other
+	// reason are not the binary's
+	{"store", map[string]any{"result": "refused", "kind": "lesson", "reason": "secret"},
+		"tel_store", map[string]any{"result": "refused", "kind": "lesson", "reason": "secret"}},
+	{"store", map[string]any{"result": "refused", "kind": "lesson", "reason": "paused", "secret_kinds": []string{"high_entropy"}},
+		"tel_store", map[string]any{"result": "refused", "kind": "lesson", "reason": "paused"}},
 	{"dashboard", map[string]any{"action": "start", "ms": 10, "pages": 3},
 		"tel_dashboard", map[string]any{"action": "start", "ms": 10, "pages": 3}},
 	// sha256 keeps a lower-case hex SHA-256 only: prose, a short or an

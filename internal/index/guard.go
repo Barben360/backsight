@@ -9,6 +9,8 @@ import (
 
 	"github.com/Barben360/backsight/internal/feedback"
 	"github.com/Barben360/backsight/internal/harnessid"
+	"github.com/Barben360/backsight/internal/redact"
+	"github.com/Barben360/backsight/internal/telemetry"
 )
 
 // No free text reaches the index. Four guards stand between a line's
@@ -64,6 +66,7 @@ var (
 	// telemetry.StoreReasons
 	storeReasons = []string{"kind", "empty", "write_off", "project", "no_project", "secret", "paused", "excluded",
 		"no_session", "pause_open", "outbox", "server", "other"}
+	secretKinds     = redact.Kinds()
 	dashActions     = []string{"start", "stop"}
 	verdicts        = []string{"used", "confirmed", "none", "wrong", "outdated", "invalid"}
 	checkOutcomes   = []string{"declared", "blocked", "undeclared", "check_skipped", "no_shows"}
@@ -92,6 +95,26 @@ func closedValue(s string, set []string) any {
 		return s
 	}
 	return other
+}
+
+// storeReason is a store event's reason (storeReasons), a secret refusal's
+// with the kinds found: "secret:github_token,high_entropy", each once,
+// sorted, other for one the detector does not have; "secret" alone for a
+// line written before they were recorded. One column holds both, so that
+// the kinds needed no migration (decision 0102).
+func storeReason(reason string, kinds []string) any {
+	if reason != telemetry.StoreReasonSecret || len(kinds) == 0 {
+		return closedValue(reason, storeReasons)
+	}
+	out := make([]string, len(kinds))
+	for i, k := range kinds {
+		out[i] = other
+		if slices.Contains(secretKinds, k) {
+			out[i] = k
+		}
+	}
+	slices.Sort(out)
+	return reason + ":" + strings.Join(slices.Compact(out), ",")
 }
 
 // sourceValue is a journal item's memory source when it is one the binary

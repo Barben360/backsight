@@ -296,18 +296,17 @@ func ExtraLines(d metrics.Def, m metrics.Metric) []string {
 				CountOf(shown, "show", "shows"), CountOf(used, "use", "uses")))
 		}
 	case "notes.stored":
-		g := group("by_reason")
-		keys := sortedKeys(g)
-		count := func(k string) int64 { n, _ := asCount(g[k]); return n }
-		slices.SortStableFunc(keys, func(a, b string) int { return cmp.Compare(count(b), count(a)) }) // the most frequent first
-		var parts []string
-		for _, k := range keys {
-			if n := count(k); n > 0 {
-				parts = append(parts, Word(StoreReasonWords, k)+" "+Grouped(n))
-			}
+		if line := countLine(group("by_reason"), func(k string) string { return Word(StoreReasonWords, k) }); line != "" {
+			out = append(out, "refused: "+line)
 		}
-		if len(parts) > 0 {
-			out = append(out, "refused: "+strings.Join(parts, ", "))
+		// the kinds under the name the refusal gives them
+		if line := countLine(group("by_secret_kind"), func(k string) string {
+			if k == "unknown" {
+				return "kind not recorded"
+			}
+			return k
+		}); line != "" {
+			out = append(out, "looked like a secret: "+line)
 		}
 	case "recall.by_lang":
 		g := group("by_lang")
@@ -341,6 +340,21 @@ func ExtraLines(d metrics.Def, m metrics.Metric) []string {
 		}
 	}
 	return slices.Clip(out)
+}
+
+// countLine is g's counts in words, the most frequent first, the zeros left
+// out: "a 3, b 1".
+func countLine(g map[string]any, word func(string) string) string {
+	keys := sortedKeys(g)
+	count := func(k string) int64 { n, _ := asCount(g[k]); return n }
+	slices.SortStableFunc(keys, func(a, b string) int { return cmp.Compare(count(b), count(a)) })
+	var parts []string
+	for _, k := range keys {
+		if n := count(k); n > 0 {
+			parts = append(parts, word(k)+" "+Grouped(n))
+		}
+	}
+	return strings.Join(parts, ", ")
 }
 
 // StoreReasonWords name why a store was refused (telemetry.StoreReasons),

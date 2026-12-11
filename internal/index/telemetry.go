@@ -41,16 +41,17 @@ func (r *row) add(col string, v any) {
 type fkind int
 
 const (
-	fInt    fkind = iota // a JSON integer
-	fReal                // a JSON number
-	fBool                // a JSON boolean, stored 0/1
-	fName                // a string, name guard
-	fShape               // a string, shape guard
-	fClosed              // a string, closed set
-	fIDs                 // an array of ids: its length, and one tel_ids row each
-	fFlags               // an array of shape strings, sorted and comma-joined
-	fSHA256              // a string, a lower-case hex SHA-256, else NULL
-	fZeros               // an array of integers: how many are 0
+	fInt         fkind = iota // a JSON integer
+	fReal                     // a JSON number
+	fBool                     // a JSON boolean, stored 0/1
+	fName                     // a string, name guard
+	fShape                    // a string, shape guard
+	fClosed                   // a string, closed set
+	fIDs                      // an array of ids: its length, and one tel_ids row each
+	fFlags                    // an array of shape strings, sorted and comma-joined
+	fStoreReason              // a store's reason, a closed set, with what a secret refusal found (storeReason)
+	fSHA256                   // a string, a lower-case hex SHA-256, else NULL
+	fZeros                    // an array of integers: how many are 0
 )
 
 type fspec struct {
@@ -186,7 +187,7 @@ var telKinds = map[string]telKind{
 	"store": {table: "tel_store", fields: []fspec{
 		{key: "result", kind: fClosed, set: storeResults, req: true},
 		{key: "kind", kind: fShape},
-		{key: "reason", kind: fClosed, set: storeReasons},
+		{key: "reason", kind: fStoreReason},
 	}},
 	"dashboard": {table: "tel_dashboard", fields: []fspec{
 		{key: "action", kind: fClosed, set: dashActions, req: true},
@@ -295,6 +296,10 @@ func telemetryRows(rel string, off int64, line []byte) ([]row, int64, string) {
 		case fFlags:
 			flags, _ := d.strs(f.key)
 			v = flagsValue(flags)
+		case fStoreReason:
+			s, _ := d.str(f.key)
+			kinds, _ := d.strs("secret_kinds")
+			v = storeReason(s, kinds)
 		case fZeros:
 			v = d.zeros(f.key)
 		}

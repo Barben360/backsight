@@ -103,7 +103,9 @@ Before anything is written to memory, backsight replaces secrets with `[redacted
 
 Bare hex stays, because commits, sha256 digests and checksums look the same; so do UUIDs. A password written in a sentence ("my password is …") is not recognised.
 
-This applies to session text, tool action lines, subagent reports, stored facts and recall queries. Where only the start of a text is kept (a recall query, a failed command), it is redacted before it is cut, so a key across the cut never leaves as its first characters. `memory_store` and `backsight store` refuse text that still looks like a secret: the whole note, nothing of it stored or searched.
+This applies to session text, tool action lines, subagent reports and recall queries. Where only the start of a text is kept (a recall query, a failed command), it is redacted before it is cut, so a key across the cut never leaves as its first characters.
+
+A fact stored with `memory_store` or `backsight store`, and a correction given to `memory_credit`, is never redacted: when something in it looks like one of the above, it is refused whole, nothing of it stored or searched. The refusal names the kind (`high_entropy`, `github_token`…) and the line, never the text itself, so that Claude can take the value out and store the fact again; it is told not to reword the value to pass the check. Evidence given over several lines is stored as one, so its refusal names no line. A correction keeps the text of the memory it replaces: when that text looks like it holds a secret, the correction is refused too, and the answer gives the `backsight forget` command for you to run. This PC's local telemetry counts these refusals by kind (`backsight stats bank`), never the text.
 
 Redaction can miss a secret in an unusual format. `backsight memory scan` re-checks what is already stored, with the same rules, and gives the purge command for each match.
 
