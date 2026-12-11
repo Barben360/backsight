@@ -26,6 +26,7 @@ resync-held
 disk
 reference
 retention
+retention-sweep
 client
 gpu
 usage

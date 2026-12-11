@@ -92,7 +92,7 @@ func ledgerReader(d paths.Dirs, cfg config.Config, inHook bool, tw *telemetry.Wr
 	if !cfg.Feedback.Enabled {
 		return nil
 	}
-	c := ledgerChain{o: ledgerdb.Options{Dirs: d}, busy: commandLedgerBusy, side: !inHook, tw: tw,
+	c := ledgerChain{o: ledgerdb.Options{Dirs: d, LeaveNoFile: tw.Discards()}, busy: commandLedgerBusy, side: !inHook, tw: tw,
 		fallback: feedback.CurrentReader{Dir: d.FeedbackDir()}}
 	if inHook {
 		c.busy = hookLedgerBusy

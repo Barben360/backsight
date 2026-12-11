@@ -344,6 +344,40 @@ func TestReaderNeverCreatesOrMigrates(t *testing.T) {
 	})
 }
 
+// A reader that must leave no file reads an idle WAL ledger, creating
+// nothing, and answers ErrBusy beside a -wal, touching nothing: SQLite
+// would create the -shm, or rebuild one left by a killed process.
+func TestReaderLeavesNoFile(t *testing.T) {
+	forceFS(t, sqlitedb.FSLocal)
+	o := tempOpts(t)
+	seedRows(t, o, map[string]feedback.Entry{"m1": {}}, nil)
+	for _, sfx := range []string{"-wal", "-shm"} {
+		_ = os.Remove(mainPath(o) + sfx)
+	}
+	if !idleWAL(mainPath(o)) {
+		t.Skip("this folder takes no write-ahead log")
+	}
+	o.LeaveNoFile = true
+	if got, err := mustOpenReader(t, o).Get([]string{"m1"}); err != nil || len(got) != 1 {
+		t.Fatalf("idle: %v %v", got, err)
+	}
+	absent(t, mainPath(o)+"-wal")
+	absent(t, mainPath(o)+"-shm")
+
+	wal := staleWAL(t)
+	writeFile(t, mainPath(o)+"-wal", wal)
+	_, err := OpenReader(o, 20*time.Millisecond)
+	onlyErr(t, "a -wal left", err, ErrBusy)
+	absent(t, mainPath(o)+"-shm")
+	shm := []byte("a killed process's")
+	writeFile(t, mainPath(o)+"-shm", shm)
+	_, err = OpenReader(o, 20*time.Millisecond)
+	onlyErr(t, "a -wal and a -shm left", err, ErrBusy)
+	if !bytes.Equal(readBytes(t, mainPath(o)+"-shm"), shm) || !bytes.Equal(readBytes(t, mainPath(o)+"-wal"), wal) {
+		t.Error("the reader changed the -wal or the -shm")
+	}
+}
+
 func TestReaderBusyIsErrBusy(t *testing.T) {
 	forceFS(t, sqlitedb.FSNetwork) // the rollback journal: a writer's lock keeps readers out
 	o := tempOpts(t)

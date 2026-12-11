@@ -22,8 +22,9 @@ const maxIDs = 999
 
 // Reader reads ledger.db through a read-only connection: it never
 // creates, migrates or writes the file (SQLite may create the -wal and
-// -shm of a WAL file). Each call is one read transaction, and every error
-// it returns is ErrMissing, ErrBusy, ErrUnreadable or ErrSchema.
+// -shm of a WAL file, unless Options.LeaveNoFile). Each call is one read
+// transaction, and every error it returns is ErrMissing, ErrBusy,
+// ErrUnreadable or ErrSchema.
 type Reader struct {
 	db   *sql.DB
 	path string
@@ -82,7 +83,14 @@ func openReader(o Options, side bool, busy time.Duration, check bool) (*Reader, 
 	} else if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnreadable, err)
 	}
-	db, err := sql.Open(driverName, sqlitedb.ReaderDSN(path, busy))
+	dsn := sqlitedb.ReaderDSN(path, busy)
+	if o.LeaveNoFile {
+		if _, err := os.Lstat(path + "-wal"); !errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("%w: a write-ahead log beside it", ErrBusy)
+		}
+		dsn = sqlitedb.ProbeDSN(path, idleWAL(path), busy)
+	}
+	db, err := sql.Open(driverName, dsn)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnreadable, err)
 	}

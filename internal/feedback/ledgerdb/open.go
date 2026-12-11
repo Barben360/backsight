@@ -40,6 +40,14 @@ type Options struct {
 	// user runs on purpose (feedback rebuild, feedback migrate), never
 	// for the tick, whose bound stops an automatic loop.
 	ForceSetAside bool
+	// LeaveNoFile: a reader changes no file (decision 0099: the
+	// interfaces that write nothing). It opens an idle WAL file immutable,
+	// as the probes do, so that SQLite leaves no -wal nor -shm beside it;
+	// with a -wal there (a writer at work, or killed), SQLite would create
+	// or rebuild the -shm: the reader answers ErrBusy instead, and its
+	// caller reads ledger.json, exported after each fold, and the
+	// journal's later hidings.
+	LeaveNoFile bool
 }
 
 func (o Options) withDefaults() Options {

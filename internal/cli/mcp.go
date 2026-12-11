@@ -284,6 +284,9 @@ type mcpDeps struct {
 	// record is under parentPID; "" when not given. A call that names its
 	// own session replaces it for that call (forCall).
 	sessionID string
+	// readOnly: memory_search and memory_read only, nothing written
+	// (`mcp --read-only`, decision 0099 §2; tw discards).
+	readOnly bool
 	// adapter is the harness that started this server (nil: Claude
 	// Code's); getenv the server's environment, which the adapter reads
 	// for each call's session (nil: none).
@@ -341,6 +344,28 @@ func (d mcpDeps) callTelemetry() mcpDeps {
 	return d
 }
 
+// readOnlyRefusal refuses a call to the read-only server whose scope is
+// kept out of memory, as `backsight recall` does: the directory it works
+// in, or a project it names. The privacy settings are read again at each
+// call. The full server serves the user's own sessions, which read the
+// memory wherever they run: nil.
+func (d mcpDeps) readOnlyRefusal(cwd string, projects []string) error {
+	if !d.readOnly {
+		return nil
+	}
+	cfg := d.freshPrivacy()
+	res := project.New(d.home, cfg.Projects.Transverse)
+	if out, _ := res.OptedOut(cwd, cfg.Privacy.ExcludePaths); out {
+		return errors.New("this directory is excluded from memory on this PC: not searched")
+	}
+	for _, p := range projects {
+		if err := nameRefusal(d.dirs, cfg, res, strings.TrimSpace(p)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func textResult(s string) *mcp.CallToolResult {
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: s}}}
 }
@@ -364,7 +389,11 @@ func closedWorldWrite() *mcp.ToolAnnotations {
 
 // newMCPServer builds the memory server (SPEC §7).
 func newMCPServer(deps mcpDeps) *mcp.Server {
-	s := mcp.NewServer(&mcp.Implementation{Name: "memory", Version: buildinfo.Version}, &mcp.ServerOptions{Instructions: instructions.For(deps.cfg.Feedback.Enabled).ShortGuide})
+	guide := instructions.For(deps.cfg.Feedback.Enabled).ShortGuide
+	if deps.readOnly {
+		guide = instructions.ShortGuideReadOnly
+	}
+	s := mcp.NewServer(&mcp.Implementation{Name: "memory", Version: buildinfo.Version}, &mcp.ServerOptions{Instructions: guide})
 	key := &mcpKey{dirs: deps.dirs, home: deps.home, cfg: deps.cfg, generation: deps.generation, sec: deps.sec, engine: deps.engine}
 	mcp.AddTool(s, &mcp.Tool{Name: "memory_search", Description: instructions.SearchDescription, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}},
 		func(ctx context.Context, req *mcp.CallToolRequest, a searchArgs) (*mcp.CallToolResult, any, error) {
@@ -387,13 +416,22 @@ func newMCPServer(deps mcpDeps) *mcp.Server {
 				minScore = *a.MinScore
 			}
 			live, found := deps.live()
+			if err := deps.readOnlyRefusal(live.Cwd, a.Projects); err != nil {
+				return errorResult(err.Error()), nil, nil
+			}
 			sec, eng := key.get()
 			res := searchMemory(ctx, deps.dirs, deps.home, deps.cfg, deps.tw, eng, live.Project, live.Cwd, a.Queries, a.Projects, a.Scope == "all", limit, minScore)
 			if refused(res) && key.refresh(sec.APIKey) {
 				_, eng = key.get()
 				res = searchMemory(ctx, deps.dirs, deps.home, deps.cfg, deps.tw, eng, live.Project, live.Cwd, a.Queries, a.Projects, a.Scope == "all", limit, minScore)
 			}
-			text, failed := mcpSearchText(res, deps.cfg.Feedback.Enabled, deps.shownWhole(live, found)), len(res.Hits) == 0 && !scopesOK(res)
+			var text string
+			if shown := deps.shownWhole(live, found); deps.readOnly {
+				text = searchAnswer(res, shown, "") // no credit or citation asked of a harness's agent
+			} else {
+				text = mcpSearchText(res, deps.cfg.Feedback.Enabled, shown)
+			}
+			failed := len(res.Hits) == 0 && !scopesOK(res)
 			if failed {
 				text = "memory unavailable: " + scopeErrors(res)
 			} else if note := unknownProjectsNote(deps.dirs, a.Projects); note != "" {
@@ -401,7 +439,9 @@ func newMCPServer(deps mcpDeps) *mcp.Server {
 			}
 			deps.tw.Emit(telemetry.Tool{Name: "memory_search", MS: int(time.Since(start).Milliseconds()), Hits: len(res.Hits), OK: scopesOK(res), Live: found,
 				QueriesN: len(a.Queries), QueryHits: res.QueryHits, ResultChars: utf8.RuneCountInString(text)})
-			deps.journalRecall(live, found, res)
+			if !deps.readOnly {
+				deps.journalRecall(live, found, res)
+			}
 			if failed {
 				return errorResult(text), nil, nil
 			}
@@ -413,6 +453,11 @@ func newMCPServer(deps mcpDeps) *mcp.Server {
 			start := time.Now()
 			if !deps.cfg.Components.Read {
 				return errorResult("components.read is off in config.toml"), nil, nil
+			}
+			if live, _ := deps.live(); deps.readOnly {
+				if err := deps.readOnlyRefusal(live.Cwd, nil); err != nil {
+					return errorResult(err.Error()), nil, nil
+				}
 			}
 			id := strings.TrimSpace(a.ID)
 			if !memoryIDRE.MatchString(id) || strings.Contains(id, "..") {
@@ -444,6 +489,9 @@ func newMCPServer(deps mcpDeps) *mcp.Server {
 			}
 			return textResult(text), nil, nil
 		})
+	if deps.readOnly {
+		return s // memory_store and memory_credit write
+	}
 	mcp.AddTool(s, &mcp.Tool{Name: "memory_store", Description: instructions.StoreDescription, Annotations: closedWorldWrite()},
 		func(ctx context.Context, req *mcp.CallToolRequest, a storeArgs) (*mcp.CallToolResult, any, error) {
 			deps := deps.forCall(req) // this call's session
@@ -969,10 +1017,20 @@ func unknownProjectsNote(d paths.Dirs, projects []string) string {
 // shortened, and the memories the call's context holds whole (shown,
 // shownWhole) come back as their id only.
 func mcpSearchText(r recall.Result, feedback bool, shown map[string]bool) string {
+	return searchAnswer(r, shown, instructions.For(feedback).SearchEnd)
+}
+
+// searchAnswer is memory_search's answer ending with end, a line after a
+// blank one ("": none).
+func searchAnswer(r recall.Result, shown map[string]bool, end string) string {
 	if len(r.Hits) == 0 {
 		return "nothing in memory\n"
 	}
-	return searchTextIn(r, searchLayout{compact: true, shown: shown}) + "\n" + instructions.For(feedback).SearchEnd + "\n"
+	text := searchTextIn(r, searchLayout{compact: true, shown: shown})
+	if end != "" {
+		text += "\n" + end + "\n"
+	}
+	return text
 }
 
 // shownWhole is the memories the context of this call already holds whole,
@@ -1083,13 +1141,17 @@ func newMCPDeps(adapter harness.Adapter, getenv func(string) string, d paths.Dir
 		sessionID: adapter.MCPCallSession(nil, getenv), adapter: adapter, getenv: getenv}
 }
 
-// newMCPCmd is `backsight mcp [--harness <id>]`. The harness whose
+// mcpTransport is the memory server's transport: stdio (tests replace it).
+var mcpTransport = func() mcp.Transport { return &mcp.StdioTransport{} }
+
+// newMCPCmd is `backsight mcp [--harness <id>] [--read-only]`. The harness whose
 // integration starts the server names itself with --harness, as its hooks
 // do (`backsight hook --harness <id>`); Claude Code's plugin names none,
 // which is Claude Code's. The adapter then names each call's session
 // (harness.Hooks.MCPCallSession).
 func newMCPCmd() *cobra.Command {
 	var harnessID string
+	var readOnly bool
 	cmd := setLook(&cobra.Command{
 		Use:    "mcp",
 		Short:  "Serve the memory tools to Claude Code over stdio (started by the plugin)",
@@ -1117,15 +1179,19 @@ func newMCPCmd() *cobra.Command {
 			pstart, _ := session.ProcessStart(ppid)
 			deps := newMCPDeps(adapter, os.Getenv, d, home, cfg, sec, eng, generation)
 			deps.parentPID, deps.parentStart = ppid, pstart
+			if readOnly {
+				deps.readOnly, deps.tw = true, telemetry.Discard()
+			}
 			s := newMCPServer(deps)
 			// Claude Code ends a session by closing stdin: a clean exit.
-			if err := s.Run(cmd.Context(), &mcp.StdioTransport{}); err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, io.EOF) {
+			if err := s.Run(cmd.Context(), mcpTransport()); err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, io.EOF) {
 				return &output.Error{Code: output.Blocked, Message: err.Error()}
 			}
 			return nil
 		},
 	}, lookPlain)
 	cmd.Flags().StringVar(&harnessID, "harness", harness.ClaudeCode, "the coding tool that started this server")
+	cmd.Flags().BoolVar(&readOnly, "read-only", false, "memory_search and memory_read only, writing nothing: for a program's agents")
 	_ = cmd.Flags().MarkHidden("harness")
 	return cmd
 }
