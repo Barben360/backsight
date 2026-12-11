@@ -571,10 +571,6 @@ func TestUninstallNamesAFileItCanNeitherDeleteNorMove(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = f.Close() })
-	// The wait ends at once: waiting is TestUninstallWaitsForAScanOfTheShim's.
-	was := fsutil.RetryFor
-	fsutil.RetryFor = time.Millisecond
-	t.Cleanup(func() { fsutil.RetryFor = was })
 	code, env, out := uninstall(t)
 	if code != output.Blocked || env.Error == nil || !strings.Contains(env.Error.Message, "by hand") ||
 		!strings.Contains(env.Error.Message, filepath.Join(d.Data, "marketplace")) {

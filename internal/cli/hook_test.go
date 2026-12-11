@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/Barben360/backsight/internal/feedback"
-	"github.com/Barben360/backsight/internal/hook"
 	"github.com/Barben360/backsight/internal/recall"
 	"github.com/Barben360/backsight/internal/session"
 	"github.com/Barben360/backsight/internal/state"
@@ -91,12 +90,13 @@ func TestHookWithoutAnEventOrWithJunkArgsExitsZero(t *testing.T) {
 // a hanging one is cut at the event's deadline (PostToolUse: 1.5 s).
 func TestHookPrintsTheChildAnswerAndCutsAHang(t *testing.T) {
 	home := hookHome(t)
+	product := hookDeadline // before the helper widens it
 	childFromTestBinary(t, "")
 	code, out := runHookCmd(t, `{"session_id":"s1","source":"resume","cwd":"`+testtool.JSONPath(home)+`"}`, "session-start")
 	if code != 0 || !strings.Contains(out, `"hookEventName":"SessionStart"`) || !strings.Contains(out, "search its content") {
 		t.Fatalf("exit %d: %q", code, out)
 	}
-	hookDeadline = hook.ChildDeadline // the real one: a hang not cut never returns
+	hookDeadline = product // a hang not cut never returns
 	childFromTestBinary(t, "hang")
 	if code, out := runHookCmd(t, `{"session_id":"s1"}`, "post-tool-use"); code != 0 || out != "" {
 		t.Errorf("hang: exit %d %q", code, out)
