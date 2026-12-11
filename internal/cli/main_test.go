@@ -103,6 +103,22 @@ func hookChildFault(mode string) {
 	}
 }
 
+// far is a hook deadline no test reaches: a slow process start (a loaded
+// runner) never turns a hook's outcome into a timeout. A test of the
+// deadline itself sets its own.
+const far = time.Hour
+
+// testHookDeadline gives the test binary, run as verify's shim, the
+// deadline of its hooks' children (a duration) in place of the real one.
+const testHookDeadline = "BACKSIGHT_TEST_HOOK_DEADLINE"
+
+// withHookDeadline makes every event's child deadline d.
+func withHookDeadline(d time.Duration) (restore func()) {
+	old := hookDeadline
+	hookDeadline = func(string, []byte) time.Duration { return d }
+	return func() { hookDeadline = old }
+}
+
 // goraceSet: the caller chose the race options, which TestMain keeps.
 var goraceSet bool
 
@@ -127,6 +143,9 @@ func TestMain(m *testing.M) {
 		}
 		if len(args) > 0 && args[0] == "hook-child" {
 			hookChildFault(os.Getenv(testHookFault))
+		}
+		if d, err := time.ParseDuration(os.Getenv(testHookDeadline)); err == nil {
+			withHookDeadline(d)
 		}
 		code := Execute(args, os.Stdout, os.Stderr)
 		cleanup()

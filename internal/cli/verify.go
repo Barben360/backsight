@@ -34,12 +34,14 @@ import (
 )
 
 // Seams replaced by tests: the command verify runs as Claude Code would
-// (the shim), extra environment for it, and the round trip's patience.
+// (the shim), extra environment for it, how long past its declared timeout
+// a hook is waited for, and the round trip's patience.
 var (
-	verifyShim = func(d paths.Dirs) string { return filepath.Join(d.Data, "bin", plugin.ShimName(runtime.GOOS)) }
-	verifyEnv  []string
-	verifyPoll = 2 * time.Second
-	verifyWait = 3 * time.Minute
+	verifyShim  = func(d paths.Dirs) string { return filepath.Join(d.Data, "bin", plugin.ShimName(runtime.GOOS)) }
+	verifyEnv   []string
+	verifySlack = 2 * time.Second
+	verifyPoll  = 2 * time.Second
+	verifyWait  = 3 * time.Minute
 )
 
 type verifyCheck struct {
@@ -226,7 +228,7 @@ func verifyHook(ctx context.Context, d paths.Dirs, shim string, env []string, h 
 func runVerifyHook(ctx context.Context, d paths.Dirs, shim string, env, args []string, event, arg string, timeout int, input []byte, sid, dir string) verifyCheck {
 	c := verifyCheck{ID: "hook " + arg}
 	h := plugin.Hook{Event: event, Arg: arg}
-	ctx, cancel := context.WithTimeout(ctx, time.Duration(timeout)*time.Second+2*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(timeout)*time.Second+verifySlack)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, shim, args...)
 	cmd.Env, cmd.Dir, cmd.Stdin = env, dir, bytes.NewReader(input)
@@ -243,7 +245,7 @@ func runVerifyHook(ctx context.Context, d paths.Dirs, shim string, env, args []s
 		c.Status, c.Summary = "fail", "output is not JSON"
 	case hookFailed(d, sid, h.Arg):
 		// The supervisor always exits 0; a crashed or late child shows in telemetry.
-		c.Status, c.Summary = "fail", "the hook failed behind the supervisor (see backsight doctor)"
+		c.Status, c.Summary = "fail", "the hook failed or ran out of time behind the supervisor (see backsight doctor)"
 	default:
 		c.Status, c.Summary = "ok", fmt.Sprintf("%s answered in %d ms", h.Event, c.MS)
 	}

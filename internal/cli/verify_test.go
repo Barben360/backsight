@@ -25,6 +25,8 @@ import (
 
 // asShim makes verify run this test binary as the shim: TestMain turns it
 // into backsight (hooks through the real supervisor, the real MCP server).
+// The hooks have all the time they take: a slow process start is no
+// failure of what these tests check.
 func asShim(t *testing.T) {
 	t.Helper()
 	exe, err := os.Executable()
@@ -32,8 +34,9 @@ func asShim(t *testing.T) {
 		t.Fatal(err)
 	}
 	withShim(t, exe)
-	verifyEnv = []string{"BACKSIGHT_TEST_HOOK_CHILD=1"}
-	t.Cleanup(func() { verifyEnv = nil })
+	oldSlack := verifySlack
+	verifyEnv, verifySlack = []string{"BACKSIGHT_TEST_HOOK_CHILD=1", testHookDeadline + "=" + far.String()}, far
+	t.Cleanup(func() { verifyEnv, verifySlack = nil, oldSlack })
 }
 
 func withShim(t *testing.T, path string) {
@@ -297,6 +300,20 @@ func TestVerifyCatchesAHookFailingBehindTheSupervisor(t *testing.T) {
 	code, out, _ := run(t, "verify", "--no-round-trip", "--json")
 	c := parseVerify(t, out)["hook stop"]
 	if code != output.Blocked || c.Status != "fail" || !strings.Contains(c.Summary, "behind the supervisor") {
+		t.Errorf("exit %d %+v", code, c)
+	}
+}
+
+// A hook its supervisor cut at the deadline fails verify, and the check
+// names time among the causes: on a slow PC nothing else may be wrong.
+func TestVerifyFailsAHookThatRanOutOfTime(t *testing.T) {
+	home := devInstall(t, true)
+	pointAt(t, home, fakeHindsight(t))
+	asShim(t)
+	verifyEnv = append(verifyEnv, testHookFault+"=hang", testHookDeadline+"=1ms") // the last value wins
+	code, out, _ := run(t, "verify", "--no-round-trip", "--json")
+	c := parseVerify(t, out)["hook post-tool-use"]
+	if code != output.Blocked || c.Status != "fail" || !strings.Contains(c.Summary, "ran out of time") {
 		t.Errorf("exit %d %+v", code, c)
 	}
 }

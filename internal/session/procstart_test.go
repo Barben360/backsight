@@ -12,10 +12,14 @@ import (
 // its process started.
 var initAt = time.Now()
 
+// startEarly is the most ProcessStart reads a start early: on Linux the
+// boot time loses up to a second and the start up to a tick (10 ms), both
+// cut, not rounded; ps loses up to a second.
+const startEarly = time.Second + 10*time.Millisecond
+
 // This process started after its binary was written and before its
-// package variables were set: no bound on how long ago that was. The
-// second either way is the start's precision (boot time and ps both in
-// whole seconds).
+// package variables were set: no bound on how long ago that was. The start
+// is read early by up to startEarly, never late.
 func TestProcessStartOfThisTest(t *testing.T) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -26,7 +30,7 @@ func TestProcessStartOfThisTest(t *testing.T) {
 		t.Fatal(err)
 	}
 	start, ok := ProcessStart(os.Getpid())
-	if !ok || start.Before(built.ModTime().Add(-time.Second)) || start.After(initAt.Add(time.Second)) {
+	if !ok || start.Before(built.ModTime().Add(-startEarly)) || start.After(initAt) {
 		t.Errorf("this test process started at %v (%v), want between its binary's write %v and its start-up %v", start, ok, built.ModTime(), initAt)
 	}
 	if _, ok := ProcessStart(1 << 30); ok {

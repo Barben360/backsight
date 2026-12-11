@@ -20,6 +20,7 @@ import (
 	"github.com/Barben360/backsight/internal/claudecode"
 	"github.com/Barben360/backsight/internal/config"
 	"github.com/Barben360/backsight/internal/feedback"
+	"github.com/Barben360/backsight/internal/fsutil"
 	"github.com/Barben360/backsight/internal/harness"
 	"github.com/Barben360/backsight/internal/harnessid"
 	"github.com/Barben360/backsight/internal/hindsight"
@@ -1348,7 +1349,9 @@ func (t *trashBin) sweep(p string) error {
 	return t.remove(p) // a directory a program works in is moved whole
 }
 
-// move renames p to the first free <dir>\<n>-<base>.
+// move renames p to the first free <dir>\<n>-<base>. A rename that meets a
+// handle without FILE_SHARE_DELETE (an antivirus scan of the shim a
+// session just started) is retried for fsutil.RetryFor.
 func (t *trashBin) move(p string) error {
 	if err := os.MkdirAll(t.dir, 0o700); err != nil {
 		return err
@@ -1358,7 +1361,7 @@ func (t *trashBin) move(p string) error {
 		if _, err := os.Lstat(dst); err == nil {
 			continue
 		}
-		if err := os.Rename(p, dst); err != nil {
+		if err := fsutil.RenameRetry(p, dst); err != nil {
 			return fmt.Errorf("%s is in use and cannot be moved to %s either: %w", p, t.dir, err)
 		}
 		t.moved = append(t.moved, dst)

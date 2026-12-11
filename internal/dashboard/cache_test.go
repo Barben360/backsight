@@ -288,11 +288,12 @@ func TestDoctorHungProbeDoesNotStack(t *testing.T) {
 		mu   sync.Mutex
 		runs int
 	)
-	hang := make(chan struct{})
+	hang, entered := make(chan struct{}), make(chan struct{}, 8)
 	run := func(context.Context) ([]metrics.DoctorCheck, error) { // ignores its context
 		mu.Lock()
 		runs++
 		mu.Unlock()
+		entered <- struct{}{}
 		<-hang
 		return []metrics.DoctorCheck{{ID: "server", Status: "ok"}}, nil
 	}
@@ -306,6 +307,7 @@ func TestDoctorHungProbeDoesNotStack(t *testing.T) {
 	if _, err := doc(ctx); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("a hung probe: %v, want the bound's deadline", err)
 	}
+	<-entered // abandoned, perhaps before it started on a busy runner: it hangs from here
 	for range 3 {
 		clk.add(doctorTTL + time.Second)
 		if _, err := doc(ctx); !errors.Is(err, context.DeadlineExceeded) {
@@ -317,6 +319,7 @@ func TestDoctorHungProbeDoesNotStack(t *testing.T) {
 	}
 	close(hang)
 	<-ended
+	doctorBound = time.Hour // the next probe answers at once: a busy runner must not cut it
 	clk.add(doctorTTL + time.Second)
 	if _, err := doc(ctx); err != nil || nruns() != 2 {
 		t.Errorf("once the probe returned: %v, %d runs; want a new run that succeeds", err, nruns())
