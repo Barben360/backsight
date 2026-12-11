@@ -150,6 +150,10 @@ func (f *Flusher) planFailedSession(sid, path string, docs []hindsight.DocumentI
 	if why != "" {
 		return nil, why
 	}
+	// Before anything is deleted: the next flush would hold them again.
+	if v := f.keepGoneOut(sid, recs, maps.Clone(attrs), func() bool { return true }); len(v.today) > 0 {
+		return nil, HeldKeptOutToday + " (" + strings.Join(v.today, "; ") + ")"
+	}
 	for _, d := range docs {
 		if l := d.Metadata["last_uuid"]; l != "" && indexOf(recs, l) < 0 {
 			// written from a transcript this machine does not hold: never

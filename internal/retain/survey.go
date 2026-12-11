@@ -255,13 +255,6 @@ func (f *Flusher) Notes(sid string, recs []transcript.Record) []Note {
 	})
 }
 
-// nameOut is whether a project is kept out of memory, by its name, and
-// why; unsure: this PC's record of its directories cannot be read.
-type nameOut struct {
-	out, unsure bool
-	why         string
-}
-
 // nameKeptOut is ProjectKeptOut for a project a saved note names, or one a
 // removed directory's records go under, asked once per name in a run. The
 // transverse pool never is: its directories are judged by their path.
@@ -272,9 +265,7 @@ func (f *Flusher) nameKeptOut(proj string) nameOut {
 	n, ok := f.namesOut[proj]
 	if !ok {
 		a := Attributor{Resolver: f.Resolver, Exclude: f.Exclude, Dir: f.Dirs.AttributionDir()}
-		var err error
-		n.out, n.why, err = a.projectKeptOut(proj, f.Dirs.FamiliesFile())
-		n.unsure = err != nil
+		n = a.nameOut(proj, f.Dirs.FamiliesFile())
 		if f.namesOut == nil {
 			f.namesOut = map[string]nameOut{}
 		}

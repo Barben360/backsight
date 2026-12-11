@@ -1,6 +1,7 @@
 package retain
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -217,7 +218,7 @@ func TestAResyncKeepsOutTurnsWhoseProjectTodayIsKeptOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	today := e.f.attribute("s1", recs, attr{})[recs[1].End].project
-	e.f.namesOut = map[string]nameOut{today: {out: true, why: "excluded"}}
+	e.f.namesOut = map[string]nameOut{today: {out: true, own: true, why: "excluded"}}
 	from := len(e.hs.retains)
 	if r := e.flush("s1", Options{}); r.Status != Sent {
 		t.Fatalf("the resync: %+v", r)
@@ -227,28 +228,122 @@ func TestAResyncKeepsOutTurnsWhoseProjectTodayIsKeptOut(t *testing.T) {
 	}
 }
 
-// When this PC's record of its projects cannot be listed, no name is known
-// to be free: a removed worktree's turns, sent before or not, wait, the
-// session named for doctor, and no release sends them.
-func TestAResyncHoldsARemovedWorktreeWhileNoNameCanBeChecked(t *testing.T) {
-	e, snap := removedWorktreeSession(t)
-	e.loseTurns()
-	if err := os.WriteFile(e.f.Attribution.Dir, []byte("x"), 0o600); err != nil {
+// A name is all that is left of a removed worktree's project. When what is
+// kept out under it is another checkout's, which may be a namesake's, or
+// cannot be told, turns this PC sent before are neither sent nor dropped
+// for good: they wait, the session named for doctor, a re-send is refused
+// with nothing deleted, and once the doubt is gone one sends them.
+func TestAResyncHoldsARemovedWorktreeInDoubtOfItsName(t *testing.T) {
+	namesake := func(t *testing.T, e *env, conf string) string {
+		dir := filepath.Join(e.f.Resolver.Home(), "elsewhere", "alpha")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, ".backsight.toml"), []byte(conf), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		e.launched("s9", mainLedger{Launch: dir, Project: "alpha"})
+		return dir
+	}
+	for name, c := range map[string]struct {
+		doubt, lift func(t *testing.T, e *env)
+		free        bool
+		held        string // a plain re-send's refusal, else HeldKeptOutToday
+	}{
+		"a namesake opted out": {
+			doubt: func(t *testing.T, e *env) { namesake(t, e, "retain = false\n") },
+			lift:  func(t *testing.T, e *env) { namesake(t, e, "") }},
+		"a namesake under an excluded parent": {
+			doubt: func(t *testing.T, e *env) { e.f.Exclude = []string{filepath.Dir(namesake(t, e, ""))} },
+			lift:  func(_ *testing.T, e *env) { e.f.Exclude = nil }},
+		"a namesake whose file cannot be read": {
+			doubt: func(t *testing.T, e *env) { namesake(t, e, "retain = \n") },
+			lift:  func(t *testing.T, e *env) { namesake(t, e, "") }},
+		"no record to list": {
+			doubt: func(t *testing.T, e *env) {
+				dir := e.f.Attribution.Dir
+				if err := cmp.Or(os.Rename(dir, dir+".aside"), os.WriteFile(dir, []byte("x"), 0o600)); err != nil {
+					t.Fatal(err)
+				}
+			},
+			lift: func(t *testing.T, e *env) {
+				dir := e.f.Attribution.Dir
+				if err := cmp.Or(os.Remove(dir), os.Rename(dir+".aside", dir)); err != nil {
+					t.Fatal(err)
+				}
+			},
+			held: HeldGone},
+		"a namesake nothing keeps out": {
+			doubt: func(t *testing.T, e *env) { namesake(t, e, "") }, free: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, snap := removedWorktreeSession(t)
+			c.doubt(t, e)
+			e.restoredTo(snap, clockAt(11, 30), clockAt(12, 30))
+			from := len(e.hs.retains)
+			r := e.flush("s1", Options{})
+			if !e.sentText(from, "alpha one") {
+				t.Fatalf("the session's other turns did not go: %+v", r)
+			}
+			if went := e.sentText(from, "CSV quoting"); went != c.free || e.heldNamed() == c.free {
+				t.Fatalf("the worktree's turns sent: %v, the session named: %v", went, e.heldNamed())
+			}
+			if c.free {
+				return
+			}
+			for _, release := range []map[string]bool{nil, {"s1": true}} {
+				want := HeldKeptOutToday
+				if release == nil {
+					want = cmp.Or(c.held, want)
+				}
+				e.f.Release, e.f.namesOut = release, nil
+				p := e.planFailed(map[string]time.Time{"s1": clockAt(12, 30)}, nil)
+				if len(p.Resends) != 0 || len(p.Held) != 1 || !strings.HasPrefix(p.Held[0].Reason, want) {
+					t.Errorf("a re-send, released %v: %+v", release != nil, p)
+				}
+			}
+			c.lift(t, e)
+			e.f.Release, e.f.namesOut = nil, nil // a later process
+			p := e.planFailed(map[string]time.Time{"s1": clockAt(12, 30)}, nil)
+			if len(p.Resends) != 1 {
+				t.Fatalf("a re-send once lifted: %+v", p)
+			}
+			if err := e.f.ApplyResendNamed(context.Background(), p.Resends[0]); err != nil {
+				t.Fatal(err)
+			}
+			if from = len(e.hs.retains); !strings.Contains(e.flushAgain()["alpha"], "CSV quoting") {
+				t.Errorf("once lifted: %+v", e.hs.retains[from:])
+			}
+		})
+	}
+}
+
+// The same for turns no send proves, which this PC's record files as
+// today's rules do: held in doubt, they are not taken later for turns kept
+// out when they ran, which nothing sends again.
+func TestTurnsHeldInDoubtAreNotTakenForKeptOut(t *testing.T) {
+	e := removedWorktreeSessionNotSent(t, false)
+	e.loseCursors()
+	delete(e.hs.docs, "conversation:s1")
+	if err := e.f.Index.Add(heldKey(e.f.Bank, "s1", "")); err != nil { // handled before
 		t.Fatal(err)
 	}
-	e.restoredTo(snap, clockAt(11, 30), clockAt(12, 30))
+	e.f.namesOut = map[string]nameOut{"alpha": {out: true, why: "a namesake is excluded"}}
 	from := len(e.hs.retains)
-	e.flush("s1", Options{})
-	if e.sentText(from, "CSV quoting") || e.sentText(from, "fix the export") || !e.heldNamed() {
-		t.Errorf("sent %+v, named %v", e.hs.retains[from:], e.heldNamed())
+	e.clock = clockAt(12, 0)
+	if r := e.flush("s1", Options{}); e.sentText(from, "CSV quoting") || !e.heldNamed() {
+		t.Fatalf("in doubt: %+v, sent %+v, named %v", r, e.hs.retains[from:], e.heldNamed())
 	}
-
-	e = pendingWorktreeHeld(t)
-	e.f.namesOut = map[string]nameOut{"alpha": {out: true, unsure: true, why: "its record cannot be read"}}
-	e.f.Release = map[string]bool{"s1": true}
+	e.f.namesOut = nil
 	p := e.planFailed(map[string]time.Time{"s1": clockAt(12, 0)}, nil)
-	if len(p.Resends) != 0 || len(p.Held) != 1 || !strings.Contains(p.Held[0].Reason, "its record cannot be read") {
-		t.Errorf("the plan of a release: %+v", p)
+	if len(p.Resends) != 1 {
+		t.Fatalf("a re-send once lifted: %+v", p)
+	}
+	if err := e.f.ApplyResendNamed(context.Background(), p.Resends[0]); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(e.flushAgain()["alpha"], "CSV quoting") {
+		t.Errorf("once lifted: %+v", e.hs.retains[from:])
 	}
 }
 
@@ -752,7 +847,7 @@ func (e *env) release(sid string) FailedPlan {
 // memory today: the plan holds the session, saying so.
 func TestAReleaseIsRefusedForAProjectKeptOutToday(t *testing.T) {
 	e := pendingWorktreeHeld(t)
-	e.f.namesOut = map[string]nameOut{"alpha": {out: true, why: "excluded"}}
+	e.f.namesOut = map[string]nameOut{"alpha": {out: true, own: true, why: "excluded"}}
 	e.f.Release = map[string]bool{"s1": true}
 	p := e.planFailed(map[string]time.Time{"s1": clockAt(12, 0)}, nil)
 	e.f.Release = nil

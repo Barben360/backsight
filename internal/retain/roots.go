@@ -41,13 +41,19 @@ import (
 // It reads every recorded session: for commands, tool calls and jobs,
 // never on a hook's path.
 func (a Attributor) ProjectKeptOut(proj, familiesFile string) (bool, string) {
-	out, why, _ := a.projectKeptOut(proj, familiesFile)
-	return out, why
+	n := a.nameOut(proj, familiesFile)
+	return n.out, n.why
 }
 
-// projectKeptOut is ProjectKeptOut, with the error when it refuses every
-// name because the recorded directories cannot be listed.
-func (a Attributor) projectKeptOut(proj, familiesFile string) (bool, string, error) {
+// nameOut is ProjectKeptOut's answer for a name, and why. own: an entry of
+// privacy.exclude_paths is the project's own directory; without it, what is
+// kept out may be another project of the same name, or could not be told.
+type nameOut struct {
+	out, own bool
+	why      string
+}
+
+func (a Attributor) nameOut(proj, familiesFile string) nameOut {
 	home := a.Resolver.Home()
 	for _, e := range a.Exclude {
 		dir := e
@@ -62,12 +68,12 @@ func (a Attributor) projectKeptOut(proj, familiesFile string) (bool, string, err
 		}
 		root := a.Resolver.NameRoot(dir)
 		if out, why := a.Resolver.OptedOut(root, a.Exclude); out && !attribution.Throwaway(home, root) {
-			return true, why, nil
+			return nameOut{true, true, why}
 		}
 	}
 	roots, err := a.RootsOf(proj)
 	if err != nil {
-		return true, "this PC's record of its projects cannot be read: " + err.Error(), err
+		return nameOut{out: true, why: "this PC's record of its projects cannot be read: " + err.Error()}
 	}
 	if f, err := LoadFamilies(familiesFile); err == nil && f.Roots[proj] != "" {
 		roots = append(roots, f.Roots[proj])
@@ -77,10 +83,10 @@ func (a Attributor) projectKeptOut(proj, familiesFile string) (bool, string, err
 	}
 	for _, r := range roots {
 		if out, why := a.Resolver.OptedOut(r, a.Exclude); out {
-			return true, why, nil
+			return nameOut{out: true, why: why}
 		}
 	}
-	return false, "", nil
+	return nameOut{}
 }
 
 // RootsOf lists the directories of project proj this machine's record
