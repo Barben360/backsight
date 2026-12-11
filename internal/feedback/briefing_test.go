@@ -167,6 +167,8 @@ func TestAListedMemoryIsUsedOnlyByACreditOfItsBriefingShow(t *testing.T) {
 		"wrong":                       {[]Event{credit("wrong", 3)}, false},
 		"searched, then used":         {[]Event{again("search"), credit("used", 3)}, false},
 		"recalled, then used":         {[]Event{again("prompt"), credit("used", 3)}, false},
+		"opened, then used":           {[]Event{again("read"), credit("used", 3)}, true}, // the briefing led to it
+		"searched, opened, then used": {[]Event{again("search"), evShows("s1", "p1", "", "read", 3, Item{ID: "o1", Rank: 1}), credit("used", 4)}, false},
 		"used, then searched":         {[]Event{credit("used", 1), again("search")}, true},
 		"searched, then used twice":   {[]Event{again("search"), credit("used", 3), credit("used", 4)}, false}, // the search took the credit: none reaches back
 		"used, searched, used again":  {[]Event{credit("used", 1), again("search"), credit("used", 3)}, true},

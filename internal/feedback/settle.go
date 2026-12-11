@@ -263,14 +263,17 @@ func (x showIndex) add(e Event) []*pendingShow {
 	return added
 }
 
-// latest is the latest show of id in session, credited or not; nil when
-// there is none.
+// latest is the latest show of id in session, credited or not, that
+// brought it to the agent: opening a memory (path read) only follows up on
+// the show that named it. nil when there is none.
 func (x showIndex) latest(session, id string) *pendingShow {
 	shows := x.byID[session+"|"+id]
-	if len(shows) == 0 {
-		return nil
+	for i := len(shows) - 1; i >= 0; i-- {
+		if shows[i].Path != "read" {
+			return shows[i]
+		}
 	}
-	return shows[len(shows)-1]
+	return nil
 }
 
 // credit credits the latest show of id in session neither credited nor

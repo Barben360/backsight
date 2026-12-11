@@ -82,8 +82,8 @@ func (s *briefingSession) credited(id, turn string, show *pendingShow) {
 // briefing line for, over (their latest line SessionIdle before now) and
 // not yet reported by a settle line (Briefed), in the order their
 // briefing lines come. Events after now are not seen. A credit belongs
-// to the latest show of its memory before it, whatever that show took or
-// the tick settled already. Not so in Decide, where a second credit goes
+// to the latest show of its memory before it (opening it aside), whatever
+// that show took or the tick settled already. Not so in Decide, where a second credit goes
 // back to an earlier show not yet credited or settled: here it would
 // credit the briefing for what a search gave, or not, by when the tick
 // ran.
