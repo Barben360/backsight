@@ -19,7 +19,6 @@ import (
 	"github.com/Barben360/backsight/internal/output"
 	"github.com/Barben360/backsight/internal/paths"
 	"github.com/Barben360/backsight/internal/project"
-	"github.com/Barben360/backsight/internal/redact"
 	"github.com/Barben360/backsight/internal/retain"
 	"github.com/Barben360/backsight/internal/session"
 	"github.com/Barben360/backsight/internal/state"
@@ -49,8 +48,9 @@ type storeResult struct {
 // event records (telemetry.StoreReasons): the error's text is never
 // recorded.
 type storeRefusal struct {
-	reason string
-	err    error
+	reason      string
+	secretKinds []string // reason secret: the kinds of what was found (redact.Kinds)
+	err         error
 }
 
 func (r *storeRefusal) Error() string { return r.err.Error() }
@@ -67,6 +67,16 @@ func refusalReason(err error) string {
 		return r.reason
 	}
 	return telemetry.StoreReasonOther
+}
+
+// refusedSecretKinds is the kinds of what a refused store's error found,
+// nil when it was not refused for a secret.
+func refusedSecretKinds(err error) []string {
+	var r *storeRefusal
+	if errors.As(err, &r) {
+		return r.secretKinds
+	}
+	return nil
 }
 
 // noteKind is kind when it is a real note kind, else "": telemetry never
@@ -88,7 +98,7 @@ func storeEvent(kind string, res storeResult, replaces bool, err error) telemetr
 	case res.Status == "rejected":
 		return telemetry.Store{Result: "refused", Kind: kind, Reason: telemetry.StoreReasonServer}
 	case res.Document == "":
-		return telemetry.Store{Result: "refused", Kind: kind, Reason: refusalReason(err)}
+		return telemetry.Store{Result: "refused", Kind: kind, Reason: refusalReason(err), SecretKinds: refusedSecretKinds(err)}
 	case replaces:
 		return telemetry.Store{Result: "updated", Kind: kind}
 	}
@@ -191,7 +201,7 @@ type noteOptions struct {
 // Shared by the CLI, memory_store and memory_credit (opts: at most one).
 func storeNote(ctx context.Context, d paths.Dirs, home string, cfg config.Config, sec config.Secrets, generation int, sid, cwd, kind, proj, text string, opts ...noteOptions) (storeResult, error) {
 	if !slices.ContainsFunc(opts, func(o noteOptions) bool { return o.checked }) {
-		if err := checkNote(d, home, cfg, sid, cwd, kind, proj, text); err != nil {
+		if err := checkNote(d, home, cfg, sid, cwd, kind, proj, noteText, text); err != nil {
 			return storeResult{}, err
 		}
 	}
@@ -300,8 +310,10 @@ var noteChecked func()
 
 // checkNote refuses a note before anything leaves the machine: bad kind,
 // empty text, a secret, or a session or directory opted out of memory (SPEC
-// §7, §13; notes honour pause and opt-outs, 0051).
-func checkNote(d paths.Dirs, home string, cfg config.Config, sid, cwd, kind, proj, text string) error {
+// §7, §13; notes honour pause and opt-outs, 0051). The secret check reads
+// text as the note keeps it, without the blanks around it; name is how a
+// refusal calls text.
+func checkNote(d paths.Dirs, home string, cfg config.Config, sid, cwd, kind, proj, name, text string) error {
 	if noteChecked != nil {
 		noteChecked()
 	}
@@ -317,8 +329,8 @@ func checkNote(d paths.Dirs, home string, cfg config.Config, sid, cwd, kind, pro
 	if !validProject(proj) {
 		return refuse(telemetry.StoreReasonProject, &output.Error{Code: output.Usage, Message: "project: one line, at most 64 characters, no control characters"})
 	}
-	if _, kinds := redact.Text(text); len(kinds) > 0 {
-		return refuse(telemetry.StoreReasonSecret, &output.Error{Code: output.Usage, Message: "the text holds a secret (" + strings.Join(kinds, ", ") + "): remove it, secrets never go to memory"})
+	if err := secretRefusal(storedText{name: name, text: strings.TrimSpace(text), given: text}); err != nil {
+		return err
 	}
 	if sid != "" {
 		if paused, why := session.Paused(d.SessionsDir(), sid); paused {

@@ -28,7 +28,6 @@ import (
 	"github.com/Barben360/backsight/internal/paths"
 	"github.com/Barben360/backsight/internal/project"
 	"github.com/Barben360/backsight/internal/recall"
-	"github.com/Barben360/backsight/internal/redact"
 	"github.com/Barben360/backsight/internal/session"
 	"github.com/Barben360/backsight/internal/state"
 	"github.com/Barben360/backsight/internal/telemetry"
@@ -451,7 +450,7 @@ func newMCPServer(deps mcpDeps) *mcp.Server {
 			// Refusals first: nothing leaves the machine for a refused note.
 			live, found := deps.live()
 			cfg := deps.freshPrivacy()
-			err := checkNote(deps.dirs, deps.home, cfg, live.SessionID, live.Cwd, a.Kind, a.Project, a.Text)
+			err := checkNote(deps.dirs, deps.home, cfg, live.SessionID, live.Cwd, a.Kind, a.Project, noteText, a.Text)
 			if err == nil {
 				err = deps.callDirsRefusal(cfg, found)
 			}
@@ -531,6 +530,9 @@ func newMCPServer(deps mcpDeps) *mcp.Server {
 					deps.tw.Emit(telemetry.Credit{Verdict: verdict, IDs: len(a.IDs), OK: err == nil})
 				}
 				if err != nil {
+					if refusalReason(err) == telemetry.StoreReasonSecret { // refused before storeNote, which records the others
+						deps.tw.Emit(storeEvent("correction", storeResult{}, true, err))
+					}
 					return errorResult(err.Error()), nil, nil
 				}
 				return textResult(text), nil, nil
@@ -792,7 +794,7 @@ func (d mcpDeps) correct(ctx context.Context, key *mcpKey, live session.Live, ve
 		proj = owner(ids[0])
 	}
 	correction, evidence := strings.TrimSpace(a.Correction), singleLine(a.Evidence)
-	if err := checkNote(d.dirs, d.home, cfg, live.SessionID, live.Cwd, "correction", proj, correction); err != nil {
+	if err := checkNote(d.dirs, d.home, cfg, live.SessionID, live.Cwd, "correction", proj, correctionText, a.Correction); err != nil {
 		return "", err
 	}
 	if proj != live.Project && !isPool(cfg, proj) {
@@ -800,8 +802,8 @@ func (d mcpDeps) correct(ctx context.Context, key *mcpKey, live session.Live, ve
 			return "", &output.Error{Code: output.Blocked, Message: "project " + safeProject(proj) + " is excluded from memory (" + why + "): nothing stored"}
 		}
 	}
-	if _, kinds := redact.Text(evidence); len(kinds) > 0 {
-		return "", errors.New("the evidence holds a secret (" + strings.Join(kinds, ", ") + "): remove it, secrets never go to memory")
+	if err := secretRefusal(storedText{name: evidenceText, text: evidence, given: a.Evidence}); err != nil {
+		return "", err
 	}
 	// Retiring writes to the server: not during maintenance (a restore
 	// would undo it silently), never to another server than the joined one.
@@ -865,14 +867,19 @@ func (d mcpDeps) correct(ctx context.Context, key *mcpKey, live session.Live, ve
 		if err != nil {
 			continue
 		}
-		if _, kinds := redact.Text(m.Text); len(kinds) > 0 {
-			return "", errors.New("nothing stored: the text of memory " + id + " holds a secret (" + strings.Join(kinds, ", ") +
-				"), and a correction keeps the text it replaces; the user can delete that memory with `backsight forget " + id + " --purge`")
+		if err := secretRefusal(storedText{name: "the text of memory " + id, text: m.Text,
+			advice: "A correction keeps the text it replaces, so rewriting the correction changes nothing. If it is a secret, the user can delete that memory with `backsight forget " + id +
+				" --purge`; if it is not one, the user can retire it with `backsight forget " + id + "`. Then store the right fact with memory_store"}); err != nil {
+			return "", err
 		}
 		text += beforeClause(m)
 	}
-	if _, kinds := redact.Text(text); len(kinds) > 0 {
-		return "", errors.New("nothing stored: the correction completed with the text it replaces holds a secret (" + strings.Join(kinds, ", ") + "): remove it, secrets never go to memory")
+	// The old text is added on the correction's last line, so the lines
+	// are still the correction's.
+	if err := secretRefusal(storedText{name: "the correction, completed with the text it replaces,", text: text, given: a.Correction,
+		advice: "Each passes alone. Reword the end of the correction, which the old text follows, and call memory_credit again; " +
+			"if that changes nothing, the old text is the cause and the user can retire what it replaces with `backsight forget " + strings.Join(ids, "`, `backsight forget ") + "`"}); err != nil {
+		return "", err
 	}
 	sec, _ := key.get()
 	res, err := storeNote(ctx, d.dirs, d.home, cfg, sec, d.generation, live.SessionID, live.Cwd, "correction", proj, text, noteOptions{Replaces: ids, Evidence: evidence, checked: true, projectArg: mcpProjectArg})

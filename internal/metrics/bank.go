@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/Barben360/backsight/internal/telemetry"
 )
 
 // The bank family: what the server holds (stats, time series, project tags;
@@ -399,7 +401,8 @@ func isoWeek(t time.Time) string {
 // bankStored fills notes.stored: the store events of the window (this PC),
 // saved and updated ones as the value, all of them by result and by kind,
 // and the refused ones by reason (unknown: an event written before the
-// reason was recorded).
+// reason was recorded), those refused for a secret also by what was found
+// (a store counts once under each kind).
 func bankStored(e env, w Window, obs map[string]Observation, met map[string]Metric) error {
 	const id = "notes.stored"
 	reason, none, err := reachAbsent(e, "tel_store")
@@ -419,7 +422,7 @@ WHERE ts >= ? AND ts < ? AND `+projectClause,
 	}
 	defer func() { _ = rows.Close() }()
 	byResult := map[string]int64{"saved": 0, "updated": 0, "refused": 0}
-	byKind, byReason := map[string]int64{}, map[string]int64{}
+	byKind, byReason, bySecretKind := map[string]int64{}, map[string]int64{}, map[string]int64{}
 	var n int64
 	for rows.Next() {
 		var result, kind, reason string
@@ -432,10 +435,19 @@ WHERE ts >= ? AND ts < ? AND `+projectClause,
 		byResult[result]++
 		byKind[kind]++
 		if result == "refused" {
+			reason, secretKinds, _ := strings.Cut(reason, ":") // "secret:<kinds>" (index storeReason)
 			if reason == "" {
 				reason = unknownKey
 			}
 			byReason[reason]++
+			if reason == telemetry.StoreReasonSecret {
+				if secretKinds == "" {
+					secretKinds = unknownKey
+				}
+				for k := range strings.SplitSeq(secretKinds, ",") {
+					bySecretKind[k]++
+				}
+			}
 		}
 		n++
 	}
@@ -444,7 +456,7 @@ WHERE ts >= ? AND ts < ? AND `+projectClause,
 	}
 	obs[id] = Observation{Den: n}
 	met[id] = Metric{Value: ptr(float64(byResult["saved"] + byResult["updated"])),
-		Extra: map[string]any{"by_result": byResult, "by_kind": byKind, "by_reason": byReason}}
+		Extra: map[string]any{"by_result": byResult, "by_kind": byKind, "by_reason": byReason, "by_secret_kind": bySecretKind}}
 	return nil
 }
 

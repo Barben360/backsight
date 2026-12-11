@@ -241,11 +241,11 @@ func TestAStoreRefusesAnyTextThatLooksLikeASecret(t *testing.T) {
 		recallQueries = nil
 		before := retained.Load()
 		code, _, all := storeJSON(t, "--kind", "convention", "--project", "billing", c.text)
-		if code != output.Usage || !strings.Contains(all, "holds a secret") {
+		if code != output.Usage || !strings.Contains(all, "looks like a secret") {
 			t.Errorf("store %q: exit %d\n%s", c.text, code, all)
 		}
 		out, isErr := call(t, cs, "memory_store", map[string]any{"kind": "convention", "project": "billing", "text": c.text})
-		if !isErr || !strings.Contains(out, "holds a secret") {
+		if !isErr || !strings.Contains(out, "looks like a secret") {
 			t.Errorf("memory_store %q: %v %s", c.text, isErr, out)
 		}
 		if retained.Load() != before || strings.Contains(outbox(), c.leak) || len(recallQueries) != 0 {

@@ -4,6 +4,7 @@
 package redact
 
 import (
+	"cmp"
 	"encoding/base64"
 	"net/url"
 	"regexp"
@@ -965,55 +966,140 @@ func Values(text string, values []string) string {
 	return text
 }
 
+// Hit is a span Text replaces: the kind of its rule and the line of the
+// text it starts on, from 1. Never the span itself.
+type Hit struct {
+	Kind string
+	Line int
+}
+
+// Kinds is every kind Text and Find can name, sorted: a closed set
+// compiled in, no configuration adds to it.
+func Kinds() []string {
+	kinds := []string{LocalKind}
+	for _, r := range rules {
+		kinds = append(kinds, r.kind)
+	}
+	sort.Strings(kinds)
+	return slices.Compact(kinds)
+}
+
 // Text returns s with secrets replaced by [redacted:<kind>] and the sorted
 // kinds found.
 func Text(s string) (string, []string) {
-	found := map[string]bool{}
-	for _, v := range localSecrets() {
-		if strings.Contains(s, v) {
-			s = strings.ReplaceAll(s, v, "[redacted:"+LocalKind+"]")
-			found[LocalKind] = true
+	c := scan{s: s}
+	c.run()
+	return c.s, kindsOf(c.hits)
+}
+
+// Find is what Text would replace in s, by line then kind, and the sorted
+// kinds found: Text's own pass, so the two never disagree.
+func Find(s string) ([]Hit, []string) {
+	c := scan{s: s, lines: make([]int, len(s))}
+	line := 1
+	for i := range len(s) {
+		c.lines[i] = line
+		if s[i] == '\n' {
+			line++
 		}
 	}
-	for _, r := range rules {
-		if r.lit != nil && !slices.ContainsFunc(r.lit, func(l string) bool { return strings.Contains(s, l) }) {
-			continue
-		}
-		var b strings.Builder
-		last, changed := 0, false
-		var subs [][]int
-		if r.find != nil {
-			subs = r.find(s)
-		} else {
-			subs = r.re.FindAllStringSubmatchIndex(s, -1)
-		}
-		for _, sub := range subs {
-			start, end := sub[2*r.group], sub[2*r.group+1]
-			if start < 0 {
-				continue
-			}
-			if r.keep != nil {
-				h := hit{value: s[start:end], rest: s[end:]}
-				if r.group == 2 && sub[2] >= 0 {
-					h.key, h.sep = s[sub[2]:sub[3]], s[sub[3]:start]
-				}
-				if r.keep(h) {
-					continue
-				}
-			}
-			found[r.kind], changed = true, true
-			b.WriteString(s[last:start] + "[redacted:" + r.kind + "]")
-			last = end
-		}
-		if changed {
-			b.WriteString(s[last:])
-			s = b.String()
-		}
-	}
-	kinds := make([]string, 0, len(found))
-	for k := range found {
-		kinds = append(kinds, k)
+	c.run()
+	slices.SortStableFunc(c.hits, func(a, b Hit) int { return cmp.Or(a.Line-b.Line, strings.Compare(a.Kind, b.Kind)) })
+	return c.hits, kindsOf(c.hits)
+}
+
+func kindsOf(hits []Hit) []string {
+	kinds := make([]string, 0, len(hits))
+	for _, h := range hits {
+		kinds = append(kinds, h.Kind)
 	}
 	sort.Strings(kinds)
-	return s, kinds
+	return slices.Compact(kinds)
+}
+
+// scan is one pass of every rule over s, each reading what the ones before
+// it left.
+type scan struct {
+	s    string
+	hits []Hit
+	// lines, when set, is the line of the first text each byte of s comes
+	// from, a marker's bytes having that of the span it replaced: a span
+	// over several lines (a private key) takes its newlines with it, so
+	// the lines of s are no longer the first text's.
+	lines []int
+}
+
+func (c *scan) run() {
+	for _, v := range localSecrets() {
+		var spans [][2]int
+		for from := 0; ; {
+			i := strings.Index(c.s[from:], v)
+			if i < 0 {
+				break
+			}
+			spans = append(spans, [2]int{from + i, from + i + len(v)})
+			from += i + len(v)
+		}
+		c.replace(LocalKind, spans)
+	}
+	for _, r := range rules {
+		c.replace(r.kind, r.spans(c.s))
+	}
+}
+
+// spans is what r replaces in s, in order.
+func (r rule) spans(s string) [][2]int {
+	if r.lit != nil && !slices.ContainsFunc(r.lit, func(l string) bool { return strings.Contains(s, l) }) {
+		return nil
+	}
+	var subs [][]int
+	if r.find != nil {
+		subs = r.find(s)
+	} else {
+		subs = r.re.FindAllStringSubmatchIndex(s, -1)
+	}
+	var out [][2]int
+	for _, sub := range subs {
+		start, end := sub[2*r.group], sub[2*r.group+1]
+		if start < 0 {
+			continue
+		}
+		if r.keep != nil {
+			h := hit{value: s[start:end], rest: s[end:]}
+			if r.group == 2 && sub[2] >= 0 {
+				h.key, h.sep = s[sub[2]:sub[3]], s[sub[3]:start]
+			}
+			if r.keep(h) {
+				continue
+			}
+		}
+		out = append(out, [2]int{start, end})
+	}
+	return out
+}
+
+// replace puts kind's marker in place of each span of c.s.
+func (c *scan) replace(kind string, spans [][2]int) {
+	if len(spans) == 0 {
+		return
+	}
+	marker := "[redacted:" + kind + "]"
+	var b strings.Builder
+	var lines []int
+	last := 0
+	for _, sp := range spans {
+		h := Hit{Kind: kind}
+		b.WriteString(c.s[last:sp[0]] + marker)
+		if c.lines != nil {
+			h.Line = c.lines[sp[0]]
+			lines = append(append(lines, c.lines[last:sp[0]]...), slices.Repeat([]int{h.Line}, len(marker))...)
+		}
+		c.hits = append(c.hits, h)
+		last = sp[1]
+	}
+	b.WriteString(c.s[last:])
+	if c.lines != nil {
+		c.lines = append(lines, c.lines[last:]...)
+	}
+	c.s = b.String()
 }

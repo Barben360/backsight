@@ -62,6 +62,9 @@ type Store struct {
 	Result string `json:"result"` // saved | updated | refused
 	Kind   string `json:"kind"`
 	Reason string `json:"reason,omitempty"`
+	// SecretKinds is, for the reason secret only, the kinds of the rules
+	// that found something (redact.Kinds, a set compiled in), sorted.
+	SecretKinds []string `json:"secret_kinds,omitempty"`
 }
 
 // The reasons a store was refused, one per refusal path. A closed set: the
