@@ -178,6 +178,10 @@ With feedback and `feedback.share_ledger` on (both are the default), `backsight 
 
 Backups contain your whole memory and the server's secrets, so they are always encrypted with [age](https://age-encryption.org/), to the identity setup generated or to your own recipient. The identity backsight generates is post-quantum (ML-KEM-768 with X25519), so an archive copied elsewhere today stays sealed against a future quantum computer; an older install keeps its classic key until you run `backsight backup identity rotate`. See [backups-and-restore.md](backups-and-restore.md).
 
+## Exports
+
+`backsight export <folder>` writes your memory as text files in clear, only when you run it and only where you say. The export holds what the server has, including what was recorded before you excluded a project. The files are readable by you only (folders 0700, files 0600; on Windows an access list: you, SYSTEM and Administrators), except on a disk that keeps no permissions, which the command says. backsight does not track or delete them: `backsight forget --purge` and `backsight uninstall` leave your exports as they are. See [export.md](export.md).
+
 ## The Claude subscription lane
 
 The `claude-code` provider has the server extract memories through your Claude subscription, with a token from `claude setup-token` that backsight stores for the server. It works, but Anthropic's terms are against it. The [Claude Code legal and compliance page](https://code.claude.com/docs/en/legal-and-compliance) says that developers building products "should use API key authentication", and that they "may not collect, store, or intermediate Claude.ai credentials or session tokens"; Anthropic may enforce this without notice. The [consumer terms](https://www.anthropic.com/legal/consumer-terms) (section 3) also forbid accessing the services "through automated or non-human means, whether through a bot, script, or otherwise", except with an API key or where Anthropic allows it.

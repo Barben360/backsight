@@ -102,7 +102,7 @@ func TestReadOnlyExposesOnlyReads(t *testing.T) {
 		got = append(got, typ.Method(i).Name)
 	}
 	sort.Strings(got)
-	want := []string{"BankStats", "DocumentUnits", "LLMStats", "LLMStatsWindow", "ListCreatedMemories", "MemoriesTimeseries", "Memory", "OperationsPage", "ProjectLastMemory", "ProjectTags", "RetainOperations", "Version"}
+	want := []string{"BankStats", "DocumentUnits", "LLMStats", "LLMStatsWindow", "ListCreatedMemories", "MemoriesPage", "MemoriesTimeseries", "Memory", "OperationsPage", "PagesPage", "ProjectLastMemory", "ProjectTags", "RetainOperations", "Version"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("methods = %v, want %v", got, want)
 	}
@@ -680,5 +680,63 @@ func TestProjectLastMemory(t *testing.T) {
 	defer mu.Unlock()
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("requests = %q, want %q", got, want)
+	}
+}
+
+// An answer that is not a listing is an error, never an empty listing: an
+// export of nothing would pass for the whole memory.
+func TestTheExportsListingsRefuseAnotherShape(t *testing.T) {
+	for body, ok := range map[string]struct{ memories, pages bool }{
+		`{"items":[],"total":0}`:                                                {true, true},
+		`{"items":[{"id":"x","text":"t"}],"total":1}`:                           {true, true},
+		`{"items":[{"id":"x","text":"t","fact_type":"world"}],"total":1}`:       {true, true},
+		`{"items":[{"id":"x","text":""}],"total":1}`:                            {true, true},  // left empty by an older server
+		`{"items":[{"id":"x"}],"total":1}`:                                      {false, true}, // a memory without its text
+		`{"items":[{"id":"x","content":"t"}],"total":1}`:                        {false, true},
+		`{"items":[{"id":"x","text":"t","fact_type":"observation"}],"total":1}`: {false, true}, // not the type asked
+		`{}`:                                  {false, false},
+		`{"detail":"moved"}`:                  {false, false},
+		`{"memories":[],"count":0}`:           {false, false},
+		`{"items":[]}`:                        {false, false},
+		`{"total":0}`:                         {false, false},
+		`{"items":null,"total":0}`:            {false, false},
+		`{"items":[{"name":"x"}],"total":1}`:  {false, false},
+		`{"items":[{"id":""}],"total":1}`:     {false, false},
+		`{"items":[{"id":"x"}],"total":null}`: {false, false},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(body))
+		}))
+		ro, err := NewReadOnly(srv.URL, "k", "b", 5*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, merr := ro.MemoriesPage(context.Background(), "world", 0, 10)
+		_, _, perr := ro.PagesPage(context.Background(), 0, 10)
+		if (merr == nil) != ok.memories || (perr == nil) != ok.pages {
+			t.Errorf("%s: memories %v, pages %v", body, merr, perr)
+		}
+		srv.Close()
+	}
+}
+
+// The export pages by offset: the server has to list by creation, which no
+// later write to a memory changes.
+func TestMemoriesPageAsksForTheOrderOfCreation(t *testing.T) {
+	var got url.Values
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.URL.Query()
+		_, _ = w.Write([]byte(`{"items":[],"total":0}`))
+	}))
+	defer srv.Close()
+	ro, err := NewReadOnly(srv.URL, "k", "b", 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := ro.MemoriesPage(context.Background(), "world", 20, 10); err != nil {
+		t.Fatal(err)
+	}
+	if want := "limit=10&offset=20&time_field=created_at&type=world"; got.Encode() != want {
+		t.Errorf("asked %s, want %s", got.Encode(), want)
 	}
 }
