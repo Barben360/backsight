@@ -19,6 +19,7 @@ import (
 	"golang.org/x/sys/windows/registry"
 
 	"github.com/Barben360/backsight/internal/config"
+	"github.com/Barben360/backsight/internal/fsutil"
 	"github.com/Barben360/backsight/internal/output"
 	"github.com/Barben360/backsight/internal/paths"
 	"github.com/Barben360/backsight/internal/plugin"
@@ -449,9 +450,14 @@ func TestUninstallKeepsAPathEntryWhoseCommandIsNotOurs(t *testing.T) {
 
 // holdShim makes current.exe a real program that runs, as a Claude Code
 // session's hooks run it: Windows then refuses to delete it, not to
-// rename it. release kills it.
+// rename it. release kills it. A real scan (an antivirus may open a
+// program just written and started, without FILE_SHARE_DELETE) is waited
+// out however long it takes: the wait's bound is not what these tests check.
 func holdShim(t *testing.T, d paths.Dirs) (release func()) {
 	t.Helper()
+	oldFor := fsutil.RetryFor
+	fsutil.RetryFor = 10 * time.Minute
+	t.Cleanup(func() { fsutil.RetryFor = oldFor })
 	shim := filepath.Join(d.Data, "bin", plugin.ShimName("windows"))
 	testtool.Write(t, filepath.Dir(shim), "current", testtool.Fake{Script: "sleep 600000", NoLog: true})
 	cmd := exec.Command(shim)
@@ -531,9 +537,32 @@ func TestUninstallWithTheShimHeldOpen(t *testing.T) {
 	waitGone(trash) // the cleaner empties it
 }
 
+// While a scan has the running shim open, Windows refuses its rename too:
+// uninstall waits for the scan to end, then moves the shim to the trash.
+func TestUninstallWaitsForAScanOfTheShim(t *testing.T) {
+	_, d, _ := windowsUninstallHost(t)
+	holdShim(t, d)
+	startCleanerWas := startCleaner
+	startCleaner = func(string) error { return nil } // the trash stays, to look at
+	t.Cleanup(func() { startCleaner = startCleanerWas })
+	retried := onHeldRetry(t, scanShim(t, filepath.Join(d.Data, "bin", plugin.ShimName("windows"))))
+
+	code, env, out := uninstall(t)
+	if code != output.OK || !retried() {
+		t.Fatalf("exit %d (waited for the scan: %v)\n%s", code, retried(), out)
+	}
+	if want := []string{filepath.Join(d.Data, "trash", "1-current.exe")}; !slices.Equal(env.Data.Trash, want) || !onDisk(want[0]) {
+		t.Errorf("trash %q, want %q (on disk %v)", env.Data.Trash, want, onDisk(want[0]))
+	}
+	if onDisk(filepath.Join(d.Data, "bin")) {
+		t.Error("the shim's directory stays")
+	}
+}
+
 // A file held so that it can be neither deleted nor renamed (open without
-// FILE_SHARE_DELETE) is not lost: the uninstall stops, naming what is
-// left to remove by hand, and no cleaner starts.
+// FILE_SHARE_DELETE, and still so once the wait is over) is not lost: the
+// uninstall stops, naming what is left to remove by hand, and no cleaner
+// starts.
 func TestUninstallNamesAFileItCanNeitherDeleteNorMove(t *testing.T) {
 	_, d, _ := windowsUninstallHost(t)
 	held := filepath.Join(d.Data, "marketplace", ".claude-plugin", "marketplace.json")

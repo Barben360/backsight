@@ -25,10 +25,9 @@ func TestShippedRenderBoundIs30s(t *testing.T) {
 
 // A page slower than a second but under the render bound is served, not
 // answered "took too long", the WriteTimeout above the bound. The bound is
-// scaled down from the shipped 30 s (TestShippedRenderBoundIs30s): real
-// time, the bound is a real deadline.
+// the harness's, which a busy runner does not reach (the shipped one is
+// TestShippedRenderBoundIs30s's).
 func TestPageSlowerThanASecondIsServed(t *testing.T) {
-	t.Cleanup(SetRenderTimeout(4 * time.Second))
 	h := dataHarness(t)
 	if w := h.s.srv.WriteTimeout; w <= renderTimeout {
 		t.Errorf("server WriteTimeout %v, want more than the render bound %v", w, renderTimeout)

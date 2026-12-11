@@ -9,7 +9,8 @@ import (
 )
 
 // ProcessStart is when process pid started, from ps; false when it cannot
-// be told.
+// be told. It is never late, and early by up to a second: ps cuts it to
+// the second.
 func ProcessStart(pid int) (time.Time, bool) {
 	cmd := exec.Command("ps", "-o", "lstart=", "-p", strconv.Itoa(pid))
 	cmd.Env = append(os.Environ(), "LC_ALL=C") // the English date layout below

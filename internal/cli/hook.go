@@ -30,6 +30,9 @@ var hookChildCommand = func(ctx context.Context, event string) *exec.Cmd {
 	return c
 }
 
+// hookDeadline is how long a hook's child may run; tests replace it.
+var hookDeadline = hook.ChildDeadline
+
 // claudePIDEnv carries the Claude Code process id to the hook child.
 const claudePIDEnv = "BACKSIGHT_CLAUDE_PID"
 
@@ -79,7 +82,7 @@ func runHook(ctx context.Context, args []string, stdin io.Reader, stdout io.Writ
 		c.Env = append(c.Env, hookHarnessEnv+"="+adapter.ID())
 		return c
 	}
-	sup := hook.Supervisor{Command: command, Deadline: hook.ChildDeadline}
+	sup := hook.Supervisor{Command: command, Deadline: hookDeadline}
 	out, failure := sup.Run(ctx, event, input)
 	if failure != nil {
 		in, _ := adapter.DecodeHook(event, input)

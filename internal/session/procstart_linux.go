@@ -12,7 +12,10 @@ import (
 const clockTicks = 100
 
 // ProcessStart is when process pid started, from /proc; false when it
-// cannot be told.
+// cannot be told. It is never late, and early by up to 1.01 s: the kernel
+// gives the boot time cut to the second and the start cut to the tick.
+// The MCP server relies on the first: a record its session's hook wrote is
+// never older than the start read here.
 func ProcessStart(pid int) (time.Time, bool) {
 	raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
 	if err != nil {

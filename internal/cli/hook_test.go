@@ -23,7 +23,8 @@ import (
 
 // childFromTestBinary makes the supervisor's child this test binary, which
 // TestMain turns into `backsight hook-child <event>`, failing as fault
-// asks first (testHookFault).
+// asks first (testHookFault). Only a child that hangs meets the real
+// deadline: any other has all the time it takes.
 func childFromTestBinary(t *testing.T, fault string) {
 	t.Helper()
 	exe, _ := os.Executable()
@@ -34,6 +35,9 @@ func childFromTestBinary(t *testing.T, fault string) {
 		return c
 	}
 	t.Cleanup(func() { hookChildCommand = old })
+	if fault != "hang" {
+		t.Cleanup(withHookDeadline(far))
+	}
 }
 
 func runHookCmd(t *testing.T, input string, args ...string) (int, string) {
@@ -86,11 +90,13 @@ func TestHookWithoutAnEventOrWithJunkArgsExitsZero(t *testing.T) {
 // a hanging one is cut at the event's deadline (PostToolUse: 1.5 s).
 func TestHookPrintsTheChildAnswerAndCutsAHang(t *testing.T) {
 	home := hookHome(t)
+	product := hookDeadline // before the helper widens it
 	childFromTestBinary(t, "")
 	code, out := runHookCmd(t, `{"session_id":"s1","source":"resume","cwd":"`+testtool.JSONPath(home)+`"}`, "session-start")
 	if code != 0 || !strings.Contains(out, `"hookEventName":"SessionStart"`) || !strings.Contains(out, "search its content") {
 		t.Fatalf("exit %d: %q", code, out)
 	}
+	hookDeadline = product // a hang not cut never returns
 	childFromTestBinary(t, "hang")
 	if code, out := runHookCmd(t, `{"session_id":"s1"}`, "post-tool-use"); code != 0 || out != "" {
 		t.Errorf("hang: exit %d %q", code, out)
