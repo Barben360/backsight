@@ -56,7 +56,10 @@ type ToolUse struct {
 // tools-used lists the tool names a session used; since November 2026,
 // session-owner holds account and organisation ids, history-suppression
 // why a restored history was hidden, fork-context-ref a forked subagent's
-// parent pointer). Any
+// parent pointer; since December 2026, api-request-route the provider
+// and credential kind of a request, derived-from the sessions one came
+// from and how, data-flow-records and data-flow-incomplete the ids and
+// tool names a response's data went through). Any
 // other type is counted as unknown: a rising count is a format change to
 // look at (SPEC §14).
 var Known = map[string]bool{
@@ -66,6 +69,7 @@ var Known = map[string]bool{
 	"file-history-snapshot": true, "file-history-delta": true, "cost-state": true, "summary": true, "progress": true,
 	"artifact-autoreact-ledger": true, "artifact-comment-monitor": true, "frame-link": true, "tools-used": true,
 	"session-owner": true, "history-suppression": true, "fork-context-ref": true,
+	"api-request-route": true, "derived-from": true, "data-flow-records": true, "data-flow-incomplete": true,
 }
 
 // UnknownLine is a record of a type not in Known, and the offset after it.
