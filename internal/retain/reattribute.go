@@ -685,6 +685,7 @@ func (f *Flusher) ApplyResend(ctx context.Context, r Resend) error {
 		}
 	}
 	_ = os.Remove(pendingPath(f.Dirs.CursorsDir(), r.Session))
+	forgetReleaseMark(f.Dirs.State, r.Session) // sent again whole, by today's rules
 	if err := f.journal("resend", "intent", map[string]any{"session": r.Session, "documents": r.Documents}); err != nil {
 		return err
 	}
@@ -754,7 +755,9 @@ func (f *Flusher) ApplyResendNamed(ctx context.Context, r Resend) error {
 // next flush rebuilds it from the server and sends them. With no cursor
 // left, that flush rebuilds it anyway. An earlier release's mark, its
 // flush stopped half way or not past the mark yet, adds its records, and
-// the hold reaches the furthest of its last record and the cursor's.
+// the hold reaches the furthest of its last record and the cursor's. The
+// mark is recorded in the state directory too (releaseMarks), first: a
+// flush that finds no cursor holds what it holds.
 func (f *Flusher) ApplyRelease(r Resend) error {
 	if err := f.StartedOver(); err != nil {
 		return unchangedError{err}
@@ -783,6 +786,9 @@ func (f *Flusher) ApplyRelease(r Resend) error {
 		if !slices.Contains(m.Records, u) {
 			m.Records = append(m.Records, u)
 		}
+	}
+	if err := setReleaseMark(f.Dirs.State, r.Session, m); err != nil {
+		return unchangedError{fmt.Errorf("the release cannot be recorded: %w", err)}
 	}
 	cur.Release = &m
 	return SaveCursor(f.Dirs.CursorsDir(), r.Session, cur)

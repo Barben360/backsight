@@ -285,6 +285,21 @@ func (f *Flusher) flushLocked(ctx context.Context, res Result, sid, path string,
 	if haveCursor && cur.Release != nil {
 		release = cur.Release
 		resync = resync || release.Rewind
+	} else if !haveCursor {
+		// lost since a release (removed, retry-quarantine): the record of
+		// its mark holds what it held. Unreadable, only a session released
+		// waits for it.
+		m, err := releaseMarks(f.Dirs.State)
+		if r, ok := m[sid]; ok && err == nil {
+			release = &r
+		} else if err != nil {
+			switch rel, rerr := ReleasedHeld(f.Dirs.State); {
+			case rerr != nil:
+				return fail(Retry, fmt.Sprintf("%s and %s cannot be read: %v; %v", releaseMarksFile(f.Dirs.State), releasedHeldFile(f.Dirs.State), err, rerr))
+			case len(rel[sid]) > 0:
+				return fail(Retry, releaseMarksFile(f.Dirs.State)+" cannot be read: "+err.Error())
+			}
+		}
 	}
 	from := cur.Offset
 	if resync {
@@ -340,19 +355,21 @@ func (f *Flusher) flushLocked(ctx context.Context, res Result, sid, path string,
 		i := indexOf(recs, release.Last)
 		if i >= 0 {
 			cur.Release = &ReleaseMark{Records: release.Records, Last: release.Last, end: recs[i].End}
+		} else {
+			forgetReleaseMark(f.Dirs.State, sid) // past it, or the transcript lost it
 		}
 		// Up to the last record the rewound cursor had passed (none read
 		// once this cursor is past it, or the transcript lost it), one not
 		// sent from here (kept out when it ran, or another PC's) goes only
-		// once released. One this PC sent, or a restore lost, is the
-		// resync's to judge.
-		free, lost := f.released(sid, recs), f.loadDropped(sid).Records
+		// once released. One this PC sent, to this server or one connect
+		// moved away from, or a restore lost, is the resync's to judge.
+		free, sent := f.released(sid, recs), f.proofs(sid)
 		for _, r := range recs[:i+1] {
 			a := attrs[r.End]
 			switch {
 			case slices.Contains(release.Records, r.UUID):
 				a.releasing = true
-			case !free(r.UUID) && !lost[r.UUID] && ownKey(f.Index, f.Bank, sid, r.UUID) == "":
+			case !free(r.UUID) && sent(r.UUID) != wasSent:
 				a.passed = true
 			}
 			attrs[r.End] = a
@@ -960,10 +977,15 @@ func (f *Flusher) save(res Result, cur Cursor, status, detail string) Result {
 	if cur.Segments != nil {
 		cur.Segment = cur.Segments[cur.Home] // what an older build appends to
 	}
+	done := false
 	if m := cur.Release; m != nil && m.end > 0 && cur.Offset >= m.end {
-		cur.Release = nil // past the release's last record: nothing left to hold
+		cur.Release, done = nil, true // past the release's last record: nothing left to hold
 	}
-	if err := SaveCursor(f.Dirs.CursorsDir(), res.Session, cur); err != nil && status == Sent {
+	err := SaveCursor(f.Dirs.CursorsDir(), res.Session, cur)
+	if err == nil && done {
+		forgetReleaseMark(f.Dirs.State, res.Session)
+	}
+	if err != nil && status == Sent {
 		// A stale cursor would resend; without one the next flush resyncs
 		// from the server and the sent index.
 		if p, perr := cursorPath(f.Dirs.CursorsDir(), res.Session); perr == nil {
