@@ -119,6 +119,15 @@ type Flusher struct {
 	// Release: the sessions whose held records a re-send's plan sends
 	// under today's rules (retain resend-failed --release-held); nil: none.
 	Release map[string]bool
+	// ReleaseUnder: with Release, only the held records of these
+	// directories, or of directories under them, are released; empty: all.
+	ReleaseUnder []string
+	// Failed: by session, its latest failure on the server (a failed
+	// retain, a part given up), which only a whole re-send mends: its
+	// release deletes and sends it all again, as before.
+	Failed map[string]time.Time
+	// unreleased: no record is released (a plan's view of what is held).
+	unreleased bool
 	// moved: what connect moved aside, read once (allSends).
 	moved []sends
 	// NameGone names, by session, the project for the removed
@@ -270,6 +279,13 @@ func (f *Flusher) flushLocked(ctx context.Context, res Result, sid, path string,
 			return fail(Retry, err.Error())
 		}
 	}
+	// A release (Cursor.Release): rewound, the cursor is rebuilt from the
+	// server.
+	var release *ReleaseMark
+	if haveCursor && cur.Release != nil {
+		release = cur.Release
+		resync = resync || release.Rewind
+	}
 	from := cur.Offset
 	if resync {
 		from = 0
@@ -319,6 +335,29 @@ func (f *Flusher) flushLocked(ctx context.Context, res Result, sid, path string,
 		cur.LastUUIDs = map[string]string{}
 	}
 	attrs := f.attribute(sid, recs, attr{project: cur.Project, namedOut: cur.OptOut, namedOutDir: cur.OptOutDir})
+	cur.Release = nil
+	if release != nil {
+		i := indexOf(recs, release.Last)
+		if i >= 0 {
+			cur.Release = &ReleaseMark{Records: release.Records, Last: release.Last, end: recs[i].End}
+		}
+		// Up to the last record the rewound cursor had passed (none read
+		// once this cursor is past it, or the transcript lost it), one not
+		// sent from here (kept out when it ran, or another PC's) goes only
+		// once released. One this PC sent, or a restore lost, is the
+		// resync's to judge.
+		free, lost := f.released(sid, recs), f.loadDropped(sid).Records
+		for _, r := range recs[:i+1] {
+			a := attrs[r.End]
+			switch {
+			case slices.Contains(release.Records, r.UUID):
+				a.releasing = true
+			case !free(r.UUID) && !lost[r.UUID] && ownKey(f.Index, f.Bank, sid, r.UUID) == "":
+				a.passed = true
+			}
+			attrs[r.End] = a
+		}
+	}
 	if resync {
 		var done bool
 		if recs, res, done = f.resync(ctx, res, &cur, sid, recs, attrs, opt, now, lostTo); done {
@@ -497,7 +536,7 @@ func (f *Flusher) resync(ctx context.Context, res Result, cur *Cursor, sid strin
 	own := func(u string) bool { return ownKey(f.Index, f.Bank, sid, u) != "" }
 	// a record held for a removed directory, released by the user, is no
 	// fork's copy: its bare uuid does not count (heldKey)
-	free := f.released(sid)
+	free := f.released(sid, recs)
 	sent := func(u string) bool {
 		return f.Index.Has(u) && (!lostOwn.Records[u] || own(u)) && (!free(u) || !hasHeld(f.Index, f.Bank, sid, u))
 	}
@@ -589,6 +628,10 @@ func (f *Flusher) resync(ctx context.Context, res Result, cur *Cursor, sid strin
 		_, found := pos.at[a.project]
 		held := false
 		switch {
+		case free(r.UUID) && (a.releasing || hasHeld(f.Index, f.Bank, sid, r.UUID)) && !own(r.UUID) && !lostOwn.Records[r.UUID] && !a.out:
+			// Released by the user, held when it ran (its held key, or the
+			// release's record of it) and never sent from here: a document
+			// of its project that reaches past it does not hold it.
 		case pos.holds(i, a.project):
 			held = true
 			// Sent from another machine, or the index was lost: marked as
@@ -770,9 +813,19 @@ func (f *Flusher) sendRuns(ctx context.Context, res Result, cur Cursor, sid stri
 			}
 			continue
 		}
+		// A run its document already reaches past (a release's, sent after
+		// records of the project this PC sent before it): the document
+		// keeps that furthest record as its last, up to which a resync
+		// holds every record, this run's included.
+		keep := ""
+		if l := cur.LastUUIDs[k.project]; l != "" {
+			if i := indexOf(send, l); i >= 0 && key(send[i]).held {
+				keep = l
+			}
+		}
 		for _, part := range chunk(run) {
 			var done bool
-			if res, cur, status, detail, done = f.sendPart(ctx, res, cur, sid, part, k.project, status, detail, tombs, now); done {
+			if res, cur, status, detail, done = f.sendPart(ctx, res, cur, sid, part, k.project, keep, status, detail, tombs, now); done {
 				return res
 			}
 			f.checkpoint(res.Session, &cur)
@@ -786,7 +839,7 @@ func (f *Flusher) sendRuns(ctx context.Context, res Result, cur Cursor, sid stri
 func (f *Flusher) runKeyOf(sid string, r transcript.Record, attrs map[int64]attr) runKey {
 	a := attrs[r.End]
 	switch {
-	case ownKey(f.Index, f.Bank, sid, r.UUID) != "":
+	case ownKey(f.Index, f.Bank, sid, r.UUID) != "", a.passed:
 		return runKey{held: true}
 	case a.foldDoubt:
 		return runKey{wait: true, reason: a.why}
@@ -804,7 +857,9 @@ func (f *Flusher) headless(entrypoint string) bool {
 
 // sendPart sends one segment to project's document (never one a purge
 // deleted: LiveDocumentID); done reports that the flush ended (error).
-func (f *Flusher) sendPart(ctx context.Context, res Result, cur Cursor, sid string, run []transcript.Record, project, status, detail string, tombs []state.Tombstone, now time.Time) (Result, Cursor, string, string, bool) {
+// keep, when set, is a record after run its document already holds: the
+// segment names it as the document's last, unless it starts a document.
+func (f *Flusher) sendPart(ctx context.Context, res Result, cur Cursor, sid string, run []transcript.Record, project, keep, status, detail string, tombs []state.Tombstone, now time.Time) (Result, Cursor, string, string, bool) {
 	last := run[len(run)-1]
 	doc := LiveDocumentID(sid, cur.Home, project, tombs)
 	segNo := cur.Segments[project] + 1
@@ -812,6 +867,11 @@ func (f *Flusher) sendPart(ctx context.Context, res Result, cur Cursor, sid stri
 		segNo = 1 // the segments counted were of a purged document
 	}
 	seg := f.segment(cur, sid, doc, run, segNo, project)
+	lastUUID := last.UUID
+	if keep != "" && segNo > 1 {
+		lastUUID = keep
+		seg.Item.Metadata["last_uuid"] = keep
+	}
 	sent := seg.Item.DocumentID // doc, or its part (decision 0090)
 	if err := f.Client.Retain(ctx, f.Bank, []hindsight.RetainItem{seg.Item}, seg.OperationID); err != nil {
 		res.FailedDocument = sent
@@ -838,7 +898,7 @@ func (f *Flusher) sendPart(ctx context.Context, res Result, cur Cursor, sid stri
 		cur.SentAts = map[string]time.Time{}
 	}
 	cur.SentAts[project] = now
-	cur.Segments[project], cur.LastUUIDs[project] = segNo, last.UUID
+	cur.Segments[project], cur.LastUUIDs[project] = segNo, lastUUID
 	cur.setDoc(sid, project, doc)
 	f.noteSent(&cur, project, doc, segNo, prev, run[0].UUID, last.UUID, now)
 	cur.Records += len(run)
@@ -899,6 +959,9 @@ func (f *Flusher) save(res Result, cur Cursor, status, detail string) Result {
 	}
 	if cur.Segments != nil {
 		cur.Segment = cur.Segments[cur.Home] // what an older build appends to
+	}
+	if m := cur.Release; m != nil && m.end > 0 && cur.Offset >= m.end {
+		cur.Release = nil // past the release's last record: nothing left to hold
 	}
 	if err := SaveCursor(f.Dirs.CursorsDir(), res.Session, cur); err != nil && status == Sent {
 		// A stale cursor would resend; without one the next flush resyncs
