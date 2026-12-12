@@ -319,6 +319,28 @@ func TestMetadataRecordsOfNovember2026AreKnown(t *testing.T) {
 	}
 }
 
+// api-request-route (provider and credential kind), derived-from (the
+// sessions one came from and how), data-flow-records and
+// data-flow-incomplete (ids and tool names a response's data went
+// through), seen December 2026 from Claude Code 2.1.3xx, carry no
+// conversation: known, never a format change.
+func TestMetadataRecordsOfDecember2026AreKnown(t *testing.T) {
+	in := strings.Join([]string{
+		`{"type":"api-request-route","provider":"anthropic","credential":"login","sessionId":"s"}`,
+		`{"type":"derived-from","v":1,"sessionId":"s","sessions":[{"type":"claude_code_session","id":"p","via":"compact"}]}`,
+		`{"type":"data-flow-records","v":1,"sessionId":"s","records":[{"response_id":"r","listed":["x"],"tool_name":"Bash","tool_use_id":"t"}]}`,
+		`{"type":"data-flow-incomplete","v":1,"sessionId":"s","codes":[3]}`,
+		`{"type":"flow-next-thing","sessionId":"s"}`,
+	}, "\n") + "\n"
+	recs, st, err := Read(strings.NewReader(in), 0)
+	if err != nil || len(recs) != 0 {
+		t.Fatalf("%+v %v", recs, err)
+	}
+	if got := st.UnknownBefore(st.Consumed); len(got) != 1 || got["flow-next-thing"] != 1 {
+		t.Errorf("unknown: %v", got)
+	}
+}
+
 // A tool call answered with an error keeps the answer's start, whatever
 // comes between and whether it is a string or blocks; one answered without,
 // or not at all, keeps none.
