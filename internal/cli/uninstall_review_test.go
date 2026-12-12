@@ -463,7 +463,7 @@ func TestUninstallPurgeLocalKeepsForeignStateEntries(t *testing.T) {
 	ledger := filepath.Join(d.AttributionDir(), "s1", "main.jsonl")
 	_ = os.MkdirAll(filepath.Dir(ledger), 0o700)
 	_ = os.WriteFile(ledger, []byte("{}\n"), 0o600)
-	for _, n := range []string{"reattribute.jsonl", "reattribute.json", "noise-history.jsonl", "transcript-days.jsonl", "reach.json", "split-sessions.json", "gone-held.json", "released-held.json", "gone-projects.json", "resent-failed.json", "dismissed-failed.json"} {
+	for _, n := range []string{"reattribute.jsonl", "reattribute.json", "noise-history.jsonl", "transcript-days.jsonl", "reach.json", "split-sessions.json", "gone-held.json", "released-held.json", "release-marks.json", "gone-projects.json", "resent-failed.json", "dismissed-failed.json"} {
 		_ = os.WriteFile(filepath.Join(d.State, n), []byte("{}\n"), 0o600)
 	}
 	_ = os.WriteFile(d.FamiliesFile(), []byte("{}"), 0o600)
@@ -514,7 +514,7 @@ func TestUninstallPurgeLocalKeepsForeignStateEntries(t *testing.T) {
 			t.Errorf("not purged: %s", p)
 		}
 	}
-	for _, p := range []string{d.StateFile(), d.LocksDir(), d.PreImagesDir(), filepath.Join(d.State, "telemetry"), d.ConfigFile(), d.AttributionDir(), filepath.Join(d.State, "reattribute.jsonl"), filepath.Join(d.State, "reattribute.json"), filepath.Join(d.State, "noise-history.jsonl"), filepath.Join(d.State, "transcript-days.jsonl"), filepath.Join(d.State, "reach.json"), filepath.Join(d.State, "split-sessions.json"), filepath.Join(d.State, "gone-held.json"), filepath.Join(d.State, "released-held.json"), filepath.Join(d.State, "gone-projects.json"), filepath.Join(d.State, "resent-failed.json"), filepath.Join(d.State, "dismissed-failed.json"), d.FamiliesFile(), d.FeedbackDir()} {
+	for _, p := range []string{d.StateFile(), d.LocksDir(), d.PreImagesDir(), filepath.Join(d.State, "telemetry"), d.ConfigFile(), d.AttributionDir(), filepath.Join(d.State, "reattribute.jsonl"), filepath.Join(d.State, "reattribute.json"), filepath.Join(d.State, "noise-history.jsonl"), filepath.Join(d.State, "transcript-days.jsonl"), filepath.Join(d.State, "reach.json"), filepath.Join(d.State, "split-sessions.json"), filepath.Join(d.State, "gone-held.json"), filepath.Join(d.State, "released-held.json"), filepath.Join(d.State, "release-marks.json"), filepath.Join(d.State, "gone-projects.json"), filepath.Join(d.State, "resent-failed.json"), filepath.Join(d.State, "dismissed-failed.json"), d.FamiliesFile(), d.FeedbackDir()} {
 		if onDisk(p) {
 			t.Errorf("not purged: %s", p)
 		}

@@ -67,6 +67,34 @@ func ReleasedHeld(stateDir string) (map[string][]string, error) {
 	return loadMap[[]string](releasedHeldFile(stateDir))
 }
 
+// releaseMarksFile keeps, per session, the mark of a release not done yet
+// (ReleaseMark), which outlives the session's cursor: a flush that finds
+// none holds what the mark holds.
+func releaseMarksFile(stateDir string) string { return filepath.Join(stateDir, "release-marks.json") }
+
+// releaseMarks reads the marks of the releases not done yet (session →
+// mark); absent: none.
+func releaseMarks(stateDir string) (map[string]ReleaseMark, error) {
+	return loadMap[ReleaseMark](releaseMarksFile(stateDir))
+}
+
+// setReleaseMark records m as session sid's release mark.
+func setReleaseMark(stateDir, sid string, m ReleaseMark) error {
+	return lockedUpdate(stateDir, releaseMarksFile(stateDir), func(all map[string]ReleaseMark) { all[sid] = m })
+}
+
+// forgetReleaseMark drops session sid's release mark: done, or replaced
+// by a whole re-send. Best effort: a mark left behind is dropped by the
+// next flush that is past it, or holds what it held.
+func forgetReleaseMark(stateDir, sid string) {
+	if m, err := releaseMarks(stateDir); err == nil {
+		if _, ok := m[sid]; !ok {
+			return
+		}
+	}
+	_ = lockedUpdate(stateDir, releaseMarksFile(stateDir), func(all map[string]ReleaseMark) { delete(all, sid) })
+}
+
 // RecordGoneHeld records that a flush held session sid back at at.
 func RecordGoneHeld(stateDir, sid string, at time.Time) error {
 	return lockedUpdate(stateDir, goneHeldFile(stateDir), func(m map[string]time.Time) { m[sid] = at.UTC() })
