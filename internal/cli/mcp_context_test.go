@@ -96,6 +96,7 @@ var creditRules = []string{
 	"it takes no evidence", "one call per verdict", "Use verdict wrong when this session shows the memory is false, outdated when it was true but no longer is",
 	"give the right fact as correction", "used (default), confirmed, none, wrong or outdated", "1-3 sentences, as for memory_store",
 	"at most 300 characters", `"verdict": "wrong"`, `"was <old value> until <date>; now <new value>"`, "optional for a memory a memory_store answer showed",
+	"credit the hit above, or memory_read it first",
 }
 
 func TestStaticContextTeachesEachRuleOnce(t *testing.T) {
@@ -127,9 +128,10 @@ func TestStaticContextBudget(t *testing.T) {
 		// shortened or id-only search hit is read and the credit line filled in (5 234 in v23), against
 		// about 2 000 characters off each search answer; decision 0096 §5: + the "was X until <date>;
 		// now Y" wording of a change and the evidence a stored fact replaces (5 393 in v25); v28: the answer
-		// "may" retire it (5 397).
-		if n := utf8.RuneCountInString(staticContext(t, feedback)); n > 5400 {
-			t.Errorf("feedback %v: static context %d chars (max 5 400)", feedback, n)
+		// "may" retire it (5 397); issue 479: + what to do with an id on a same-fact line, which agents
+		// credited at the price of a refused call (5 498 in v31).
+		if n := utf8.RuneCountInString(staticContext(t, feedback)); n > 5500 {
+			t.Errorf("feedback %v: static context %d chars (max 5 500)", feedback, n)
 		}
 	}
 }

@@ -32,7 +32,7 @@ func TestSizes(t *testing.T) {
 		{"projects line, twelve names", ProjectsLine("backsight", []string{"hindsight-stack", "hindsight-claude-spec"}, []string{"my-homelab", "infirlib", "ski-2027", "resume", "jobouchon", "hindsight-stack-old", "photo-sorter", "garage-door", "billing-api", "web-shop", "dotfiles", "notes-app"}, 3), 520},
 		{"project named line", ProjectNamed([]string{"my-homelab", "infirlib"}), 200},
 		{"store description (0083 C7: ≈ 40 % under v15's 1 496; 0096 §5: + the was/now wording)", StoreDescription, 960},
-		{"credit description (0083 C7: ≈ 40 % under v14's 1 630; 0096 §5: + the was/now wording, evidence optional)", CreditDescription, 1100},
+		{"credit description (0083 C7: ≈ 40 % under v14's 1 630; 0096 §5: + the was/now wording, evidence optional; issue 479: + the same-fact ids)", CreditDescription, 1200},
 		{"read description", ReadDescription, 300},
 		{"pointer line", Pointer([]string{"https://github.com/o/r/issues/1", "https://github.com/o/r/pull/2", "o/r#3"}), 300},
 	} {
@@ -68,13 +68,14 @@ func TestCreditAskIsQuotedVerbatimWhereClaudeIsAskedToDeclare(t *testing.T) {
 // v8: memory_credit takes the verdicts wrong and outdated, with their
 // rubric and an example each.
 func TestGuideV8(t *testing.T) {
-	if Version != "v30" {
+	if Version != "v31" {
 		t.Errorf("version %s", Version)
 	}
 	for _, want := range []string{
 		"Use verdict wrong when this session shows the memory is false, outdated when it was true but no longer is; give the right fact as correction ",
 		`(a change: "was <old value> until <date>; now <new value>")`, "what in this session shows it as evidence (the user's words, a file, a command output), optional for a memory a memory_store answer showed.",
 		`"verdict": "wrong"`, `"correction":`, `"evidence":`,
+		"An id on a `+N from the same fact` line is not shown: credit the hit above, or memory_read it first.", // issue 479
 	} {
 		if !strings.Contains(CreditDescription, want) {
 			t.Errorf("credit description lacks %q: %s", want, CreditDescription)
@@ -591,6 +592,7 @@ var wordings = map[string]string{
 	"v28": "240d4360caef77b87035cbecd78aafa76f2e61a504964ca0fac5daa748c13c47",
 	"v29": "b2f84416e6fc0d9ca1ea4581636e41f0be8f4aa25003316fed9109e61a35fc74",
 	"v30": "7929d5851e25a9cd2f82777d0655d4db0aab9c27dab51cb0985a0b19015683be",
+	"v31": "25b89196f3ece5d93ecbee8456839b97b837e917c2f87ff47101a93a696fe80e",
 }
 
 func wordingHash() string {

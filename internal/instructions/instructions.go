@@ -64,7 +64,9 @@ import (
 // v29 (issue 400): a refused question carries the reason alone, its memories' header is gone.
 // v30 (issue 404): a session started in a directory of the transverse pool is told at its start that memory_store must
 // name the project there, with the exact argument, and memory_store's refusal names it too.
-const Version = "v30"
+// v31 (issue 479): memory_credit's description says an id on a "+N from the same fact" line was not shown: the hit
+// above it is credited, or the id read first.
+const Version = "v31"
 
 // Credit is the citation format of instruction sets v4 to v6, still asked
 // for where memory_credit is not offered: with feedback.enabled off, and in
@@ -353,6 +355,7 @@ const (
 	ReadDescription = "Read one memory by id: its text, dates, project and the source facts (with their kinds and documents) it was built from. " +
 		"A memory_search hit past #8 is cut (…), one already shown this session is its id only: read either here."
 	CreditDescription = "Declare the memories shown in this session that informed your answer; a search sent in the same message must return its result first. " +
+		"An id on a `+N from the same fact` line is not shown: credit the hit above, or memory_read it first. " +
 		"Verdict `used` (the default) returns the line to print in your final message, its <…> filled in. " +
 		"Use verdict confirmed only for a memory whose fact this session established independently of it (the user's words, a file, a command output): " +
 		"it did not inform the answer, and you checked it here. Never as a default, never for a memory you did not check; it takes no evidence and returns its own line to print. " +

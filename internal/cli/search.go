@@ -210,7 +210,8 @@ func hitTail(h recall.Hit, lead string) string {
 // "  +2 from the same fact: <id>, <id>\n", whole ids, which memory_read
 // and `backsight read` take without a show; "" when there are none. It
 // never starts like a hit line, so no hook journals its ids as shown
-// (sameFactRE), and no feedback outcome counts them.
+// (sameFactRE), and no feedback outcome counts them; the session keeps
+// them (session.State.Collapsed) for memory_credit's refusal.
 func sameFactLine(h recall.Hit) string {
 	if len(h.SameFact) == 0 {
 		return ""

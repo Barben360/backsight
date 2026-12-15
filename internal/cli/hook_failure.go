@@ -181,6 +181,7 @@ func (h *hookEnv) toolFailure() []byte {
 				Date: hit.Date, Mentioned: hit.Mentioned})
 		}
 		s.KeepShownTexts(hitTexts(chosen))
+		s.KeepCollapsed(collapsedUnder(chosen))
 		s.CharsInjected += len([]rune(text))
 		return nil
 	})
