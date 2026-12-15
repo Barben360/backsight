@@ -23,13 +23,13 @@ Tested with Docker 29.9 and Compose 5.6 (as of 2026-10-25), and on every change 
 
 ## Platforms
 
-Release binaries are built for four targets. Linux amd64 is tested, and Windows amd64 is tested in CI; the other binaries are compiled on every change but not tested yet.
+Release binaries are built for four targets. Linux amd64 is tested, and Windows amd64 and macOS arm64 are tested in CI, macOS as a client only; the Linux arm64 binary is compiled on every change but not tested yet.
 
 | OS / arch | Release binary | Status |
 |---|---|---|
 | Linux amd64 | yes | **tested**: Ubuntu 24.04 (CI, on every change, the fresh-install chain included) and CachyOS (rolling, Arch-based) |
 | Linux arm64 | yes | built, not tested |
-| macOS arm64 (Apple silicon) | yes | built, not tested |
+| macOS arm64 (Apple silicon) | yes | **tested in CI as a client** ([macOS](macos.md)): on every change to more than documentation, GitHub's `macos-latest` runners run the unit tests, then install, connect to a server, Claude Code's hooks and the memory tools, store and search, the launchd agents, the dashboard and uninstall. A server on the Mac (Docker Desktop) is not tested, and there is no native runtime there |
 | Windows amd64 | yes | **tested in CI**: Windows 11 x86_64 targeted, without admin rights ([Windows](windows.md)); GitHub's `windows-latest` runners run the unit tests and a full native install, store, backup, restore and uninstall on every change to more than documentation; v0.1.21-m7 was also run on a Windows 11 PC by a standard user (install, setup, Claude Code sessions, restart, kills, jobs, a client of a Linux server) |
 
 Other targets (macOS on Intel, Windows on arm64, 32-bit) have no release binary.

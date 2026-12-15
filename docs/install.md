@@ -4,7 +4,7 @@ How to install backsight and set it up for Claude Code, Codex or both. The short
 
 ## Requirements
 
-- **Linux**, amd64 (the arm64 binary is built but not tested), or **Windows 11**, x86_64, without administrator rights: see [backsight on Windows](windows.md) for its own requirements and install, which need no Docker. The macOS arm64 binary is built but not tested yet.
+- **Linux**, amd64 (the arm64 binary is built but not tested), or **Windows 11**, x86_64, without administrator rights: see [backsight on Windows](windows.md) for its own requirements and install, which need no Docker. Or a **Mac** with Apple silicon, tested in CI as a client of a server on another machine: see [backsight on macOS](macos.md).
 - On Linux, **Docker**, usable by your user without `sudo`, with **Docker Compose v2** (the `docker compose` plugin, not the old `docker-compose`):
   - install Docker Engine: [docs.docker.com/engine/install](https://docs.docker.com/engine/install/) (on Debian and Ubuntu, the distribution's `docker.io` package with its Compose v2 package works too);
   - let your user run it: `sudo usermod -aG docker $USER`, then log out and back in ([Linux post-install steps](https://docs.docker.com/engine/install/linux-postinstall/)). Members of the `docker` group have root-level access to the machine; [rootless Docker](https://docs.docker.com/engine/security/rootless/) avoids that and works too;
@@ -17,7 +17,7 @@ How to install backsight and set it up for Claude Code, Codex or both. The short
   - or your Claude subscription, which Anthropic's terms are against: see [the subscription lane](privacy.md#the-claude-subscription-lane).
 - About **6 GB of free disk** for the server image and its models.
 - Without Docker, on Linux x86_64, the server can run as two systemd user units instead, for this PC only and without the web UI: `backsight setup --runtime native` ([the native runtime](native-runtime.md)). On Windows x86_64 that is the default, under a scheduled task and backsight's own supervisor.
-- `curl`, `tar`, and `minisign` or OpenSSL 3 to check the release signature.
+- `curl`, `tar`, and `minisign` or OpenSSL 3 to check the release signature (macOS ships neither: `brew install minisign`).
 
 The exact versions each release pins are in [compatibility.md](compatibility.md).
 
@@ -29,7 +29,7 @@ On Windows, in PowerShell (details in [backsight on Windows](windows.md#install-
 powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/Barben360/backsight/main/scripts/install.ps1 | iex"
 ```
 
-On Linux:
+On Linux, and on macOS after `brew install minisign` (details in [backsight on macOS](macos.md#install-the-binary)):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Barben360/backsight/main/scripts/install.sh | sh

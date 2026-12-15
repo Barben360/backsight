@@ -8,7 +8,7 @@
 [![Release](https://img.shields.io/github/v/release/Barben360/backsight?include_prereleases&sort=semver)](https://github.com/Barben360/backsight/releases)
 [![License: MIT](https://img.shields.io/github/license/Barben360/backsight)](LICENSE)
 [![Go](https://img.shields.io/github/go-mod/go-version/Barben360/backsight)](go.mod)
-[![Platforms: Linux and Windows](https://img.shields.io/badge/platforms-Linux%20and%20Windows%20%28macOS%20later%29-blue)](docs/compatibility.md)
+[![Platforms: Linux, Windows and macOS (new)](https://img.shields.io/badge/platforms-Linux%2C%20Windows%20and%20macOS%20%28new%29-blue)](docs/compatibility.md)
 [![Hindsight 1.3.1](https://img.shields.io/badge/Hindsight-1.3.1-blue)](docs/compatibility.md)
 
 Long-term memory for [Claude Code](https://code.claude.com/docs/en/overview) and [Codex](https://developers.openai.com/codex), on a [Hindsight](https://github.com/vectorize-io/hindsight) server you run yourself.
@@ -20,6 +20,39 @@ Long-term memory for [Claude Code](https://code.claude.com/docs/en/overview) and
 > A *backsight* is the surveying reading taken back on a known point before moving forward.
 
 backsight is an independent project, not affiliated with or endorsed by Anthropic, OpenAI or Vectorize.
+
+## Quick install
+
+On **Linux**, with Docker:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Barben360/backsight/main/scripts/install.sh | sh
+backsight setup
+```
+
+On **Windows 11**, in PowerShell (no Docker, no administrator rights):
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/Barben360/backsight/main/scripts/install.ps1 | iex"
+backsight setup
+```
+
+On a **Mac** with Apple silicon (new, [what is tested](docs/macos.md)):
+
+```sh
+brew install minisign
+curl -fsSL https://raw.githubusercontent.com/Barben360/backsight/main/scripts/install.sh | sh
+backsight connect --token-file <file>   # join a server on another machine: the way tested in CI
+backsight setup                         # or run the server on this Mac, in Docker Desktop: not tested yet
+```
+
+**Or let your coding agent do it.** Paste this into Claude Code or any coding agent:
+
+```text
+Install Backsight for me by following https://raw.githubusercontent.com/Barben360/backsight/main/docs/agent-guide.md — ask me before every choice.
+```
+
+You need an API key for the LLM that extracts memories, or [Ollama](https://ollama.com/download): you type the key yourself, the agent never sees it. If `backsight` is not found after the script, run the `export PATH=…` line it printed (on Windows, open a new terminal). Check [what you need](#before-you-start) first, see [each step](#install) in detail, or join a memory [another PC already runs](docs/several-pcs.md).
 
 ## What it does for you
 
@@ -41,7 +74,7 @@ Coding agents can be given a memory in several ways. Compared on 2026-11-12 from
 | [OKF](https://github.com/GoogleCloudPlatform/knowledge-catalog/tree/main/okf) bundles, e.g. [okf-agent-memory](https://github.com/okf-memory/okf-agent-memory) | The agent, during the task, through its tools | Keyword search (BM25) | A validator for links and structure; human review in git | When the agent searches, plus a short rule file at start | Yes, in git |
 | [Dreaming](https://platform.claude.com/docs/en/managed-agents/dreams) (Claude Managed Agents) | The agent, as files in a memory store | The agent reads the files | An offline pass you start through the API: merges, corrects against past transcripts | Files mounted in the session | Yes |
 | [claude-mem](https://github.com/thedotmack/claude-mem) | Automatically: hooks and an LLM observer | Keyword (SQLite FTS5), optional semantic (Chroma) | No merging or contradiction handling documented | Recent observations at session start, search on demand | No (SQLite) |
-| backsight, on Hindsight | Automatically: the server extracts facts when a session ends | By meaning, by keyword, through linked entities and by date, then reranked and adjusted by what helped before | Continuously: duplicates merged, contradictions kept as history, facts retired with their sources | A briefing at session start, up to 3 memories per prompt (5 when confidently relevant, a long one shortened to a headline), search on demand | No (PostgreSQL) |
+| backsight, on Hindsight | Automatically: the server extracts facts when a session ends | By meaning, by keyword, through linked entities and by date, then reranked and adjusted by what helped before | Continuously: duplicates merged, contradictions kept as history, facts retired with their sources | A briefing at session start, up to 3 memories per prompt (5 when confidently relevant, a long one shortened to a headline), search on demand | A copy, with `backsight export` (PostgreSQL) |
 
 What sets backsight apart: memory you never have to write, found by meaning (searching "authentication" finds the note about an "expired token"), shared across all your projects and between Claude Code and Codex, and a [record of which memories helped](#how-memory-learns-what-helps) that shapes the next recall. Its defaults come from measuring what recall brought up on real sessions.
 
@@ -49,7 +82,7 @@ Where it is behind:
 
 - **It needs a server.** Hindsight with PostgreSQL, in Docker or native. The file approaches need nothing but a folder.
 - **It costs a few cents per session** for extraction ([below](#what-it-costs)). File approaches only use the agent's own tokens.
-- **The memory is not readable as files.** You can't review it in git, and there is no export yet.
+- **The memory does not live in files.** `backsight export` writes a copy as Markdown you can read and compare, but editing it changes nothing in the memory.
 - **No trust or expiry metadata.** okf-agent-memory separates human-verified knowledge from what the agent generated, gives a fact an expiry date, and ties rules to the source files they govern. backsight does none of these.
 - **Old facts are not re-checked.** Dreaming re-reads past transcripts to fix stale notes. backsight relies on the agent reporting a memory wrong or outdated when it sees one.
 
@@ -139,7 +172,7 @@ sequenceDiagram
     end
 ```
 
-Background jobs keep it running (systemd user timers):
+Background jobs keep it running (systemd user timers on Linux, scheduled tasks on Windows, launchd agents on macOS):
 
 ```mermaid
 flowchart LR
@@ -183,8 +216,8 @@ Your Claude Code or Codex usage does not change, except that memories take a lit
 
 You need:
 
-1. **Linux** on amd64, or **Windows 11** on x86_64, without administrator rights ([Windows](docs/windows.md)). macOS comes later.
-2. On Linux, **Docker with Compose v2**, usable without `sudo` (Windows needs no Docker: the server runs natively):
+1. **Linux** on amd64, or **Windows 11** on x86_64, without administrator rights ([Windows](docs/windows.md)). Or a **Mac** with Apple silicon: tested in CI as a client of a server on another machine, not yet with the server on the Mac ([macOS](docs/macos.md)).
+2. On Linux, **Docker with Compose v2**, usable without `sudo` (Windows needs no Docker: the server runs natively; a Mac needs Docker Desktop only to run the server itself):
    - install Docker Engine for your distribution: [docs.docker.com/engine/install](https://docs.docker.com/engine/install/);
    - add yourself to the `docker` group, then log out and back in: `sudo usermod -aG docker $USER` ([details](https://docs.docker.com/engine/install/linux-postinstall/)). Members of this group have root-level access to the machine; [rootless Docker](https://docs.docker.com/engine/security/rootless/) avoids that and works too;
    - check: `docker compose version` prints a version 2, without `sudo`.
@@ -194,31 +227,13 @@ You need:
    - Anthropic: [platform.claude.com/settings/keys](https://platform.claude.com/settings/keys);
    - OpenAI: [platform.openai.com/api-keys](https://platform.openai.com/api-keys);
    - or no key at all, with [Ollama](https://ollama.com/download) running on the machine.
-5. About **6 GB of free disk** (the server image and its models are about 2.4 GB to download), and `curl`, `tar`, and `minisign` or OpenSSL 3 to check the release signature; on Windows, about 3.5 GB and PowerShell.
+5. About **6 GB of free disk** (the server image and its models are about 2.4 GB to download), and `curl`, `tar`, and `minisign` or OpenSSL 3 to check the release signature (on a Mac, `brew install minisign`); on Windows, about 3.5 GB and PowerShell.
 
 ## Install
 
-**Let your coding agent install it.** Paste this into Claude Code or any coding agent:
+The commands are in [Quick install](#quick-install), as is the prompt that lets your coding agent do all of this. By hand, step by step:
 
-```text
-Install Backsight for me by following https://raw.githubusercontent.com/Barben360/backsight/main/docs/agent-guide.md — ask me before every choice.
-```
-
-The agent never sees your LLM key: you type it yourself. Or install by hand:
-
-1. Install the binary. The script checks the release's signature and checksum before installing anything:
-
-   ```sh
-   curl -fsSL https://raw.githubusercontent.com/Barben360/backsight/main/scripts/install.sh | sh
-   ```
-
-   If it prints an `export PATH=…` line, run it (or open a new login shell).
-
-   On Windows x86_64, in PowerShell, without admin rights (the script checks the signature itself, in PowerShell; see [Windows](docs/windows.md)):
-
-   ```powershell
-   powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/Barben360/backsight/main/scripts/install.ps1 | iex"
-   ```
+1. Install the binary with the command for your system. The script checks the release's signature and checksum before installing anything. If it prints an `export PATH=…` line, run it (or open a new login shell). On Windows, the script checks the signature itself, in PowerShell, without admin rights ([Windows](docs/windows.md)); on a Mac, `minisign` checks it ([macOS](docs/macos.md)).
 
 2. Set it up:
 
@@ -321,6 +336,7 @@ You mostly use Claude Code or Codex as before. Commands you may need:
 |---|---|
 | [install](docs/install.md) | Requirements, setup questions, secrets, where files go. |
 | [Windows](docs/windows.md) | backsight on Windows without administrator rights: install, the server's scheduled task and supervisor, updates, troubleshooting. |
+| [macOS](docs/macos.md) | backsight on a Mac: what is tested, install, the launchd agents, what differs from Linux. |
 | [native runtime](docs/native-runtime.md) | The server without Docker: what it is, what it lacks, how to switch. |
 | [daily use](docs/daily-use.md) | Sessions, projects, skills, searching, storing, forgetting. |
 | [Codex](docs/codex.md) | backsight in Codex: install, trusting the hooks, approvals, the sandbox, Codex's own memories, what differs from Claude Code. |

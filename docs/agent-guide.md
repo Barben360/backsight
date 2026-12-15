@@ -32,9 +32,11 @@ If `backsight version` works, skip this step. Otherwise:
 curl -fsSL https://raw.githubusercontent.com/Barben360/backsight/main/scripts/install.sh | sh
 ```
 
-The script checks the release's minisign signature (with `minisign`, or `openssl` 3; on macOS, whose LibreSSL cannot, the user installs minisign first) and its checksum, then installs the binary under backsight's data directory and links `~/.local/bin/backsight` to its shim (`<data>/bin/current`, which `update apply` moves to each new version). If it prints an `export PATH=…` line, run commands with that PATH (and tell the user to add it to their shell profile).
+The script checks the release's minisign signature (with `minisign`, or `openssl` 3; on macOS, whose LibreSSL cannot, `brew install minisign` first, with the user's agreement) and its checksum, then installs the binary under backsight's data directory and links `~/.local/bin/backsight` to its shim (`<data>/bin/current`, which `update apply` moves to each new version). If it prints an `export PATH=…` line, run commands with that PATH (and tell the user to add it to their shell profile).
 
 To install one given release, add `BACKSIGHT_RELEASE_URL=https://github.com/Barben360/backsight/releases/download/<tag>` before `sh`. From release files already downloaded into a directory: `BACKSIGHT_RELEASE_DIR=<dir> sh install.sh`.
+
+On macOS (Apple silicon only), ask where the memory server is or will be before you go on: on another machine, the user takes a connection token there and this Mac runs `backsight connect` instead of setup (the case tested in CI); on this Mac, setup needs Docker Desktop, which is not tested yet. See [macOS](macos.md).
 
 On Windows (x86_64; Claude Code's main shell there is PowerShell, with a Bash tool in Git Bash when it finds Git for Windows, and no step needs admin rights), install with:
 
