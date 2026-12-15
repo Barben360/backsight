@@ -19,7 +19,7 @@ tui
 wait_for "Hooks need review"
 mkdir -p "$fx/trust"
 screen | grep -v '^\s*$' > "$fx/trust/review-prompt.txt"
-tmux send-keys -t t Enter # 1. Review hooks
+choose 1 # Review hooks
 wait_for "need review before they can run"
 screen | grep -v '^\s*$' > "$fx/trust/review-list.txt"
 tmux send-keys -t t Enter # the first event's hooks
