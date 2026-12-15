@@ -44,7 +44,7 @@ if $list; then
   while read -r id _; do
     [ -n "$id" ] || continue
     r=""; for ((i = 14; i >= 0; i -= 2)); do r+=${id:i:2}; done
-    echo "${r^^}"
+    tr 'a-f' 'A-F' <<<"$r" # not ${r^^}: macOS's bash is 3.2
   done <<<"$release"
   exit 0
 fi
