@@ -42,9 +42,9 @@ On a **Mac** with Apple silicon (new, [what is tested](docs/macos.md)):
 ```sh
 brew install minisign
 curl -fsSL https://raw.githubusercontent.com/Barben360/backsight/main/scripts/install.sh | sh
-backsight connect --token-file <file>   # join a server on another machine: the way tested in CI
-backsight setup                         # or run the server on this Mac, in Docker Desktop: not tested yet
 ```
+
+Then join a server you run on another machine with `backsight connect --token-file <file>` ([several PCs](docs/several-pcs.md)): this is what CI tests. Or run the server on the Mac, in Docker Desktop, with `backsight setup`: not tested yet.
 
 **Or let your coding agent do it.** Paste this into Claude Code or any coding agent:
 
