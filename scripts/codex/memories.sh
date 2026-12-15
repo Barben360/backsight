@@ -34,9 +34,7 @@ session() { # session <n>: one interactive session with one scripted turn
   printf 'session %s: remember that the build uses make check <<fake [{"call":"exec_command","args":{"cmd":"echo build %s"}},{"say":"S%s-DONE"}]>>' "$1" "$1" "$1" > "/tmp/prompts/s$1"
   tui
   if wait_for "Hooks need review" 20 2>/dev/null; then
-    tmux send-keys -t t Down Down # 3. continue without trusting: hooks play no part here
-    sleep 0.3
-    tmux send-keys -t t Enter
+    choose 3 # Continue without trusting: hooks play no part here
   fi
   wait_for "Ask Codex to do anything"
   paste "/tmp/prompts/s$1"

@@ -52,7 +52,7 @@ mkdir -p "$fx/1-as-generated"
 cp "$(cache_of backsight)hooks/hooks.json" "$fx/1-as-generated/hooks.json"
 tui
 wait_for "Hooks need review"
-tmux send-keys -t t Enter # 1. Review hooks
+choose 1 # Review hooks
 wait_for "need review before they can run"
 tmux send-keys -t t Enter # PreToolUse: the user-level probe, then backsight's hook
 sleep 1
