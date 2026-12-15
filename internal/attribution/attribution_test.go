@@ -392,3 +392,43 @@ func TestCallOfIsIndependentOfInputOrder(t *testing.T) {
 		t.Errorf("paths %q", first.Paths)
 	}
 }
+
+// macOS's /tmp and temporary directory are links (to /private/tmp and
+// /private/var), and a home or its ~/.cache may be one too. git names a
+// repository by its resolved path: a clone there is a throwaway one under
+// either spelling.
+func TestAThrowawayPlaceBehindALinkIsStillOne(t *testing.T) {
+	testtool.SkipWindows(t, "POSIX links (Normal's long names: normal_windows_test.go)")
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := func(name string) (through, real string) {
+		through, real = filepath.Join(base, name), filepath.Join(base, "real-"+name)
+		if err := os.MkdirAll(real, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(real, through); err != nil {
+			t.Fatal(err)
+		}
+		return through, real
+	}
+	tmp, realTmp := link("tmp")
+	home, realHome := link("home")
+	old := tempPlaces
+	tempPlaces = func() []string { return []string{tmp} } // not /tmp, which holds this test
+	t.Cleanup(func() { tempPlaces = old })
+	for dir, want := range map[string]bool{
+		filepath.Join(tmp, "clone"):                true,
+		filepath.Join(realTmp, "clone"):            true, // what git says
+		filepath.Join(home, ".cache", "clone"):     true,
+		filepath.Join(realHome, ".cache", "clone"): true,
+		filepath.Join(home, "src", "kept"):         false,
+		filepath.Join(realHome, "src", "kept"):     false,
+		realTmp + "-kept":                          false,
+	} {
+		if got := Throwaway(home, dir); got != want {
+			t.Errorf("Throwaway(%s) = %v, want %v", dir, got, want)
+		}
+	}
+}
