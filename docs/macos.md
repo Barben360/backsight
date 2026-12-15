@@ -46,12 +46,8 @@ Then restart Claude Code or Codex, and check the install with `backsight verify`
 ## What differs from Linux
 
 - **Files** are under `~/Library/Application Support/backsight`; the command is `~/.local/bin/backsight`. `backsight paths` shows each directory.
-- **The background jobs** are launchd agents of your user, `tech.backsight.tick` (every 15 minutes) and `tech.backsight.maintain` (daily, at 04:00), in `~/Library/LaunchAgents`. `launchctl list | grep backsight` lists them, and their output is in `logs/jobs-tick.log` and `logs/jobs-maintain.log` in the state directory. They run while you are logged in. macOS may say that a background item was added: that is them.
+- **The background jobs** are launchd agents of your user, `tech.backsight.tick` (every 15 minutes) and `tech.backsight.maintain` (daily, at 04:00), in `~/Library/LaunchAgents`. `launchctl list | grep backsight` lists them, and their output is in `logs/jobs-tick.log` and `logs/jobs-maintain.log` in the state directory. They run while you are logged in. macOS may say that a background item was added: that is them. [Uninstalling](uninstall.md) deletes them.
 - **With the server in Docker Desktop**, the server runs only while Docker Desktop does: let it start at login. Its containers get no GPU ([GPU reranker](gpu-reranker.md#macos-and-windows)).
-
-## Remove it
-
-As on Linux: `backsight uninstall` ([uninstall](uninstall.md)). It unloads and deletes the launchd agents too.
 
 ## Report a problem
 
