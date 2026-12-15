@@ -22,7 +22,7 @@ jobs:
     # Whether a pull request changes more than documentation
     # (scripts/ci-docs-only.sh): docs alone skip the jobs the docs cannot
     # reach (m6-chain, codex-chain, native-chain, native-chain-windows,
-    # test-windows).
+    # macos-chain, test-windows, test-macos).
     # A push to main, or a listing that fails or may be cut (3000 files,
     # the API's limit), runs everything. The test job fails when this one
     # does, so a broken listing never skips a chain unseen.
@@ -315,6 +315,65 @@ jobs:
         run: |
           $pattern = go run ./scripts/testshard -index $env:SHARD -total 3 -- ./...
           if ($LASTEXITCODE -ne 0 -or -not $pattern) { exit 1 }
+          go test ./... -count=1 -timeout 20m -run "$pattern"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name == 'push' && matrix.shard == 0 && steps.go-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ${{ steps.go-paths.outputs.build }}
+            ${{ steps.go-paths.outputs.mod }}
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
+  test-macos:
+    # The unit tests on macOS (Apple silicon, the release's darwin/arm64),
+    # in three slices at once as test-windows. The bench and Docker chain
+    # scripts' tests, written for Linux tools, skip. Skipped for a docs-only
+    # pull request.
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The job's own Go caches below, not setup-go's: that one is shared
+      # by every job and saved by whichever ends first.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5" # go.mod's toolchain line (workflows_test.go)
+          cache: false
+      # The job's own build and module caches, keyed on go.mod and go.sum:
+      # restored by every run, saved by main's runs alone, once per key (the
+      # repository's 10 GB must keep the model caches).
+      - name: The Go caches' paths
+        id: go-paths
+        shell: bash
+        run: |
+          echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+          echo "mod=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: go-cache
+        with:
+          path: |
+            ${{ steps.go-paths.outputs.build }}
+            ${{ steps.go-paths.outputs.mod }}
+          key: go-${{ runner.os }}-${{ github.job }}-${{ hashFiles('go.mod', 'go.sum') }}
+          restore-keys: go-${{ runner.os }}-${{ github.job }}-
+      # install.sh's minisign path (TestInstallWithMinisign fails on CI
+      # without minisign rather than skip).
+      - run: scripts/ci-minisign.sh
+      # go test's default 10-minute bound per package would cut a slow one.
+      - name: go test ./..., one slice of three
+        shell: bash
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          pattern=$(go run ./scripts/testshard -index "$SHARD" -total 3 -- ./...)
+          [ -n "$pattern" ] || exit 1
           go test ./... -count=1 -timeout 20m -run "$pattern"
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.event_name == 'push' && matrix.shard == 0 && steps.go-cache.outputs.cache-hit != 'true'
@@ -720,6 +779,56 @@ jobs:
           NATIVE_HIT: ${{ steps.hf-native.outputs.cache-hit }}
         run: |
           if [ "$NATIVE_HIT" != true ] && test -f "$RUNNER_TEMP/hf-native/.backsight-models"; then echo "native=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: always() && steps.hf-saved.outputs.native == 'true'
+        with:
+          path: ${{ runner.temp }}/hf-native
+          key: ${{ steps.hf-native.outputs.cache-primary-key }}
+  macos-chain:
+    # Skipped for a docs-only pull request (the changes job).
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    # backsight on a real Mac, as a client of a memory server
+    # (scripts/macos-chain.sh): install.sh from a release signed by a
+    # throwaway key, connect, Claude Code's hooks and memory tools, a note
+    # stored and found, the tick agent run by launchd sending a session,
+    # doctor, the dashboard, and uninstall leaving nothing. The server is
+    # the pinned Hindsight with its mock LLM, run beside it: the runner has
+    # no Docker.
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5" # go.mod's toolchain line (workflows_test.go)
+          cache: true
+      # Node pinned for its npm: --allow-scripts needs npm 11 or newer
+      # (Node 24.22.1 ships npm 11.19.1; the runner's own may be older).
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.22.1
+      - name: Claude Code, pinned, in the job's own prefix and HOME
+        # As fresh-install's step.
+        run: |
+          mkdir -p "$RUNNER_TEMP/npm-home"
+          HOME="$RUNNER_TEMP/npm-home" npm install -g --prefix "$RUNNER_TEMP/npm" --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@2.1.310
+          echo "$RUNNER_TEMP/npm/bin" >> "$GITHUB_PATH"
+      - run: scripts/ci-minisign.sh
+      # The server's models, keyed on the lock it is installed from: a miss
+      # only means it downloads them.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: hf-native
+        with:
+          path: ${{ runner.temp }}/hf-native
+          key: hf-native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('internal/server/nativelock/requirements-linux-amd64.txt') }}
+      - run: WORK="$RUNNER_TEMP" BACKSIGHT_NATIVE_HF="$RUNNER_TEMP/hf-native" scripts/macos-chain.sh
+      - name: Keep the model cache for the next runs
+        id: hf-saved
+        if: always() && steps.hf-native.outputs.cache-hit != 'true'
+        run: test -f "$RUNNER_TEMP/hf-native/.backsight-models" && echo "native=true" >> "$GITHUB_OUTPUT" || true
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: always() && steps.hf-saved.outputs.native == 'true'
         with:
