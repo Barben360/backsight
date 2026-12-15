@@ -78,6 +78,7 @@ func TestDoctorDockerChecksUnchanged(t *testing.T) {
 }
 
 func TestDoctorNativeChecks(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	type want struct {
 		id, summary, fix string
 	}
@@ -139,6 +140,7 @@ func TestDoctorNativeChecks(t *testing.T) {
 }
 
 func TestDoctorNativeAllGood(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	f := newFixture(t)
 	dockerAsked := false
 	f.env.Docker = func(context.Context) (string, error) { dockerAsked = true; return "", exec.ErrNotFound }
@@ -166,6 +168,7 @@ func TestDoctorNativeAllGood(t *testing.T) {
 
 // Each database a restore moved aside is listed, so the user can delete it.
 func TestDoctorListsRefusedInstances(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	f := newFixture(t)
 	dirs := []string{"/n/home/.pg0/instances/hindsight.refused-1761700000", "/n/home/.pg0/instances/hindsight.refused-1761800000"}
 	nativeInstall(f, func() NativeFacts { n := goodFacts(); n.Refused = dirs; return n })
@@ -191,6 +194,7 @@ func TestDoctorListsRefusedInstances(t *testing.T) {
 // A probe that cannot read the native install at all is an error, never a
 // silent pass.
 func TestDoctorNativeProbeFails(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	f := newFixture(t)
 	put(t, f.env.Dirs.ConfigFile(), "[server]\nruntime = \"native\"\n", 0o600)
 	f.env.Native = func(context.Context) (NativeFacts, error) { return NativeFacts{}, errors.New("no user manager") }
@@ -318,6 +322,7 @@ func TestNativeVenvDiff(t *testing.T) {
 // compose_dir holds: a space or a quote never turns them into another
 // command.
 func TestDoctorNativeQuotesPathsInCommands(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: POSIX shell words for Linux paths, read back by sh")
 	root := "/srv/my data/it's"
 	f := newFixture(t)
@@ -353,6 +358,7 @@ func TestDoctorNativeQuotesPathsInCommands(t *testing.T) {
 // another install runs under this project, which every command that
 // changes the server refuses; it changes nothing itself.
 func TestDoctorNativeOwnerCheck(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	for _, windows := range []bool{false, true} {
 		f := newFixture(t)
 		owner := error(&server.ForeignNativeError{Project: "backsight", What: "the systemd user units backsight-db.service and backsight-server.service",
@@ -382,6 +388,7 @@ func TestDoctorNativeOwnerCheck(t *testing.T) {
 // the move the two locks' order calls for, and the flag only for a lock it
 // cannot order (unknown here, or another platform's path separator).
 func TestDoctorNativeVenvFixFollowsTheLockOrder(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	for _, tc := range []struct{ venv, pin, fix string }{
 		{"/n/venv/1.3.1-5dcdc1e50285", "/n/venv/1.3.1-f41653d2324e", "backsight server upgrade"},
 		{`C:\n\venv\1.3.1-9a07e9c86da8`, `C:\n\venv\1.3.1-9accb58ba6c4`, "backsight server upgrade"},

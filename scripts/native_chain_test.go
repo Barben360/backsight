@@ -203,6 +203,7 @@ func TestNativeChainTrapMatchesItsOwnUnitsOnly(t *testing.T) {
 // A run's exit status survives its cleanup, even when every cleanup step
 // fails (here systemctl, docker and journalctl all exit 1).
 func TestNativeChainTrapKeepsTheRunsStatus(t *testing.T) {
+	testtool.SkipMacOS(t, "native-chain.sh runs on Linux only (systemd; bash 3.2 leaves the trap at its first failure)")
 	testtool.SkipWindows(t, "linux-only: POSIX script")
 	bin := t.TempDir()
 	for _, name := range []string{"systemctl", "docker", "journalctl", "pgrep"} {

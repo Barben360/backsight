@@ -374,6 +374,9 @@ jobs:
         run: |
           pattern=$(go run ./scripts/testshard -index "$SHARD" -total 3 -- ./...)
           [ -n "$pattern" ] || exit 1
+          # Under /var, a link to /private/var: the tests compare paths.
+          TMPDIR=$(cd "$TMPDIR" && pwd -P)
+          export TMPDIR
           go test ./... -count=1 -timeout 20m -run "$pattern"
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.event_name == 'push' && matrix.shard == 0 && steps.go-cache.outputs.cache-hit != 'true'

@@ -3,8 +3,11 @@ package scripts
 import (
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/Barben360/backsight/internal/testtool"
 )
 
 // make's targets run go with JOBS CPUs (default 4): go test -race ./...
@@ -15,6 +18,9 @@ func makeOut(t *testing.T, env []string, args ...string) string {
 	t.Helper()
 	if _, err := exec.LookPath("make"); err != nil {
 		t.Skip("make missing")
+	}
+	if slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "--eval=") }) {
+		testtool.SkipMacOS(t, "its make (3.81) has no --eval, which the probes need")
 	}
 	cmd := exec.Command("make", append([]string{"--no-print-directory", "-C", ".."}, args...)...)
 	cmd.Env = callerEnvWithout(os.Environ())

@@ -544,6 +544,7 @@ func (h nativeUpgradeHost) venvs(t *testing.T) []string {
 // apply and its daily auto-apply run it, moves to the pin without
 // --allow-unordered.
 func TestNativeUpgradeMovesFromAnEarlierLockWithoutTheFlag(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: fakes the Linux native runtime (systemd units, its layout and tools)")
 	// The latest lock before the pin's of the pin's own Hindsight release.
 	h, release := nativelock.History("linux"), nativelock.Hindsight()
@@ -572,6 +573,7 @@ func TestNativeUpgradeMovesFromAnEarlierLockWithoutTheFlag(t *testing.T) {
 // binary's) cannot be ordered: refused without --allow-unordered, nothing
 // built or restarted; the flag deploys the pin.
 func TestNativeUpgradeRefusesAnUnknownLockWithoutTheFlag(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: fakes the Linux native runtime (systemd units, its layout and tools)")
 	unknown := nativelock.Hindsight() + "-aaaaaaaaaaaa"
 	u := nativeUpgradeSetupAt(t, unknown)
@@ -593,6 +595,7 @@ func TestNativeUpgradeRefusesAnUnknownLockWithoutTheFlag(t *testing.T) {
 // names the old, then the unit is pointed at it and the server restarted;
 // venvs older than the previous one are removed.
 func TestNativeUpgradeInstallsBesideAndSwitches(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: fakes the Linux native runtime (systemd units, its layout and tools); Windows' upgrade orchestration is covered by Task 14's chain")
 	h := nativeUpgradeSetup(t)
 	pin := h.n.Version()
@@ -679,6 +682,7 @@ func TestNativeUpgradeInstallsBesideAndSwitches(t *testing.T) {
 // epoch, exit 30 as on Docker); the new venv and the safety archive stay,
 // nothing is pruned.
 func TestNativeUpgradeRollsBackToTheOldVenv(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: fakes the Linux native runtime (systemd units, its layout and tools); Windows' upgrade orchestration is covered by Task 14's chain")
 	h := nativeUpgradeSetup(t)
 	pin := h.n.Version()
@@ -729,6 +733,7 @@ func TestNativeUpgradeRollsBackToTheOldVenv(t *testing.T) {
 // an older PostgreSQL on the database, and the next upgrade must then
 // rebuild again (a few seconds), never skip it.
 func TestNativeUpgradeRollbackForgetsTheMaintenance(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: fakes the Linux native runtime (systemd units, its layout and tools); Windows' upgrade orchestration is covered by Task 14's chain")
 	h := nativeUpgradeSetup(t)
 	mark := filepath.Join(h.n.Root(), "postgres-maintained")
@@ -752,6 +757,7 @@ func TestNativeUpgradeRollbackForgetsTheMaintenance(t *testing.T) {
 // not marked, so the next upgrade rebuilds it again; the rollback's own
 // start rebuilds nothing.
 func TestNativeUpgradeMaintenanceFailureRollsBack(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: fakes the Linux native runtime (systemd units, its layout and tools); Windows' upgrade orchestration is covered by Task 14's chain")
 	h := nativeUpgradeSetup(t)
 	h.tools.failReindex = true
@@ -785,6 +791,7 @@ func TestNativeUpgradeMaintenanceFailureRollsBack(t *testing.T) {
 // A venv that does not install changes nothing: no backup, nothing
 // stopped, the unit and the venvs as they were.
 func TestNativeUpgradeFetchFailureChangesNothing(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: fakes the Linux native runtime (systemd units, its layout and tools); Windows' upgrade orchestration is covered by Task 14's chain")
 	h := nativeUpgradeSetup(t)
 	h.tools.failPip = true
@@ -814,6 +821,7 @@ func TestNativeUpgradeFetchFailureChangesNothing(t *testing.T) {
 // The plan names what native does, and a native host without its server
 // unit is told so, not about compose.yaml (ruling R26).
 func TestNativeUpgradePlanAndNoServer(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: fakes the Linux native runtime (systemd units, its layout and tools); Windows' upgrade orchestration is covered by Task 14's chain")
 	h := nativeUpgradeSetup(t)
 	pin := h.n.Version()

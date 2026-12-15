@@ -368,6 +368,7 @@ func TestManifestRecordsTheRuntime(t *testing.T) {
 		}
 	})
 	t.Run("native", func(t *testing.T) {
+		testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 		home, n, _, _, _ := nativeHost(t)
 		// A compose file left from Docker, before a switch: not the
 		// native server's.
@@ -465,6 +466,7 @@ func TestRestoreAcrossRuntimesComparesHindsightVersions(t *testing.T) {
 // the new epoch is above this machine's and the archive's, though the
 // refused database and the API it served cannot be read.
 func TestRestoreAfterARefusedStartAdoptsTheArchive(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: fakes the Linux native runtime (systemd units, its layout and tools); Windows' restore orchestration is covered by Task 14's chain")
 	home, n, tools, sys, port := nativeHost(t)
 	archive := nativeArchive(t, home)
@@ -560,6 +562,7 @@ func TestRestoreAfterARefusedStartAdoptsTheArchive(t *testing.T) {
 // the new one (never served empty or half restored) and keeps the refused
 // one; the marker holds every client; restore again adopts the archive.
 func TestRestoreAfterARefusedStartRemovesTheNewDatabaseOnFailure(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: fakes the Linux native runtime (systemd units, its layout and tools); Windows' restore orchestration is covered by Task 14's chain")
 	home, n, tools, sys, port := nativeHost(t)
 	archive := nativeArchive(t, home)
@@ -635,6 +638,7 @@ func identityTime(t *testing.T, n server.Native) time.Time {
 // dump, only the API stopped, the archive restored into the database, its
 // identity recorded again, a new epoch.
 func TestRestoreOnNativeReplacesTheDatabase(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: fakes the Linux native runtime (systemd units, its layout and tools); Windows' restore orchestration is covered by Task 14's chain")
 	home, n, tools, sys, port := nativeHost(t)
 	archive := nativeArchive(t, home)
@@ -692,6 +696,7 @@ func TestRestoreOnNativeReplacesTheDatabase(t *testing.T) {
 // safety dump back (exit 30, as on Docker): the database as it was, its
 // identity unchanged and accepted.
 func TestRestoreOnNativeRollsBackFromTheSafetyDump(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: fakes the Linux native runtime (systemd units, its layout and tools); Windows' restore orchestration is covered by Task 14's chain")
 	home, n, tools, _, port := nativeHost(t)
 	archive := nativeArchive(t, home)
@@ -721,6 +726,7 @@ func TestRestoreOnNativeRollsBackFromTheSafetyDump(t *testing.T) {
 // restore on native stops a stray postgres on the database's data first
 // (requirement 3), before anything touches the database, and says so.
 func TestRestoreOnNativeStopsAStrayFirst(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: a fake /proc (TestStraysOnWindows covers Windows' scan)")
 	home, n, tools, _, _ := nativeHost(t)
 	archive := nativeArchive(t, home)
@@ -748,6 +754,7 @@ func TestRestoreOnNativeStopsAStrayFirst(t *testing.T) {
 // backup verify on native stops a stray postgres on the database's data
 // first (requirement 3), then verifies in a throwaway database.
 func TestBackupVerifyOnNativeStopsAStrayFirst(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: a fake /proc (TestStraysOnWindows covers Windows' scan)")
 	home, n, tools, _, _ := nativeHost(t)
 	archive := nativeArchive(t, home)
@@ -795,6 +802,7 @@ func testUnitFile(unit string) string {
 // between the check and the lock) must not see it moved aside: restore
 // stops with nothing changed, and its rerun takes the normal path.
 func TestRestoreRechecksTheNativeRefusalUnderTheLock(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: fakes the Linux native runtime (systemd units, its layout and tools); Windows' restore orchestration is covered by Task 14's chain")
 	home, n, tools, sys, _ := nativeHost(t)
 	archive := nativeArchive(t, home)

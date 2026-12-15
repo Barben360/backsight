@@ -32,6 +32,11 @@ export CGO_ENABLED := 0
 # test slices are set by.
 JOBS     ?= 4
 export GOMAXPROCS := $(JOBS)
+# macOS's temporary directory is under /var, a link to /private/var: the
+# tests compare paths, so they get the directory itself.
+ifeq ($(shell uname -s),Darwin)
+export TMPDIR := $(shell cd "$${TMPDIR:-/tmp}" && pwd -P)
+endif
 
 .PHONY: build check test test-shard test-durations test-sweep test-hooks lint cross leaks licenses snapshot verify-dist verify-keys
 build:

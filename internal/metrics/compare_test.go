@@ -3,9 +3,13 @@ package metrics
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"os"
+	"runtime"
+	"slices"
 	"testing"
 	"time"
 
@@ -725,6 +729,45 @@ func TestCompareSettingsMidSpan(t *testing.T) {
 	}
 }
 
+// sameFigures says whether two decoded JSON values are equal, their numbers
+// within 1e-12.
+func sameFigures(a, b any) bool {
+	switch a := a.(type) {
+	case float64:
+		b, ok := b.(float64)
+		return ok && math.Abs(a-b) <= 1e-12
+	case []any:
+		b, ok := b.([]any)
+		return ok && slices.EqualFunc(a, b, sameFigures)
+	case map[string]any:
+		b, ok := b.(map[string]any)
+		return ok && maps.EqualFunc(a, b, sameFigures)
+	}
+	return a == b
+}
+
+func TestSameFiguresAllowsOnlyTheLastDigit(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{`{"ci":[0.19135482142058055]}`, `{"ci":[0.19135482142058052]}`, true},
+		{`{"ci":[0.1913548]}`, `{"ci":[0.1913549]}`, false},
+		{`{"ci":[1]}`, `{"ci":[1,2]}`, false},
+		{`{"ci":1}`, `{"d":1}`, false},
+		{`{"ci":"a"}`, `{"ci":"b"}`, false},
+		{`{"ci":null}`, `{"ci":0}`, false},
+	} {
+		var a, b any
+		if err := errors.Join(json.Unmarshal([]byte(c.a), &a), json.Unmarshal([]byte(c.b), &b)); err != nil {
+			t.Fatal(err)
+		}
+		if got := sameFigures(a, b); got != c.want {
+			t.Errorf("%s and %s: %v, want %v", c.a, c.b, got, c.want)
+		}
+	}
+}
+
 // The engine's answer for the fixture of record, as the API gives it: the
 // dashboard's page tests read this file, so the page runs on what the engine
 // says and not on a copy written by hand. Regenerate with -update.
@@ -752,7 +795,17 @@ func TestCompareRecordGolden(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v (run with -update)", err)
 	}
-	if !bytes.Equal(got, want) {
+	same := bytes.Equal(got, want)
+	if !same && runtime.GOARCH != "amd64" {
+		// arm64 rounds x*y + z once (a fused multiply-add), amd64 twice: the
+		// last digit of a figure may differ, nothing else.
+		var g, w any
+		if json.Unmarshal(got, &g) != nil || json.Unmarshal(want, &w) != nil {
+			t.Fatal("not JSON")
+		}
+		same = sameFigures(g, w)
+	}
+	if !same {
 		t.Errorf("the comparison of the fixture of record changed (run with -update and review the diff):\n%s", got)
 	}
 }

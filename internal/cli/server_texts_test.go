@@ -12,6 +12,7 @@ import (
 	"github.com/Barben360/backsight/internal/output"
 	"github.com/Barben360/backsight/internal/server"
 	"github.com/Barben360/backsight/internal/supervise"
+	"github.com/Barben360/backsight/internal/testtool"
 )
 
 // nativeOn makes the runtime of a native config.toml the native one laid
@@ -50,6 +51,7 @@ func (f sysFunc) Run(_ context.Context, name string, args ...string) ([]byte, er
 // server stop on Windows says it disabled the scheduled task, planned or
 // done; on Linux its words are the ones it always printed.
 func TestServerStopNamesTheTaskOnWindows(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	home := devInstall(t, true)
 	calls := nativeOn(t, home, "windows")
 	_, out, _ := run(t, "server", "stop", "--plan")
@@ -83,6 +85,7 @@ func TestServerStopNamesTheTaskOnWindows(t *testing.T) {
 // host only: elsewhere its layout is no real path (TestStoppedOnPurpose
 // covers the marker on any host).
 func TestServerStopMarksTheServerStopped(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	home := devInstall(t, true)
 	d := pathsOf(home)
 	native := func() server.Native {

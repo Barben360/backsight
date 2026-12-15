@@ -440,6 +440,7 @@ func TestVMBenchUserDataPinsKeysAndShells(t *testing.T) {
 // nothing of the bench runs on CI: both refuse with exit 2 before
 // creating anything.
 func TestVMBenchUpRefusesAnExistingBenchOrCI(t *testing.T) {
+	testtool.SkipMacOS(t, "the VM bench runs on Linux only (bash 4.4, setsid, timeout, GNU date)")
 	testtool.SkipWindows(t, "linux-only: POSIX script")
 	changing := func(t *testing.T, fakes string) []string {
 		t.Helper()
@@ -581,6 +582,7 @@ func TestVMBenchDownRefusesASymlinkedBenchDir(t *testing.T) {
 
 // up refuses a pool with less than 80 GiB free, before making anything.
 func TestVMBenchUpRefusesAPoolTooSmall(t *testing.T) {
+	testtool.SkipMacOS(t, "the VM bench runs on Linux only (bash 4.4, setsid, timeout, GNU date)")
 	testtool.SkipWindows(t, "linux-only: POSIX script")
 	meminfo := filepath.Join(t.TempDir(), "meminfo")
 	writeLines(t, meminfo, "MemTotal:       40000000 kB", "MemAvailable:   32000000 kB")

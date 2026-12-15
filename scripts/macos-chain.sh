@@ -15,7 +15,7 @@
 #   memory     a note stored, then found by a search
 #   launchd    the tick agent, started by launchd itself, exits 0 and sends a
 #              settled session to the server
-#   doctor     no error
+#   doctor     no error, and no Docker asked of a client
 #   dashboard  the local page opens from its one-time link
 #   uninstall  no agent loaded, no plist, no plugin, no shim, no command left
 #
@@ -233,6 +233,8 @@ mc_leg_doctor() {
   jq -e '.data.checks | length > 0' "$work/doctor.json" > /dev/null || { mc_show "$work/doctor.json"; fail "doctor listed no check"; }
   jq -c '.data.checks[] | select(.status == "warn" or .status == "error") | {id, status, summary}' "$work/doctor.json" | sed 's/^/  /' >&2
   jq -e '.data.checks | map(select(.status == "error")) | length == 0' "$work/doctor.json" > /dev/null || fail "doctor reports errors (above)"
+  # A client without Docker lacks nothing.
+  jq -e '.data.checks | any(.id == "docker" and .status == "info")' "$work/doctor.json" > /dev/null || fail "doctor asks this client for Docker"
   echo "$(jq -r '[.data.checks[].status] | group_by(.) | map("\(.[0]) \(length)") | join(", ")' "$work/doctor.json")"
 }
 

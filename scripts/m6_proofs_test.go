@@ -33,6 +33,7 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 // M6_WORK (T/work) set; it returns stdout, stderr and the exit code.
 func m6Lib(t *testing.T, dir, driver, script string, env ...string) (stdout, stderr string, code int) {
 	t.Helper()
+	testtool.SkipMacOS(t, "m6-proofs.sh runs on Linux only (bash 4.4, GNU date and find)")
 	path := mustAbs(t, "m6-proofs.sh")
 	if _, err := os.ReadFile(path); err != nil {
 		t.Fatal(err)
@@ -1363,6 +1364,7 @@ func TestM6FactsCountsADocumentsFacts(t *testing.T) {
 // first check, run builds the binary and its signed release afresh, gives
 // them to A (~/backsight, ~/release) and is B's binary (VB_DIR/bin).
 func TestVMBenchRunRebuildsBeforeTheFirstCheck(t *testing.T) {
+	testtool.SkipMacOS(t, "the VM bench runs on Linux only (bash 4.4, setsid, timeout, GNU date)")
 	testtool.SkipWindows(t, "linux-only: POSIX script")
 	fakes := newBenchFakes(t)
 	order := filepath.Join(fakes, "order")
@@ -1458,6 +1460,7 @@ vb_run two-clients`
 // rest NOT RUN, and vb_run_end still brings A's link up. Nothing it
 // started is left running (the test would wait for it).
 func TestVMBenchRunStopsAtItsBound(t *testing.T) {
+	testtool.SkipMacOS(t, "the VM bench runs on Linux only (bash 4.4, setsid, timeout, GNU date)")
 	testtool.SkipWindows(t, "linux-only: POSIX script")
 	fakes := newBenchFakes(t)
 	writeExec(t, filepath.Join(fakes, "make"), `#!/bin/sh

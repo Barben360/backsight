@@ -74,6 +74,7 @@ func project(name string) string {
 
 func newFx(t *testing.T, name string, f fakes) *fx {
 	t.Helper()
+	testtool.SkipMacOS(t, "the supervisor runs the native runtime, refused there (and its socket's path passes macOS's 104 bytes)")
 	dir := t.TempDir()
 	x := &fx{t: t, dir: dir}
 	if f.pg == "" {

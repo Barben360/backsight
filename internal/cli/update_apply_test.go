@@ -1879,6 +1879,7 @@ func TestSupervisorRestartRule(t *testing.T) {
 // On Linux update apply never asks a supervisor: the units run no
 // backsight.
 func TestUpdateApplyAsksNoSupervisorOffWindows(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows asks it (update_apply_windows_test.go)")
 	}

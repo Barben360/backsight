@@ -10,6 +10,7 @@ import (
 	"github.com/Barben360/backsight/internal/buildinfo"
 	"github.com/Barben360/backsight/internal/server"
 	"github.com/Barben360/backsight/internal/supervise"
+	"github.com/Barben360/backsight/internal/testtool"
 )
 
 // windowsFacts is a healthy native install on Windows (decision 0080).
@@ -48,6 +49,7 @@ func withVersion(t *testing.T, v string) {
 // linger, and the DLLs, the DACLs and the path bound are checked; each
 // check's ok, info, warn and error cases.
 func TestDoctorWindowsChecks(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	withVersion(t, "0.9.0")
 	f := newFixture(t)
 	nativeInstall(f, windowsFacts)
@@ -184,6 +186,7 @@ func TestDoctorWindowsTextsAreHostNeutral(t *testing.T) {
 // A native probe that fails on Windows lists the Windows checks, each
 // skipped, never the Linux ones.
 func TestDoctorWindowsProbeFails(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	f := newFixture(t)
 	put(t, f.env.Dirs.ConfigFile(), "[server]\nruntime = \"native\"\n", 0o600)
 	f.env.Native = func(context.Context) (NativeFacts, error) { return NativeFacts{Windows: true}, errors.New("no config") }
@@ -203,6 +206,7 @@ func TestDoctorWindowsProbeFails(t *testing.T) {
 // doctor-checks-native.golden pins it with the rest of doctor's), plus
 // native-owner (issue #158): the Windows checks add nothing to it.
 func TestLinuxDoctorListUnchanged(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	want := []string{"native-unit", "native-fsync", "native-identity", "native-stray", "native-linger", "native-home", "native-venv", "native-owner", "web-ui"}
 	f := newFixture(t)
 	nativeInstall(f, goodFacts)
@@ -234,6 +238,7 @@ func TestLinuxDoctorListUnchanged(t *testing.T) {
 // PowerShell command, never rm: the venv's completion marker, a database a
 // restore refused.
 func TestDoctorWindowsDeletesInPowerShell(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	withVersion(t, "0.9.0")
 	refused := `C:\Users\jo\AppData\Local\backsight\data\server\native\home\.pg0\instances\hindsight.refused-1761700000`
 	f := newFixture(t)

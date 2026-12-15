@@ -173,6 +173,7 @@ func offlinePrompts() []string {
 // again; reach.json backdated 2 h; 200 transcripts surveyed then removed;
 // /health still failing at the end.
 func TestVMBenchOfflineScriptOnA(t *testing.T) {
+	testtool.SkipMacOS(t, "the VM bench runs on Linux only (bash 4.4, setsid, timeout, GNU date)")
 	testtool.SkipWindows(t, "linux-only: POSIX script")
 	home, bin := aHome(t)
 	d := filepath.Join(home, "m6-offline")
@@ -268,6 +269,7 @@ func TestVMBenchOfflineScriptOnA(t *testing.T) {
 // A hook that outlives its deadline is killed past it and recorded late
 // (its rc 124), the script going on; the bench's reader FAILs naming it.
 func TestVMBenchOfflineScriptRecordsALateHook(t *testing.T) {
+	testtool.SkipMacOS(t, "the VM bench runs on Linux only (bash 4.4, setsid, timeout, GNU date)")
 	testtool.SkipWindows(t, "linux-only: POSIX script")
 	home, bin := aHome(t)
 	d := filepath.Join(home, "m6-offline")
@@ -308,6 +310,7 @@ func vmBenchArgs(t *testing.T, script string) (string, string, int) {
 // The watchdog: past its bound the script's whole session is stopped,
 // the bound said in error, done still written.
 func TestVMBenchOfflineScriptStopsAtItsBound(t *testing.T) {
+	testtool.SkipMacOS(t, "the VM bench runs on Linux only (bash 4.4, setsid, timeout, GNU date)")
 	testtool.SkipWindows(t, "linux-only: POSIX script")
 	home, bin := aHome(t)
 	d := filepath.Join(home, "m6-offline")
@@ -330,6 +333,7 @@ func TestVMBenchOfflineScriptStopsAtItsBound(t *testing.T) {
 // would never end on its own); the offline script's done is still
 // written.
 func TestVMBenchAScriptsLeaveNoWatchdog(t *testing.T) {
+	testtool.SkipMacOS(t, "the VM bench runs on Linux only (bash 4.4, setsid, timeout, GNU date)")
 	testtool.SkipWindows(t, "linux-only: POSIX script")
 	for _, c := range []struct{ fn, dir string }{
 		{"vb_offline_script", "m6-offline"},
@@ -368,6 +372,7 @@ func TestVMBenchAScriptsLeaveNoWatchdog(t *testing.T) {
 // times, the session's prompt events since its start and only the hook
 // timeouts since then.
 func TestVMBenchLatencyScriptOnA(t *testing.T) {
+	testtool.SkipMacOS(t, "the VM bench runs on Linux only (bash 4.4, setsid, timeout, GNU date)")
 	testtool.SkipWindows(t, "linux-only: POSIX script")
 	home, bin := aHome(t)
 	tel := filepath.Join(home, "state", "telemetry", "events-"+time.Now().UTC().Format("2006-01")+".jsonl")

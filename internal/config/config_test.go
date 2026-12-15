@@ -18,6 +18,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 
 	"github.com/Barben360/backsight/internal/paths"
+	"github.com/Barben360/backsight/internal/testtool"
 )
 
 // dirs are absolute on every OS: a Windows path needs its drive.
@@ -845,6 +846,7 @@ func TestNativeAllowedOnWindowsAmd64(t *testing.T) {
 // start_on_session is false unless written, then read; its edit writes
 // true and removes the key for false, so a file without it stays as it was.
 func TestStartOnSession(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	c, err := Parse([]byte("[server]\nruntime = \"native\"\n"), "config.toml", dirs, "/home/u")
 	if err != nil || c.Server.StartOnSession {
 		t.Fatalf("default: %v %v", c.Server.StartOnSession, err)

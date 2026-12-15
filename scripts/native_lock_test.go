@@ -565,6 +565,7 @@ func TestNativeLockScriptWindows(t *testing.T) {
 // missing locale, and a locale test would then pass whatever the script does.
 func requireCollatingLocale(t *testing.T, locale string) {
 	t.Helper()
+	testtool.SkipMacOS(t, "its locales sort in byte order, so the test would not bite")
 	cmd := exec.Command("sort")
 	cmd.Env = append(os.Environ(), "LC_ALL="+locale)
 	cmd.Stdin = strings.NewReader("a-b==1\na==1\n")

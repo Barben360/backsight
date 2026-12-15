@@ -82,6 +82,7 @@ func hasCall(calls []string, want string) bool { return slices.Contains(calls, w
 // step builds the native runtime's files, creates its database (ruling
 // R35) and starts both units.
 func TestSetupRuntimeNativeWritesTheConfig(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: fakes the Linux native runtime (systemd units, its layout and tools); Windows' task host has its own tests")
 	home, f := setupMachine(t)
 	f.real["server install"] = true
@@ -134,6 +135,7 @@ func TestSetupRuntimeNativeWritesTheConfig(t *testing.T) {
 // on a machine without one refuses and enables nothing; server install
 // creates it and starts both units.
 func TestNativeServerInstallCreatesWhatServerStartRefuses(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: fakes the Linux native runtime (systemd units, its layout and tools); Windows' task host has its own tests")
 	home := isolate(t)
 	withSys(t, "linux")
@@ -172,6 +174,7 @@ func TestNativeServerInstallCreatesWhatServerStartRefuses(t *testing.T) {
 // first real run: 203/EXEC). A shim already there is the client's to
 // point, and is left alone; a dangling one is installed again.
 func TestNativeServerInstallInstallsTheShimItsDBUnitRuns(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: fakes the Linux native runtime (systemd units, its layout and tools); Windows' task host has its own tests")
 	for _, c := range []struct {
 		name               string
@@ -244,6 +247,7 @@ func TestNativeServerInstallInstallsTheShimItsDBUnitRuns(t *testing.T) {
 // with a Unix socket under it, postgres would refuse (sun_path's 107
 // bytes), as the native chain's first real run showed.
 func TestNativeServerInstallStartsUnderALongDataDirectory(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: fakes the Linux native runtime (systemd units, its layout and tools); Windows' task host has its own tests")
 	isolate(t)
 	home := filepath.Join(t.TempDir(), strings.Repeat("h", 150))
@@ -281,6 +285,7 @@ func TestNativeServerInstallStartsUnderALongDataDirectory(t *testing.T) {
 // install with no BACKSIGHT_HOME, native-check found no config.toml
 // under home/ and the live switch to native failed at its target step.
 func TestNativeServerInstallRunsNativeCheckWithTheUsersHome(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: fakes the Linux native runtime (systemd units, its layout and tools); Windows' task host has its own tests")
 	home := isolate(t)
 	withSys(t, "linux")
@@ -516,6 +521,7 @@ type noDownloads struct{ server.Runtime }
 // with the fallback and writes server.start_on_session = true; an
 // accepted task writes no such key.
 func TestSetupSetsStartOnSessionWhenTheTaskIsRefused(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	for _, refused := range []bool{true, false} {
 		t.Run(map[bool]string{true: "refused", false: "accepted"}[refused], func(t *testing.T) {
 			var task error
@@ -560,6 +566,7 @@ func TestSetupSetsStartOnSessionWhenTheTaskIsRefused(t *testing.T) {
 // server.start_on_session an earlier one set, through the config editor,
 // and setup --undo puts it back.
 func TestSetupClearsStartOnSessionWhenTheTaskPasses(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	home, _ := windowsMachine(t, nil)
 	withLLMKey(t, home)
 	task := errors.New("ERROR: Access is denied.")
