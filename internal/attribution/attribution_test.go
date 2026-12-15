@@ -398,7 +398,7 @@ func TestCallOfIsIndependentOfInputOrder(t *testing.T) {
 // repository by its resolved path: a clone there is a throwaway one under
 // either spelling.
 func TestAThrowawayPlaceBehindALinkIsStillOne(t *testing.T) {
-	testtool.SkipWindows(t, "POSIX links (Normal's long names: normal_windows_test.go)")
+	testtool.SkipWindows(t, "linux-only: POSIX links (Windows' long names: normal_windows_test.go)")
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
