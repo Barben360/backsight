@@ -187,14 +187,15 @@ func Run(ctx context.Context, env Env) Report {
 		add(checkShimCopies(env.ShimCopies()))
 	}
 	native := cfgErr == nil && cfg.Server.Mode == "local" && cfg.RuntimeKind() == "native"
-	if cfgErr == nil && cfg.Server.Mode == "remote" {
+	switch {
+	case cfgErr == nil && cfg.Server.Mode == "remote":
 		add(Check{ID: "docker", Status: Info, Summary: "not needed: the server is on another machine"})
-	} else if native {
+	case native:
 		add(Check{ID: "docker", Status: Info, Summary: "not used by the native runtime"})
 		if env.Native != nil {
 			add(nativeChecks(ctx, env.Native)...)
 		}
-	} else {
+	default:
 		add(checkDocker(ctx, env))
 		if cfgErr == nil && cfg.Server.Mode == "local" && env.ComposeOwner != nil {
 			add(checkComposeOwner(ctx, env.ComposeOwner))
