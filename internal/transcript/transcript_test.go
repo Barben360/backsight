@@ -341,6 +341,24 @@ func TestMetadataRecordsOfDecember2026AreKnown(t *testing.T) {
 	}
 }
 
+// continued-in (the id of the session one went on in) and isolation-latch
+// (which side of an isolation the session is on), reported from Claude
+// Code 2.1.346, carry no conversation: known, never a format change.
+func TestContinuedInAndIsolationLatchRecordsAreKnown(t *testing.T) {
+	in := strings.Join([]string{
+		`{"type":"continued-in","timestamp":"2026-12-14T08:00:00.000Z","sessionId":"s","continuedInSessionId":"n"}`,
+		`{"type":"isolation-latch","side":"x","sessionId":"s"}`,
+		`{"type":"isolation-next-thing","sessionId":"s"}`,
+	}, "\n") + "\n"
+	recs, st, err := Read(strings.NewReader(in), 0)
+	if err != nil || len(recs) != 0 {
+		t.Fatalf("%+v %v", recs, err)
+	}
+	if got := st.UnknownBefore(st.Consumed); len(got) != 1 || got["isolation-next-thing"] != 1 {
+		t.Errorf("unknown: %v", got)
+	}
+}
+
 // A tool call answered with an error keeps the answer's start, whatever
 // comes between and whether it is a string or blocks; one answered without,
 // or not at all, keeps none.
