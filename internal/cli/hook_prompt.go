@@ -387,6 +387,7 @@ func (h *hookEnv) userPrompt() []byte {
 
 	var parts []string
 	var injected []session.Injection
+	var collapsed map[string]string // the ids printed under the hits injected
 	banner := ""
 	ok, reason := h.decide(st, n, prompt)
 	var refs []string // only where a recall was due: a follow-up's "merge #152" is no new topic
@@ -433,7 +434,7 @@ func (h *hookEnv) userPrompt() []byte {
 		}
 		if text != "" {
 			parts = append(parts, text+"\n"+h.texts().RecallEnd)
-			injected = items
+			injected, collapsed = items, collapsedUnder(chosen)
 			memoryChars = len([]rune(text))
 			h.journalRecallShows("prompt", itemsFromHits(chosen), res, flags...)
 		}
@@ -515,6 +516,7 @@ func (h *hookEnv) userPrompt() []byte {
 		}
 		s.Injected = append(s.Injected, injected...)
 		s.KeepShownTexts(injectionTexts(injected))
+		s.KeepCollapsed(collapsed)
 		s.CharsInjected += memoryChars // memory text only, not reminders or nudges
 		return nil
 	})
@@ -782,8 +784,10 @@ func selectHits(hits []recall.Hit, rc config.Recall, skip func(recall.Hit) bool)
 		}
 		line := prefix + text + suffix
 		// the ids of the hits of its fact, when they fit: the memory first
-		if more := sameFactLine(hit); more != "" && used+len([]rune(line))+len([]rune(more)) <= rc.PromptChars {
+		if more := sameFactLine(hit); used+len([]rune(line))+len([]rune(more)) <= rc.PromptChars {
 			line += more
+		} else {
+			hit.SameFact = nil // a chosen hit names the ids printed under it, no others
 		}
 		b.WriteString(line)
 		used += len([]rune(line))
@@ -839,9 +843,9 @@ func (h *hookEnv) postToolUse() {
 	subagent := h.in.AgentID != "" // a subagent's search is not the main thread's
 	n := -1
 	h.store.Retry = postToolUseLockWait
-	var shownTexts map[string]string
+	var shownTexts, collapsed map[string]string
 	if strings.HasSuffix(h.in.ToolName, "memory_search") {
-		shownTexts = searchTexts(text)
+		shownTexts, collapsed = searchTexts(text), searchCollapsed(text)
 	}
 	h.updateSession(func(s *session.State) error {
 		n = s.Prompts
@@ -852,6 +856,7 @@ func (h *hookEnv) postToolUse() {
 			return ok && strings.HasSuffix(text, "…") && len(kept) > len(text)
 		})
 		s.KeepShownTexts(shownTexts) // a subagent's too: the end of its turn asks about them
+		s.KeepCollapsed(collapsed)   // a subagent's too: it credits as well
 		if !subagent {
 			s.SearchedPromptID, s.TurnSearched = s.Prompts, true
 			for _, id := range ids {

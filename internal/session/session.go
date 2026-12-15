@@ -77,6 +77,10 @@ type State struct {
 	// the one shown longest ago.
 	ShownTexts map[string]string `json:"shown_texts,omitempty"`
 	ShownOrder []string          `json:"shown_order,omitempty"`
+	// Collapsed: the ids printed on a "+N from the same fact" line this
+	// session, each with the hit it was last printed under. Not shown, so
+	// never in Seen: memory_credit's refusal names the hit (issue 479).
+	Collapsed map[string]string `json:"collapsed,omitempty"`
 	// StartedIn: the Claude Code session this one's tool was started from
 	// (a Codex started from Claude Code's shell, whose hooks found its
 	// session in their environment). A shell of this session inherits
@@ -136,6 +140,17 @@ func (s *State) KeepShownTexts(texts map[string]string) {
 		order = order[1:]
 	}
 	s.ShownOrder = order
+}
+
+// KeepCollapsed records the collapsed ids just printed, each with its hit.
+func (s *State) KeepCollapsed(under map[string]string) {
+	if len(under) == 0 {
+		return
+	}
+	if s.Collapsed == nil {
+		s.Collapsed = map[string]string{}
+	}
+	maps.Copy(s.Collapsed, under)
 }
 
 // Span is one paused stretch; a zero To is still open.

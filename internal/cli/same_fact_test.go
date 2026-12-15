@@ -114,9 +114,21 @@ func TestSearchCollapsedHitIsReadableNotCreditable(t *testing.T) {
 	}
 	collapsed := factID(2)
 	for _, ref := range []string{collapsed, collapsed[:8]} {
-		if out, isErr := call(t, cs, "memory_credit", map[string]any{"ids": []string{ref}}); !isErr || !strings.Contains(out, ref+": not shown in this session") {
-			t.Errorf("credit %s: %v %s", ref, isErr, out)
+		// alone or beside the hit shown: refused whole, the answer naming
+		// that hit and the id memory_read takes (a full one: a short id is
+		// resolved among the memories shown only)
+		for _, ids := range [][]string{{ref}, {factID(1), ref}} {
+			if out, isErr := call(t, cs, "memory_credit", map[string]any{"ids": ids}); !isErr || out != collapsedRefusal(ref, collapsed, factID(1)) {
+				t.Errorf("credit %v: %v %s", ids, isErr, out)
+			}
 		}
+	}
+	// an id no answer printed may still be on its way
+	if out, isErr := call(t, cs, "memory_credit", map[string]any{"ids": []string{factID(9)}}); !isErr || out != factID(9)+notArrived {
+		t.Errorf("credit of an id never printed: %v %s", isErr, out)
+	}
+	if n := len(eventsOf(journalEvents(t, home), "shows")); n != 1 {
+		t.Errorf("a refusal journaled a show: %d", n)
 	}
 	memories[collapsed] = `{"id":"` + collapsed + `","text":"Memory 2 of the fixture.","type":"observation","tags":["project:proj"],"source_memories":[]}`
 	read, isErr := call(t, cs, "memory_read", map[string]any{"id": collapsed})
@@ -128,6 +140,93 @@ func TestSearchCollapsedHitIsReadableNotCreditable(t *testing.T) {
 	if out, isErr := call(t, cs, "memory_credit", map[string]any{"ids": []string{collapsed[:8]}}); isErr {
 		t.Errorf("credit after the read: %s", out)
 	}
+}
+
+// notArrived is memory_credit's refusal of an id nothing printed.
+const notArrived = ": not shown in this session, or its search result has not arrived yet: call again after the result"
+
+// collapsedRefusal is memory_credit's refusal of ref, the collapsed
+// memory id named under the hit shown.
+func collapsedRefusal(ref, id, hit string) string {
+	return ref + ": collapsed under " + hit[:8] + " (same fact), not shown: credit " + hit[:8] + ", or memory_read " + id + " first"
+}
+
+// A subagent's search is kept too: the ids it collapsed are refused for
+// what they are. Under two hits, the line printed last names the hit.
+func TestCollapsedIDsOfEverySearchAreRemembered(t *testing.T) {
+	cs, home := creditSession(t)
+	factHits("proj", "f1", "f1")
+	searchAsHook(t, cs, "S", "a7")
+	credit := func(ref string) string {
+		t.Helper()
+		out, isErr := call(t, cs, "memory_credit", map[string]any{"ids": []string{ref}})
+		if !isErr {
+			t.Errorf("credit %s accepted: %s", ref, out)
+		}
+		return out
+	}
+	if out := credit(factID(2)[:8]); out != collapsedRefusal(factID(2)[:8], factID(2), factID(1)) {
+		t.Errorf("a subagent's search: %s", out)
+	}
+	res := recall.Result{Hits: []recall.Hit{{ID: factID(4), Text: "other", Project: "proj", Age: "2d", Score: 0.9, SameFact: []string{factID(2), factID(3)}}}}
+	fire(t, "post-tool-use", map[string]any{"session_id": "S", "tool_name": "mcp__plugin_backsight_memory__memory_search",
+		"tool_response": []map[string]string{{"type": "text", "text": mcpSearchText(res, true, nil)}}})
+	for _, id := range []string{factID(2), factID(3)} {
+		if out := credit(id); out != collapsedRefusal(id, id, factID(4)) {
+			t.Errorf("after a second search: %s", out)
+		}
+	}
+	// a short id two collapsed memories start with names neither
+	twin := factID(2)[:9] + "1111" + factID(2)[13:]
+	res.Hits[0].SameFact = []string{twin}
+	fire(t, "post-tool-use", map[string]any{"session_id": "S", "tool_name": "mcp__plugin_backsight_memory__memory_search",
+		"tool_response": []map[string]string{{"type": "text", "text": mcpSearchText(res, true, nil)}}})
+	if out := credit(factID(2)[:8]); !strings.Contains(out, "give more of its id") || strings.Contains(out, "has not arrived yet") {
+		t.Errorf("an ambiguous short id: %s", out)
+	}
+	if st, _ := sessions(home).Load("S"); slices.Contains(st.Seen, factID(2)) || slices.Contains(st.Seen, factID(3)) {
+		t.Errorf("seen %v", st.Seen)
+	}
+}
+
+// The prompt recall and the failure recall print the same line: the ids
+// on it are refused the same way, and one left out for lack of room was
+// never printed.
+func TestCreditNamesTheHitARecallCollapsedUnder(t *testing.T) {
+	recalls := map[string]func(t *testing.T, home string) string{
+		"prompt": func(t *testing.T, home string) string { return prompt(t, home, "S", longPrompt).Specific.Context },
+		"failure": func(t *testing.T, home string) string {
+			failureOn(t, home)
+			recallAnswer = strings.NewReplacer(`"reranker":0.78`, `"reranker":0.95`, `"reranker":0.77`, `"reranker":0.94`).Replace(recallAnswer) // at its floor
+			return failure(t, home, "S", "Bash", npmError, nil).Specific.Context
+		},
+	}
+	for name, recalled := range recalls {
+		t.Run(name, func(t *testing.T) {
+			cs, home := creditSession(t)
+			factHits("billing", "f1", "f1")
+			if ctx := recalled(t, home); !strings.Contains(ctx, strings.TrimSpace(sameFactLineOf(factID(2)))) {
+				t.Fatalf("context:\n%s", ctx)
+			}
+			ref := factID(2)[:8]
+			if out, isErr := call(t, cs, "memory_credit", map[string]any{"ids": []string{ref}}); !isErr || out != collapsedRefusal(ref, factID(2), factID(1)) {
+				t.Errorf("credit: %v %s", isErr, out)
+			}
+			if out, isErr := call(t, cs, "memory_credit", map[string]any{"ids": []string{factID(1)[:8]}}); isErr {
+				t.Errorf("credit of the hit shown: %s", out)
+			}
+		})
+	}
+	t.Run("no room for the line", func(t *testing.T) {
+		cs, home := creditSessionWith(t, "[recall]\nprompt_chars = 120")
+		factHits("billing", "f1", "f1")
+		if ctx := prompt(t, home, "S", longPrompt).Specific.Context; !strings.Contains(ctx, "Memory 1 of") || strings.Contains(ctx, "same fact") {
+			t.Fatalf("context:\n%s", ctx)
+		}
+		if out, isErr := call(t, cs, "memory_credit", map[string]any{"ids": []string{factID(2)}}); !isErr || out != factID(2)+notArrived {
+			t.Errorf("credit: %v %s", isErr, out)
+		}
+	})
 }
 
 // goldenOf is text with the fixture's date written {DATE} (its time

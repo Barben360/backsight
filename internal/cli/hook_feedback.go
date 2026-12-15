@@ -394,6 +394,39 @@ func searchTexts(text string) map[string]string {
 	return texts
 }
 
+// searchCollapsed is the ids on memory_search's "+N from the same fact"
+// lines, each with the hit above it, for the session's Collapsed; nothing
+// when searchShows finds no whole list.
+func searchCollapsed(text string) map[string]string {
+	if searchShows(text) == nil {
+		return nil
+	}
+	under := map[string]string{}
+	hit := ""
+	for _, line := range strings.Split(text, "\n") {
+		if l := searchHitRE.FindStringSubmatch(line); l != nil {
+			hit = l[2]
+		} else if sameFactRE.MatchString(line) {
+			for _, id := range uuidRE.FindAllString(line, -1) {
+				under[id] = hit
+			}
+		}
+	}
+	return under
+}
+
+// collapsedUnder is the ids printed under the hits a recall chose, each
+// with its hit, for the session's Collapsed.
+func collapsedUnder(chosen []recall.Hit) map[string]string {
+	under := map[string]string{}
+	for _, hit := range chosen {
+		for _, id := range hit.SameFact {
+			under[id] = hit.ID
+		}
+	}
+	return under
+}
+
 // storeHitRE: a memory_store answer's similar memory line, whole: its id
 // in the last parenthesis, after its date when it has one.
 var storeHitRE = regexp.MustCompile(`^- .* \((?:[^()]*, )?([^\s,()]+)\)\r?$`)

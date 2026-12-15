@@ -695,7 +695,7 @@ func (d mcpDeps) credit(ctx context.Context, key *mcpKey, verdict string, a cred
 		id, err := feedback.Resolve(ref, shown)
 		switch {
 		case errors.Is(err, feedback.ErrUnknown):
-			problems = append(problems, ref+": not shown in this session, or its search result has not arrived yet: call again after the result")
+			problems = append(problems, ref+": "+d.notShown(ref, live.SessionID))
 		case err != nil:
 			problems = append(problems, ref+": "+err.Error()+": give more of its id")
 		case !slices.Contains(ids, id):
@@ -748,6 +748,27 @@ func (d mcpDeps) credit(ctx context.Context, key *mcpKey, verdict string, a cred
 		lines = append(lines, build(p, groups[p]))
 	}
 	return strings.Join(lines, "\n"), nil
+}
+
+// notShown says why memory_credit refuses ref, which no show of session
+// sess resolves: printed under a hit of its fact (the hit to credit
+// instead, and the whole id, since memory_read resolves a short one among
+// the memories shown only), else perhaps still on its way (issue 479).
+func (d mcpDeps) notShown(ref, sess string) string {
+	st, _ := session.Store{Dir: d.dirs.SessionsDir()}.Load(sess)
+	printed := make([]feedback.Show, 0, len(st.Collapsed))
+	for id := range st.Collapsed {
+		printed = append(printed, feedback.Show{ID: id})
+	}
+	id, err := feedback.Resolve(ref, printed)
+	switch {
+	case errors.Is(err, feedback.ErrAmbiguous):
+		return "not shown, and matches several ids collapsed under a hit (same fact): give more of its id"
+	case err != nil:
+		return "not shown in this session, or its search result has not arrived yet: call again after the result"
+	}
+	hit := shortID(st.Collapsed[id])
+	return fmt.Sprintf("collapsed under %s (same fact), not shown: credit %s, or memory_read %s first", hit, hit, id)
 }
 
 // evidenceRefusal refuses a wrong or outdated verdict's evidence; missing:
