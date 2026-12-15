@@ -1886,6 +1886,7 @@ printf '{"ok":true,"data":{"results":[{"session":"%s","status":"%s"}]}}\n' "$sid
 // tick does: a tick publishes only without a publish record, and keeps
 // the fetch cache it finds.
 func TestM6SeveralPCsJudgesTheMergedFigures(t *testing.T) {
+	testtool.SkipMacOS(t, "m6-proofs.sh runs on Linux only (bash 4.4, GNU date and find)") // here: its subtests run m6Lib with this t
 	testtool.SkipWindows(t, "linux-only: POSIX script")
 	day := time.Now().UTC().AddDate(0, 0, -1).Format("2006-01-02")
 	const fake = `#!/bin/sh
