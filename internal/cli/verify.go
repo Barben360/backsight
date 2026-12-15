@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -269,18 +270,46 @@ func hookFailed(d paths.Dirs, sid, arg string) bool {
 	return false
 }
 
+// lastPrinted keeps the last line written to it: what a memory server that
+// ended before its handshake printed, and so why.
+type lastPrinted struct {
+	mu   sync.Mutex
+	tail []byte
+}
+
+func (l *lastPrinted) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.tail = append(l.tail, p...)
+	if i := bytes.LastIndexByte(bytes.TrimRight(l.tail, "\r\n"), '\n'); i >= 0 {
+		l.tail = append([]byte(nil), l.tail[i+1:]...)
+	}
+	return len(p), nil
+}
+
+// suffix is the line as a check's summary ends with it, "" when none.
+func (l *lastPrinted) suffix() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if s := strings.TrimSpace(string(l.tail)); s != "" {
+		return "; it printed: " + s
+	}
+	return ""
+}
+
 // verifyMCP expects every memory tool; memory_credit only with feedback on.
 func verifyMCP(ctx context.Context, shim string, env []string, dir string, feedbackOn bool) verifyCheck {
 	c := verifyCheck{ID: "mcp"}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, shim, "mcp")
-	cmd.Env, cmd.Dir = env, dir
+	said := &lastPrinted{}
+	cmd.Env, cmd.Dir, cmd.Stderr = env, dir, said
 	start := time.Now()
 	client := mcp.NewClient(&mcp.Implementation{Name: "backsight-verify", Version: buildinfo.Version}, nil)
 	sess, err := client.Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
 	if err != nil {
-		c.Status, c.Summary = "fail", "no MCP handshake: "+err.Error()
+		c.Status, c.Summary = "fail", "no MCP handshake: "+err.Error()+said.suffix()
 		return c
 	}
 	defer func() { _ = sess.Close() }()
