@@ -305,7 +305,7 @@ Skills shipped in the plugin: `remember`, `pause`, `memory-retro`, `memory` (CLI
 
 ## 18. Platforms
 
-Linux x86_64 built and tested first; linux/arm64, macOS arm64 and Windows x86_64 built from M0 and designed for (systemd user timers, launchd agents, Task Scheduler; shim copy on Windows; exec-form hooks need the `.exe`), validated in M7 (0007). Docker Engine on Linux, Docker Desktop elsewhere (free under 250 employees and $10 M revenue, said at pre-flight); Podman untested (`host-gateway`, `env_file required:false` are the risks).
+Linux x86_64 built and tested first; linux/arm64, macOS arm64 and Windows x86_64 built from M0 and designed for (systemd user timers, launchd agents, Task Scheduler; shim copy on Windows; exec-form hooks need the `.exe`), validated in M7 (0007). macOS arm64 is validated by CI as a client of a server elsewhere (jobs `test-macos` and `macos-chain`, 2026-12-15); a server on the Mac is not, in Docker Desktop or native. Docker Engine on Linux, Docker Desktop elsewhere (free under 250 employees and $10 M revenue, said at pre-flight); Podman untested (`host-gateway`, `env_file required:false` are the risks).
 
 ## 19. Out of v1 [later]
 

@@ -21,6 +21,7 @@ import (
 	"github.com/Barben360/backsight/internal/plugin"
 	"github.com/Barben360/backsight/internal/retain"
 	"github.com/Barben360/backsight/internal/state"
+	"github.com/Barben360/backsight/internal/testtool"
 )
 
 // asShim makes verify run this test binary as the shim: TestMain turns it
@@ -300,6 +301,24 @@ func TestVerifyCatchesAHookFailingBehindTheSupervisor(t *testing.T) {
 	code, out, _ := run(t, "verify", "--no-round-trip", "--json")
 	c := parseVerify(t, out)["hook stop"]
 	if code != output.Blocked || c.Status != "fail" || !strings.Contains(c.Summary, "behind the supervisor") {
+		t.Errorf("exit %d %+v", code, c)
+	}
+}
+
+// A memory server that ends before its handshake says why on stderr: the
+// check repeats it, since "connection closed: EOF" names no cause.
+func TestVerifySaysWhyTheMCPServerEnded(t *testing.T) {
+	testtool.SkipWindows(t, "linux-only: the shim is a shell script")
+	home := devInstall(t, true)
+	pointAt(t, home, fakeHindsight(t))
+	shim := filepath.Join(t.TempDir(), "backsight")
+	if err := os.WriteFile(shim, []byte("#!/bin/sh\n[ \"$1\" = mcp ] || exit 0\necho starting >&2\necho 'backsight: config.toml: no such key' >&2\nexit 2\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	withShim(t, shim)
+	code, out, _ := run(t, "verify", "--no-round-trip", "--json")
+	c := parseVerify(t, out)["mcp"]
+	if code != output.Blocked || c.Status != "fail" || !strings.Contains(c.Summary, "no MCP handshake") || !strings.HasSuffix(c.Summary, "; it printed: backsight: config.toml: no such key") {
 		t.Errorf("exit %d %+v", code, c)
 	}
 }

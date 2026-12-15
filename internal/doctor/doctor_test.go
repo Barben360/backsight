@@ -334,6 +334,20 @@ func TestSecretsReadableByOthers(t *testing.T) {
 	}
 }
 
+// The server is another machine's: a client without Docker (a Mac, a
+// laptop) lacks nothing, and Docker is not asked.
+func TestDockerIsNotNeededOnAClient(t *testing.T) {
+	f := newFixture(t)
+	asked := false
+	f.env.Docker = func(context.Context) (string, error) { asked = true; return "", exec.ErrNotFound }
+	put(t, f.env.Dirs.ConfigFile(), "[server]\nmode = \"remote\"\nurl = \"http://100.64.0.7:8888\"\n", 0o600)
+	c := check(t, f.run(), "docker")
+	expect(t, c, Info, "another machine")
+	if asked || c.Fix != "" {
+		t.Errorf("asked Docker: %v, fix %q", asked, c.Fix)
+	}
+}
+
 func TestDockerStates(t *testing.T) {
 	f := newFixture(t)
 	f.env.Docker = func(context.Context) (string, error) { return "", exec.ErrNotFound }
@@ -451,6 +465,9 @@ func TestGPUOverrideGatedByConfig(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.name == "native" {
+				testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
+			}
 			f := newFixture(t)
 			f.env.GPUs = func() []string { return []string{"NVIDIA (/dev/nvidiactl)"} }
 			put(t, f.env.Dirs.ConfigFile(), tc.config, 0o600)

@@ -171,8 +171,8 @@ func TestClaimReplacesAStaleFile(t *testing.T) {
 }
 
 func TestClaimReplacesAReusedPID(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("start times are read from /proc")
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("start times are read from /proc or sysctl")
 	}
 	d, now := testDirs(t), testNow()
 	plantRuntime(t, d, Runtime{PID: os.Getpid(), Port: 4242, StartedAt: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)}, now)

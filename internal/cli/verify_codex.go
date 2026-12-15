@@ -77,12 +77,13 @@ func verifyCodexMCP(ctx context.Context, shim string, env []string, dir string, 
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, shim, codex.MCPArgs()...)
-	cmd.Env, cmd.Dir = env, dir
+	said := &lastPrinted{}
+	cmd.Env, cmd.Dir, cmd.Stderr = env, dir, said
 	start := time.Now()
 	client := mcp.NewClient(&mcp.Implementation{Name: "backsight-verify", Version: buildinfo.Version}, nil)
 	sess, err := client.Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
 	if err != nil {
-		c.Status, c.Summary = "fail", "no MCP handshake: "+err.Error()
+		c.Status, c.Summary = "fail", "no MCP handshake: "+err.Error()+said.suffix()
 		return c
 	}
 	defer func() { _ = sess.Close() }()

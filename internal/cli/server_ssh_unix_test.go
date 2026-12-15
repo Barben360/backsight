@@ -34,6 +34,15 @@ func TestInstallScriptCleansUpWhenKilled(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bin, "tar"), []byte("#!/bin/sh\n: > \"$TAR_STARTED\"\nexec "+shellQuote(realTar)+" \"$@\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// macOS's mktemp -d makes its directory in the user's own temporary
+	// directory, whatever TMPDIR says: this one makes it where the test looks.
+	realMktemp, err := exec.LookPath("mktemp")
+	if err != nil {
+		t.Skip("no mktemp")
+	}
+	if err := os.WriteFile(filepath.Join(bin, "mktemp"), []byte("#!/bin/sh\nexec "+shellQuote(realMktemp)+" -d \"$TMPDIR/tmp.XXXXXX\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	shells := [][]string{{"sh"}}
 	for _, s := range [][]string{{"dash"}, {"busybox", "sh"}, {"zsh", "--emulate", "sh"}} {
 		if _, err := exec.LookPath(s[0]); err != nil {

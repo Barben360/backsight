@@ -447,6 +447,7 @@ func switchState(t *testing.T, home string) *state.RuntimeSwitch {
 var consent = []string{"--answer", "consent=yes", "--non-interactive", "--json"}
 
 func TestSwitchDockerToNative(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: the runtime switch is refused on Windows (TestSwitchRefusedOnWindows)")
 	home, w := switchSetup(t, "docker")
 	w.rts["docker"].cleanSize = 4242 // what clean would delete of the source
@@ -533,6 +534,7 @@ func TestSwitchDockerToNative(t *testing.T) {
 // Switching back over the old data restores over it: the current memory
 // goes over, the old one never comes back.
 func TestSwitchNativeToDockerRestoresOverOldData(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: the runtime switch is refused on Windows (TestSwitchRefusedOnWindows)")
 	_, w := switchSetup(t, "native")
 	dk := w.rts["docker"]
@@ -581,6 +583,7 @@ func failedSwitch(t *testing.T, home string, w *switchWorld, before []byte, code
 }
 
 func TestSwitchGateFailureRollsBack(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: the runtime switch is refused on Windows (TestSwitchRefusedOnWindows)")
 	home, w := switchSetup(t, "docker")
 	before, _ := os.ReadFile(pathsOf(home).ConfigFile())
@@ -597,6 +600,7 @@ func TestSwitchGateFailureRollsBack(t *testing.T) {
 
 // RF 3: a Ctrl-C mid-switch puts the source back as it was.
 func TestSwitchInterruptedPutsTheSourceBack(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: the runtime switch is refused on Windows (TestSwitchRefusedOnWindows)")
 	home, w := switchSetup(t, "docker")
 	before, _ := os.ReadFile(pathsOf(home).ConfigFile())
@@ -614,6 +618,7 @@ func TestSwitchInterruptedPutsTheSourceBack(t *testing.T) {
 // RF 3: a switch killed part way leaves runtime_switch running with a
 // dead owner; its rerun first puts the source back, then switches.
 func TestSwitchRerunAfterAKillStartsFromTheSource(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: the runtime switch is refused on Windows (TestSwitchRefusedOnWindows)")
 	home, w := switchSetup(t, "docker")
 	cmd := exec.Command("true")
@@ -657,6 +662,7 @@ func lastLifecycle(w *switchWorld, kind string) string {
 
 // RF 2: whatever happens, exactly one runtime is left to start at boot.
 func TestSwitchLeavesOneRuntimeToStartAtBoot(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: the runtime switch is refused on Windows (TestSwitchRefusedOnWindows)")
 	t.Run("docker to native, passed", func(t *testing.T) {
 		_, w := switchSetup(t, "docker")
@@ -691,6 +697,7 @@ func TestSwitchLeavesOneRuntimeToStartAtBoot(t *testing.T) {
 // Recall is reported, not gated: another reranker may order near-ties
 // otherwise on identical data.
 func TestSwitchRecallWarningIsNotAFailure(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: the runtime switch is refused on Windows (TestSwitchRefusedOnWindows)")
 	home, w := switchSetup(t, "docker")
 	w.rank["native"] = func(q string) []string {
@@ -717,6 +724,7 @@ func TestSwitchRecallWarningIsNotAFailure(t *testing.T) {
 // within nearTie of its 10th score is found; the warning follows that
 // number, the raw one is still reported (issue #123).
 func TestSwitchRecallBeyondNearTies(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: the runtime switch is refused on Windows (TestSwitchRefusedOnWindows)")
 	// The target puts x1 and x2 in its top 10 (scores 0.9 down to 0.45),
 	// then the source's 9th and 10th at the scores given.
@@ -782,6 +790,7 @@ func TestSwitchRecallBeyondNearTies(t *testing.T) {
 
 // R14: no probe on a bank that holds memories is said, never silent.
 func TestSwitchWithoutProbesWarns(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: the runtime switch is refused on Windows (TestSwitchRefusedOnWindows)")
 	_, w := switchSetup(t, "docker")
 	w.memories = 0
@@ -837,6 +846,9 @@ func TestSwitchRefusals(t *testing.T) {
 			}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			if slices.Contains([]string{"plan", "plan to docker", "linger off", "no consent"}, c.name) {
+				testtool.SkipMacOS(t, "the native runtime is refused there before this one (the case \"another platform\")")
+			}
 			home, w := switchSetup(t, c.from)
 			if c.setup != nil {
 				c.setup(t, home, w)
@@ -899,6 +911,7 @@ func cleanCmd(t *testing.T, args ...string) (int, cleanEnvelope, string) {
 }
 
 func TestRuntimeCleanDeletesOnlyTheOtherRuntime(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: the runtime switch is refused on Windows (TestSwitchRefusedOnWindows)")
 	home, w := switchSetup(t, "native") // on native after a switch
 	dk := w.rts["docker"]
@@ -991,6 +1004,7 @@ func TestFingerprintKeysCompare(t *testing.T) {
 // touching the target: a Docker target without compose.yaml has nothing
 // to stop, and stopping it would fail the rollback.
 func TestSwitchFailureBeforeTheTargetLeavesItAlone(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: the runtime switch is refused on Windows (TestSwitchRefusedOnWindows)")
 	home, w := switchSetup(t, "native")
 	before, _ := os.ReadFile(pathsOf(home).ConfigFile())
@@ -1011,6 +1025,7 @@ func TestSwitchFailureBeforeTheTargetLeavesItAlone(t *testing.T) {
 // RF 3: killed after config.toml named the target, the switch had passed:
 // its rerun says so and stops or starts nothing.
 func TestSwitchRerunAfterAKillPastTheCommit(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: the runtime switch is refused on Windows (TestSwitchRefusedOnWindows)")
 	home, w := switchSetup(t, "native")
 	cmd := exec.Command("true")
@@ -1036,6 +1051,7 @@ func TestSwitchRerunAfterAKillPastTheCommit(t *testing.T) {
 // A rollback that cannot start the source again says how to get back, and
 // leaves runtime_switch running for doctor.
 func TestSwitchFailedRollbackKeepsTheRecord(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: the runtime switch is refused on Windows (TestSwitchRefusedOnWindows)")
 	home, w := switchSetup(t, "docker")
 	w.rts["native"].db.afterRestore = func(d *dbData) { d.Keys["documents"] = d.Keys["documents"][:1] }
@@ -1061,6 +1077,7 @@ func TestSwitchFailedRollbackKeepsTheRecord(t *testing.T) {
 // A switch carries the memory, never a Hindsight upgrade past server
 // upgrade: another release on the source is refused before anything.
 func TestSwitchRefusesAnotherHindsightRelease(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: the runtime switch is refused on Windows (TestSwitchRefusedOnWindows)")
 	home, w := switchSetup(t, "docker")
 	w.rts["docker"].deployed = "ghcr.io/vectorize-io/hindsight:1.0.9"
@@ -1084,6 +1101,7 @@ func TestSwitchRefusesAnotherHindsightRelease(t *testing.T) {
 // the consent and the pre-flight were about what was read before, and the
 // commit would otherwise fail and roll the whole move back.
 func TestSwitchRefusesInputsEditedDuringTheDownloads(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: the runtime switch is refused on Windows (TestSwitchRefusedOnWindows)")
 	for _, c := range []struct {
 		name, file string
@@ -1129,6 +1147,7 @@ func TestSwitchRefusesInputsEditedDuringTheDownloads(t *testing.T) {
 // backsight without native-check, or does not run, is refused before
 // anything changes: the units would fail every start.
 func TestSwitchChecksTheShimTheNativeDBUnitRuns(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: the runtime switch is refused on Windows (TestSwitchRefusedOnWindows)")
 	thisBuild := func(t *testing.T) {
 		exe := filepath.Join(t.TempDir(), "backsight")
@@ -1345,6 +1364,7 @@ func lastSystemctlVerb(calls []string) string {
 // containers up (up) or stopped (stop, every service: with restart:
 // unless-stopped they then stay down).
 func TestSwitchLeavesOneRuntimeToStartAtBootArgv(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: the runtime switch is refused on Windows (TestSwitchRefusedOnWindows)")
 	for _, c := range []struct {
 		name, from, to string
@@ -1417,6 +1437,7 @@ func TestSwitchLeavesOneRuntimeToStartAtBootArgv(t *testing.T) {
 // the switch still fetches (no megabytes of its own), and the download
 // step says it was unpacked.
 func TestSwitchToNativeSaysPostgresIsUnpacked(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: the runtime switch is refused on Windows (TestSwitchRefusedOnWindows)")
 	_, w := switchSetup(t, "docker")
 	w.rts["native"].missing = []string{server.NativeWheels, server.NativeUnpack}

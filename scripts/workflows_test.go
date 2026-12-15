@@ -129,11 +129,16 @@ func TestWorkflowsRunOnHostedRunners(t *testing.T) {
 			for _, m := range runsOn.FindAllStringSubmatch(j.raw, -1) {
 				on = append(on, m[1])
 			}
-			// The unit tests and the native chain run on Windows too (M7
-			// block 2); every other job is Linux's.
+			// The unit tests and a chain run on Windows (M7 block 2) and
+			// macOS too; every other job is Linux's.
 			want := "ubuntu-latest"
-			if w.name == "ci.yml" && (j.name == "test-windows" || j.name == "native-chain-windows") {
-				want = "windows-latest"
+			if w.name == "ci.yml" {
+				switch j.name {
+				case "test-windows", "native-chain-windows":
+					want = "windows-latest"
+				case "test-macos", "macos-chain":
+					want = "macos-latest"
+				}
 			}
 			if len(on) != 1 || on[0] != want {
 				t.Errorf("%s job %s: runs-on %q, want %s only", w.name, j.name, on, want)
@@ -582,6 +587,35 @@ func TestCIRunsTheUnitTestsOnWindows(t *testing.T) {
 	t.Error("ci.yml has no test-windows job")
 }
 
+// ci.yml runs the whole unit-test suite on macOS, one slice per matrix
+// entry (TestCISlicesRunEverySlice), none skipped by name, and the macOS
+// chain on a real Mac: compiling for darwin/arm64 proves neither.
+func TestCIRunsTheTestsAndAChainOnMacOS(t *testing.T) {
+	jobs := ciJobs(t)
+	j, ok := jobs["test-macos"]
+	if !ok {
+		t.Fatal("ci.yml has no test-macos job")
+	}
+	for _, want := range []string{
+		"pattern=$(go run ./scripts/testshard ",
+		`[ -n "$pattern" ] || exit 1`, // an empty -run would run everything, unseen
+		`-run "$pattern"`,
+	} {
+		if !strings.Contains(j.raw, want) {
+			t.Errorf("ci.yml job test-macos does not run the slice testshard prints, stopping when it fails (no %q):\n%s", want, j.raw)
+		}
+	}
+	if m := regexp.MustCompile(`go test \./\.\.\. -count=1 -timeout (\d+)m\b`).FindStringSubmatch(j.raw); m == nil || atoi(m[1]) < 15 {
+		t.Errorf("ci.yml job test-macos does not run go test ./... -count=1 with a timeout of 15 minutes or more:\n%s", j.raw)
+	}
+	if strings.Contains(j.raw, "-skip") {
+		t.Errorf("ci.yml job test-macos skips tests by name (-skip):\n%s", j.raw)
+	}
+	if c := jobs["macos-chain"]; !regexp.MustCompile(`(?m)^      - run: .*\bscripts/macos-chain\.sh\s*$`).MatchString(c.raw) {
+		t.Errorf("ci.yml has no macos-chain job running scripts/macos-chain.sh:\n%s", c.raw)
+	}
+}
+
 // ciJobs is ci.yml's jobs by name.
 func ciJobs(t *testing.T) map[string]job {
 	t.Helper()
@@ -628,8 +662,8 @@ func TestCISlicesRunEverySlice(t *testing.T) {
 			t.Errorf("job %s: a failing slice cancels the others (fail-fast: false missing)", name)
 		}
 	}
-	if sliced < 2 {
-		t.Errorf("%d sliced jobs found, want test-race and test-windows: the check proves nothing", sliced)
+	if sliced < 3 {
+		t.Errorf("%d sliced jobs found, want test-race, test-windows and test-macos: the check proves nothing", sliced)
 	}
 }
 
@@ -753,7 +787,8 @@ func withoutDocsOnlyGate(header string) string {
 // those: the sandbox tests and fresh-install search the embedded docs
 // (guide search), the required checks must run.
 func TestCIDocsOnlySkipsOnlyWhatDocsCannotReach(t *testing.T) {
-	want := map[string]bool{"test-windows": true, "m6-chain": true, "codex-chain": true, "native-chain": true, "native-chain-windows": true}
+	want := map[string]bool{"test-windows": true, "m6-chain": true, "codex-chain": true, "native-chain": true, "native-chain-windows": true,
+		"test-macos": true, "macos-chain": true}
 	for name, j := range ciJobs(t) {
 		gated := docsOnlyGate.MatchString(j.raw)
 		if gated != want[name] {

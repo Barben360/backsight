@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Barben360/backsight/internal/testtool"
 )
 
 // fakeRecallPrompt answers recall-prompt like backsight would for a
@@ -29,6 +31,7 @@ fi
 `
 
 func TestReplayFamiliesComparesBothVariants(t *testing.T) {
+	testtool.SkipMacOS(t, "replay-families.sh needs GNU date")
 	if _, err := exec.LookPath("jq"); err != nil {
 		t.Skip("jq not installed")
 	}

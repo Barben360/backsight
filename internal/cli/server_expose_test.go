@@ -489,6 +489,7 @@ func TestExposeRefusesASymlinkOut(t *testing.T) {
 // (both units; Windows: supervise.json and task.xml) stay byte-identical
 // and nothing runs.
 func TestServerExposeRefusedOnNative(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	home, n, _, sys, _ := nativeHost(t)
 	n.UnitDir = filepath.Dir(unitPath(home, n.DBUnit())) // where the user manager reads the units
 	files := append([]string{pathsOf(home).ConfigFile(), n.EnvFile()}, n.ServiceFiles()...)

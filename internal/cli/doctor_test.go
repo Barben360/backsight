@@ -368,6 +368,7 @@ func doctorChecks(t *testing.T) (int, map[string]doctor.Check) {
 // only reads: no unit started or stopped, no stray stopped, nothing
 // written under the native directory.
 func TestDoctorOnNativeReadsTheGuards(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: fakes the Linux native runtime (systemd units, its layout and tools); Windows' task host has its own tests")
 	_, n, tools, _, _ := nativeHost(t)
 	sys := &doctorSys{states: "ActiveState=active\nSubState=running\n\nActiveState=active\nSubState=running\n", linger: "yes"}
@@ -486,6 +487,7 @@ func put0(t *testing.T, p string, size int) {
 // day it names what is kept without a size, and doctor --json measures it.
 func TestDoctorUsesTheSwitchsKeptSize(t *testing.T) {
 	t.Run("docker kept", func(t *testing.T) {
+		testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 		home := devInstall(t, true)
 		d := pathsOf(home)
 		raw, _ := os.ReadFile(d.ConfigFile())
@@ -576,6 +578,7 @@ func (s *taskSys) Run(_ context.Context, name string, args ...string) ([]byte, e
 // secrets, and asks neither systemd nor loginctl; read-only: schtasks
 // /Query alone, and status alone on the pipe.
 func TestDoctorOnWindowsReadsTheTaskAndTheSupervisor(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	home := devInstall(t, true)
 	d := pathsOf(home)
 	raw, _ := os.ReadFile(d.ConfigFile())

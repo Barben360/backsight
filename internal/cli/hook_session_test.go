@@ -825,6 +825,7 @@ func onSessionHome(t *testing.T, flag bool) (home string, asks *[]string, starts
 // server supervise (the task's own action, as server start's fallback),
 // once, without waiting for it to answer.
 func TestSessionStartStartsTheSupervisorWhenFlagged(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	home, asks, starts, _ := onSessionHome(t, true)
 	in := map[string]any{"session_id": "s1", "source": "startup", "cwd": filepath.Join(home, "billing")}
 	h := fire(t, "session-start", in)
@@ -846,6 +847,7 @@ func TestSessionStartStartsTheSupervisorWhenFlagged(t *testing.T) {
 // Windows, on Docker, while a maintenance holds the server down, when
 // the supervisor answers, or after backsight server stop (its marker).
 func TestSessionStartLeavesTheSupervisorAlone(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	in := func(home string) map[string]any {
 		return map[string]any{"session_id": "s1", "source": "startup", "cwd": filepath.Join(home, "billing")}
 	}
@@ -905,6 +907,7 @@ func TestSessionStartLeavesTheSupervisorAlone(t *testing.T) {
 // the session start nothing: guide, briefing, banner and env file as
 // without the fallback.
 func TestSessionStartSurvivesAFailedFallback(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	for _, c := range []struct {
 		name    string
 		breakIt func()

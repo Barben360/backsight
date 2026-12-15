@@ -71,6 +71,7 @@ func systemctlChanges(sys *nativeSysFake) []string {
 // other directory and server.project named, nothing changed, nothing
 // asked of systemd.
 func TestNativeCommandsRefuseUnitsAnotherInstallOwns(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, skipLinuxUnits)
 	for _, args := range [][]string{
 		{"server", "start"},
@@ -104,6 +105,7 @@ func TestNativeCommandsRefuseUnitsAnotherInstallOwns(t *testing.T) {
 // Read-only commands are not refused: status and doctor still answer,
 // and doctor names the other install.
 func TestNativeReadsAreNotRefusedOnAnotherInstallsUnits(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, skipLinuxUnits)
 	_, n, _, _, _ := nativeHost(t)
 	other, _ := otherNativeInstall(t, n)
@@ -135,6 +137,7 @@ func TestNativeReadsAreNotRefusedOnAnotherInstallsUnits(t *testing.T) {
 // The same install, and a home whose old directory is gone (moved),
 // drive the units: server stop disables them.
 func TestNativeStopDrivesItsOwnUnits(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, skipLinuxUnits)
 	for _, moved := range []bool{false, true} {
 		t.Run(map[bool]string{false: "same home", true: "moved home"}[moved], func(t *testing.T) {

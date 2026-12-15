@@ -391,6 +391,15 @@ func SkipWindows(t testing.TB, reason string) {
 	}
 }
 
+// SkipMacOS skips the test on macOS, naming why it has nothing to run there
+// (the native runtime, the scripts that only ever run on Linux).
+func SkipMacOS(t testing.TB, reason string) {
+	t.Helper()
+	if runtime.GOOS == "darwin" {
+		t.Skip("macos: " + reason)
+	}
+}
+
 // BenchDirEnv names a directory for the files of the tests on a heavy
 // generated history (indexgen.Budget), on a disk that writes them fast
 // enough. CI's windows-latest sets it to the runner's local disk (D:): its

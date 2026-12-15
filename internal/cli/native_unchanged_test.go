@@ -190,6 +190,7 @@ func nativeInstallRun(t *testing.T) (argv, keys string) {
 // Every command a native install runs reaches systemd and the native
 // tools with the argv it ran at 884c942.
 func TestNativeCommandsRunTheSameArgv(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: the Linux native argv golden (systemctl, systemd-run, the Linux layout); Windows' commands run in the native-chain-windows CI job")
 	argv, keys := nativeInstallRun(t)
 	cliGolden(t, "native-argv.golden", []byte(argv))
@@ -199,6 +200,7 @@ func TestNativeCommandsRunTheSameArgv(t *testing.T) {
 // doctor's checks on a Linux native install, by id and in order: the
 // Windows checks of M7 block 2 add none to it (recorded at 884c942).
 func TestDoctorChecksOfANativeInstallAreUnchanged(t *testing.T) {
+	testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 	testtool.SkipWindows(t, "linux-only: Linux's native doctor list (Windows': TestDoctorWindowsChecks, TestDoctorOnWindowsReadsTheTaskAndTheSupervisor)")
 	_, n, _, _, _ := nativeHost(t)
 	nativeSys = &doctorSys{states: "ActiveState=active\nSubState=running\n\nActiveState=active\nSubState=running\n", linger: "yes"}

@@ -76,7 +76,7 @@ func TestTroubleshootingDashboardErrorPages(t *testing.T) {
 		"webmail", "\"This link has expired.\" (401)", "opened `localhost:<port>`",
 		"`only GET and HEAD` (405)", "`the memory text shows only in a page you open",
 		"backsight dashboard link", "already running", "replaced on its own",
-		"process id was reused", "delete `dashboard/dashboard.json` in the state directory (`backsight paths` shows it)")
+		"even when its process id was reused")
 }
 
 // The docs say how to compare two versions and what the comparison is: the

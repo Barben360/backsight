@@ -253,8 +253,8 @@ func TestLockOwner(t *testing.T) {
 // owner: the owner died and its PID was reused (issue 285). The same PID
 // with a Since after its start is a live owner.
 func TestReusedPIDIsStale(t *testing.T) {
-	if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
-		t.Skip("start times are read from /proc, or GetProcessTimes")
+	if runtime.GOOS != "linux" && runtime.GOOS != "windows" && runtime.GOOS != "darwin" {
+		t.Skip("start times are read from /proc, GetProcessTimes or sysctl")
 	}
 	p := filepath.Join(t.TempDir(), "maintenance.lock")
 	start, ok := processStart(os.Getpid())
@@ -285,16 +285,17 @@ func TestReusedPIDIsStale(t *testing.T) {
 // lock whose ticks or boot id differ is a dead owner's, its PID reused
 // (issue 285 review M5).
 func TestLockIdentityIsStartTicksAndBootID(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("start ticks and boot id are read from /proc")
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("start ticks are read from /proc or sysctl (Windows: lock_windows_test.go)")
 	}
+	boots := runtime.GOOS == "linux" // macOS's start time is absolute: no boot id goes with it
 	p := filepath.Join(t.TempDir(), "maintenance.lock")
 	l, err := TryAcquire(p, "backup create")
 	if err != nil {
 		t.Fatal(err)
 	}
 	o := l.Owner()
-	if o.StartTicks == 0 || o.BootID == "" {
+	if o.StartTicks == 0 || (o.BootID != "") != boots {
 		t.Fatalf("the lock does not name its owner's identity: %+v", o)
 	}
 	_ = l.Release()
@@ -305,7 +306,7 @@ func TestLockIdentityIsStartTicksAndBootID(t *testing.T) {
 		"clock stepped forward since": {func(o *Owner) { o.Since = o.Since.Add(-48 * time.Hour) }, false},
 		"clock stepped back since":    {func(o *Owner) { o.Since = o.Since.Add(48 * time.Hour) }, false},
 		"other start ticks":           {func(o *Owner) { o.StartTicks++ }, true},
-		"other boot":                  {func(o *Owner) { o.BootID = "00000000-0000-0000-0000-000000000000" }, true},
+		"other boot":                  {func(o *Owner) { o.BootID = "00000000-0000-0000-0000-000000000000" }, boots},
 	} {
 		w := o
 		c.edit(&w)

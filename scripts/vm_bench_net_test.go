@@ -211,6 +211,7 @@ func runNetCheck(t *testing.T, fakes, dir, check string) (map[string]any, []stri
 // offline script's session and leaves nothing of it on A; each reader's
 // control turns a blind read into a FAIL.
 func TestVMBenchOfflineBringsTheLinkBack(t *testing.T) {
+	testtool.SkipMacOS(t, "the VM bench runs on Linux only (bash 4.4, setsid, timeout, GNU date)")
 	testtool.SkipWindows(t, "linux-only: POSIX script")
 	cases := []struct {
 		name, status, detail string
@@ -309,6 +310,7 @@ func TestVMBenchOfflineBringsTheLinkBack(t *testing.T) {
 // drop that never applied, a server that refused (not hung), and a run
 // where no prompt ever tried the server.
 func TestVMBenchOfflineHungDropsAndLiftsTheRule(t *testing.T) {
+	testtool.SkipMacOS(t, "the VM bench runs on Linux only (bash 4.4, setsid, timeout, GNU date)")
 	testtool.SkipWindows(t, "linux-only: POSIX script")
 	cases := []struct {
 		name, status, detail string
@@ -402,6 +404,7 @@ func TestVMBenchOfflineHungDropsAndLiftsTheRule(t *testing.T) {
 // a follow-up above 2 000 ms only; a tick that did not count the 200
 // transcripts measured nothing and fails.
 func TestVMBenchUnsentCostIsRecordedWithItsControl(t *testing.T) {
+	testtool.SkipMacOS(t, "the VM bench runs on Linux only (bash 4.4, setsid, timeout, GNU date)")
 	testtool.SkipWindows(t, "linux-only: POSIX script")
 	for _, c := range []struct {
 		name, waiting, unsent, status, detail string
@@ -489,6 +492,7 @@ func latencyOut(t *testing.T, dir string, ms int, recall func(i int) bool, failu
 // deadline or timing out fails, and the percentiles are of the recall
 // prompts alone.
 func TestVMBenchLatencyLeavesNoNetem(t *testing.T) {
+	testtool.SkipMacOS(t, "the VM bench runs on Linux only (bash 4.4, setsid, timeout, GNU date)")
 	testtool.SkipWindows(t, "linux-only: POSIX script")
 	all := func(int) bool { return true }
 	first := func(n int) func(int) bool { return func(i int) bool { return i <= n } }

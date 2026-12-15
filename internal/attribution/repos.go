@@ -42,7 +42,7 @@ type Repos struct {
 	launchRemote string
 	launchOut    bool // the launch directory is kept out of memory
 	owners       map[string]bool
-	throwaway    []string
+	throwaway    throwaway
 	// gone: directories the session's own commands created (git worktree
 	// add, git clone) and that are removed since.
 	gone  map[string]resolved
@@ -67,7 +67,7 @@ type resolved struct {
 func NewRepos(res *project.Resolver, home string, transverse []string, launchDir string, owners, exclude []string) *Repos {
 	r := &Repos{res: res, home: fsutil.Normal(filepath.Clean(home)), transverse: transverse, exclude: exclude, owners: map[string]bool{},
 		gone: map[string]resolved{}, cache: map[string]resolved{}}
-	r.throwaway = throwaway(r.home)
+	r.throwaway = throwawayOf(r.home)
 	for _, o := range owners {
 		if o = OwnerOf(o); o != "" {
 			r.owners[o] = true
@@ -116,13 +116,56 @@ func LaunchOwner(res *project.Resolver, home, launchDir string, exclude []string
 // that names a project.
 func Throwaway(home, dir string) bool {
 	h := fsutil.Normal(filepath.Clean(home))
-	return (&Repos{home: h, throwaway: throwaway(h)}).under(fsutil.Normal(dir))
+	return throwawayOf(h).holds(fsutil.Normal(dir))
 }
 
-// throwaway are the throwaway places of home (in fsutil.Normal's
-// spelling): ~/.cache, /tmp and the temporary directory.
-func throwaway(home string) []string {
-	return []string{filepath.Join(home, ".cache"), fsutil.Normal(hostPath("/tmp")), fsutil.Normal(filepath.Clean(os.TempDir()))}
+// tempPlaces are the temporary directories (tests replace them).
+var tempPlaces = func() []string { return []string{hostPath("/tmp"), os.TempDir()} }
+
+// throwaway are the throwaway places of a home, each in every spelling a
+// path may come in (spellings).
+type throwaway struct {
+	homes, caches []string // the home directory, its .cache
+	temps         []string // /tmp and the temporary directory
+}
+
+func throwawayOf(home string) throwaway {
+	t := throwaway{homes: spellings(home)}
+	for _, h := range t.homes {
+		t.caches = append(t.caches, spellings(filepath.Join(h, ".cache"))...)
+	}
+	for _, p := range tempPlaces() {
+		t.temps = append(t.temps, spellings(p)...)
+	}
+	return t
+}
+
+// spellings are p and, when it goes through a link, the directory it leads
+// to: git names a repository by its resolved path, and macOS's /tmp and
+// temporary directory are links (/private/tmp, /private/var/folders/…).
+func spellings(p string) []string {
+	p = fsutil.Normal(filepath.Clean(p))
+	if real, err := filepath.EvalSymlinks(p); err == nil {
+		if real = fsutil.Normal(real); real != p {
+			return []string{p, real}
+		}
+	}
+	return []string{p}
+}
+
+// holds: dir lies in a throwaway place. Under the home directory only
+// ~/.cache is one (a home inside the temporary directory, as in tests,
+// keeps its repositories).
+func (t throwaway) holds(dir string) bool {
+	in := func(roots []string) bool {
+		return slices.ContainsFunc(roots, func(r string) bool {
+			return dir == r || strings.HasPrefix(dir, r+string(filepath.Separator))
+		})
+	}
+	if in(t.caches) {
+		return true
+	}
+	return !in(t.homes) && in(t.temps)
 }
 
 // Deny removes owners from the own ones (projects.deny_owners): their
@@ -243,7 +286,7 @@ func (r *Repos) lookup(p string) resolved {
 		return resolved{}
 	}
 	main, remote := r.res.Main(d), r.res.Remote(d)
-	if main != "" && r.under(main) {
+	if main != "" && r.throwaway.holds(main) {
 		if remote == "" {
 			return resolved{}
 		}
@@ -265,22 +308,6 @@ func (r *Repos) own(main, remote string) bool {
 		return true
 	}
 	return remote != "" && r.owners[Owner(remote)]
-}
-
-// under: dir lies in a throwaway place. Under the home directory only
-// ~/.cache is one (a home inside the temporary directory, as in tests,
-// keeps its repositories).
-func (r *Repos) under(dir string) bool {
-	roots := r.throwaway
-	if dir == r.home || strings.HasPrefix(dir, r.home+string(filepath.Separator)) {
-		roots = roots[:1]
-	}
-	for _, t := range roots {
-		if t != "" && (dir == t || strings.HasPrefix(dir, t+string(filepath.Separator))) {
-			return true
-		}
-	}
-	return false
 }
 
 func (r *Repos) goneDir(p string) resolved {

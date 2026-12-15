@@ -36,11 +36,11 @@ func TestProcessAliveRefusesNonPositivePID(t *testing.T) {
 	}
 }
 
-// A PID that runs but started after since is a reused one (Linux tells
-// start times).
+// A PID that runs but started after since is a reused one (Linux and macOS
+// tell start times; Windows: lock_windows_test.go).
 func TestProcessAliveReusedPID(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("start times are read from /proc")
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("start times are read from /proc or sysctl")
 	}
 	if ProcessAlive(os.Getpid(), time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)) {
 		t.Error("a process started after since: alive")
