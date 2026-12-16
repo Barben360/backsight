@@ -128,6 +128,62 @@ func Refs(text string) []Ref {
 	return out
 }
 
+var (
+	// listRef is "issues 401 and 402", "PR #12, #13 & 14": the kind of
+	// item once, then its numbers.
+	listRef   = regexp.MustCompile(`(?i)(?:\b([a-z][\w.-]*)[ \t]+)?\b(?:PRs?|pull requests?|issues?)[ \t]+(#?\d+(?:[ \t]*(?:,[ \t]*(?:(?:and|or)[ \t]+)?|&[ \t]*|(?:and|or)[ \t]+)#?\d+)*)\b`)
+	listedRef = regexp.MustCompile(`(#?)(\d+)`)
+	// hashRef is a "#368" of its own: not a slug's, nor a "&#39;".
+	hashRef = regexp.MustCompile(`(?i)(?:(?:^|[^\w.-])([a-z][\w.-]*)[ \t]+|^|[^\w/&#-])#(\d+)\b`)
+)
+
+// Mentions lists the numbers text gives that Refs does not read as a pull
+// request or issue: the rest of a list ("issues 401 and 402") and a bare
+// "#368", in order, each once. Looser than Refs, so only a reason to keep
+// a memory, never one to judge it: such a number may be something else.
+// Qualifier is the word before it, whatever that word is ("epic #386").
+func Mentions(text string) []Ref {
+	type at struct {
+		pos int
+		ref Ref
+	}
+	known := Refs(text)
+	var found []at
+	add := func(qualifier, hash, digits string, start, end int) {
+		n, err := strconv.Atoi(digits)
+		if err != nil || unitAfter.MatchString(text[end:]) || hash == "" && len(digits) < 2 ||
+			slices.ContainsFunc(known, func(r Ref) bool { return r.Number == n }) ||
+			slices.ContainsFunc(found, func(f at) bool { return f.ref.Number == n }) {
+			return
+		}
+		if qualifier = strings.ToLower(qualifier); notQualifier[qualifier] {
+			qualifier = ""
+		}
+		found = append(found, at{start, Ref{Qualifier: qualifier, Number: n}})
+	}
+	group := func(m []int, i int) string {
+		if m[2*i] < 0 {
+			return ""
+		}
+		return text[m[2*i]:m[2*i+1]]
+	}
+	for _, m := range listRef.FindAllStringSubmatchIndex(text, -1) {
+		list := text[m[4]:m[5]]
+		for _, d := range listedRef.FindAllStringSubmatchIndex(list, -1) {
+			add(group(m, 1), list[d[2]:d[3]], list[d[4]:d[5]], m[4]+d[0], m[4]+d[1])
+		}
+	}
+	for _, m := range hashRef.FindAllStringSubmatchIndex(text, -1) {
+		add(group(m, 1), "#", group(m, 2), m[4], m[5])
+	}
+	slices.SortStableFunc(found, func(a, b at) int { return a.pos - b.pos })
+	var out []Ref
+	for _, f := range found {
+		out = append(out, f.ref)
+	}
+	return out
+}
+
 var openClaims = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\b(?:is|are|still|remains?|stays?|kept|left)[ \t]+(?:[a-z]+[ \t]+)?open\b`),
 	regexp.MustCompile(`(?i)\bnot[ \t]+(?:yet[ \t]+)?(?:been[ \t]+)?merged\b`),
