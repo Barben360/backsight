@@ -238,3 +238,30 @@ func TestTickOpenItemTagsNeedAReleaseClaim(t *testing.T) {
 		t.Errorf("page:\n%s", ctx)
 	}
 }
+
+// Issue 368: an open-item line that also mentions an item still open, in a
+// list or as a bare "#7", stays on the page though the pull request it
+// names is merged.
+func TestTickKeepsALineThatMentionsAnOpenItem(t *testing.T) {
+	home := hookHome(t)
+	at := tickClock(t)
+	learntOwners(t, home, "github.com/acme")
+	id := briefingModelID("billing")
+	kept := "- After PR #5, the last step of #7 is to do (raised 2026-11-05)"
+	dropped := "- PR #5 for #8 awaits a review (raised 2026-11-05)"
+	mentalModels[id] = pageAt(id, "## Open items\n"+kept+"\n"+dropped+"\n## In force\n"+inForceRule,
+		at.Add(-time.Hour).Format("2006-01-02T15:04:05.000000+00:00"))
+	fakeGitHubAPI(t, map[string]any{
+		"repos/acme/billing/issues/5": ghMergedPR("2026-11-20T10:00:00Z"),
+		"repos/acme/billing/issues/7": `{"state":"open","created_at":"2026-11-01T10:00:00Z"}`,
+		"repos/acme/billing/issues/8": `{"state":"closed","created_at":"2026-11-01T10:00:00Z","closed_at":"2026-11-21T10:00:00Z"}`,
+	})
+	run(t, "jobs", "tick")
+	rec, ok := state.LoadBriefingCheck(pathsOf(home), id)
+	if !ok || rec.StillOpen != 1 || len(rec.Contradicted) != 1 || rec.Contradicted[0].Line != state.BriefingLineKey(dropped) {
+		t.Errorf("record %+v, ok %v", rec, ok)
+	}
+	if ctx := startBilling(t, home, "s1").Specific.Context; !strings.Contains(ctx, kept) || strings.Contains(ctx, dropped) {
+		t.Errorf("page:\n%s", ctx)
+	}
+}

@@ -561,11 +561,7 @@ func (c *statesChecker) published(tg staleref.Tag, m hindsight.Memory, project s
 	// The word before a tag is a repository only when it names a known
 	// project ("tool v1.10.0"); any other ("Records show v1.10.0") is
 	// prose, and the tag is looked up as one with no word before it.
-	q := tg.Qualifier
-	if !slices.ContainsFunc(c.projects, func(p string) bool { return strings.EqualFold(p, q) }) {
-		q = ""
-	}
-	repos, why := refRepos(staleref.Ref{Qualifier: q}, m.Text, project, c.projects, c.owners)
+	repos, why := refRepos(staleref.Ref{Qualifier: c.projectWord(tg.Qualifier)}, m.Text, project, c.projects, c.owners)
 	if why != "" {
 		return stateRef{}, why, nil
 	}
@@ -594,6 +590,39 @@ func (c *statesChecker) published(tg staleref.Tag, m hindsight.Memory, project s
 		return stateRef{}, skipAmbiguous, nil
 	}
 	return found[0], "", nil
+}
+
+// projectWord is q when it names a known project, else "".
+func (c *statesChecker) projectWord(q string) string {
+	if slices.ContainsFunc(c.projects, func(p string) bool { return strings.EqualFold(p, q) }) {
+		return q
+	}
+	return ""
+}
+
+// heldByMention is v unless m is outdated by the items it names while it
+// also mentions one GitHub has open ("issues 401 and 402", a bare "#368":
+// staleref.Mentions, issue 368): then it is still open, and skipped when
+// GitHub cannot tell. A number GitHub does not know is no item. A mention
+// only ever keeps a memory, so reading them loosely retires nothing more.
+func (c *statesChecker) heldByMention(v factVerdict, m hindsight.Memory, project string) (factVerdict, error) {
+	if !v.outdated {
+		return v, nil
+	}
+	for _, r := range staleref.Mentions(m.Text) {
+		r.Qualifier = c.projectWord(r.Qualifier)
+		a, why, err := c.item(r, m, project)
+		switch {
+		case err != nil:
+			return factVerdict{}, err
+		case why == skipNotFound:
+		case why != "":
+			return factVerdict{skip: why}, nil
+		case a.stateRef().State == "open":
+			return factVerdict{open: true, refs: []stateRef{a.stateRef()}}, nil
+		}
+	}
+	return v, nil
 }
 
 // ghFailure sorts a gh error: errGHAuth stops the run, any other leaves
@@ -674,6 +703,9 @@ func (c *statesChecker) check(facts []hindsight.Memory, restored func(context.Co
 			default:
 				v, err = c.openClaim(m, refs, project)
 			}
+			if err == nil {
+				v, err = c.heldByMention(v, m, project)
+			}
 			if err != nil {
 				return res, err
 			}
@@ -749,6 +781,9 @@ func (c *statesChecker) openItem(m hindsight.Memory) (v factVerdict, checkable b
 			v.add(s)
 		}
 		v = v.judged()
+	}
+	if err == nil {
+		v, err = c.heldByMention(v, m, project)
 	}
 	return v, true, err
 }

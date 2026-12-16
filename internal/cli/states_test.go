@@ -699,3 +699,42 @@ func TestMemoryStatesChecksAPlanNamingARelease(t *testing.T) {
 		t.Fatalf("exit %d %+v\n%s", code, res, out)
 	}
 }
+
+// Issue 368, the hand check of 2026-12-16: a memory naming an item that is
+// still open in a list ("issues 401 and 402") or as a bare "#368" was
+// listed as done from the other items it names. Such a mention keeps the
+// memory, and never lists one by itself.
+func TestMemoryStatesKeepsAMemoryThatMentionsAnOpenItem(t *testing.T) {
+	home := devInstall(t, true)
+	pointAt(t, home, fakeHindsight(t))
+	learntOwners(t, home, "github.com/acme")
+	stateFacts(t,
+		[3]string{"list1", "Plan: the user decides on tool issues 401 and 402, waiting after the v1.14.0 release.", "project:tool,kind:plan"},
+		[3]string{"bare1", "Issue #390's measurement is due; after the last step of #368, epic #386 can be closed.", "project:tool,kind:plan"},
+		[3]string{"state1", "Tool PR #190 (#368) is open and not merged.", "project:tool,kind:state"},
+		[3]string{"fail1", "Plan: merge tool PR #190, then look at #500.", "project:tool,kind:plan"},
+		// every item done, or a number GitHub does not know: still listed
+		[3]string{"done1", "Plan: merge tool PR #190 (#402), step #77 in the list.", "project:tool,kind:plan"},
+		// mentions alone make no memory a candidate
+		[3]string{"only1", "Plan: after #402, rest.", "project:tool,kind:plan"},
+	)
+	fakeGitHubAPI(t, map[string]any{
+		"repos/acme/tool/releases/tags/v1.14.0": `{"tag_name":"v1.14.0","published_at":"2026-12-01T09:00:00Z","draft":false}`,
+	})
+	fakeGitHub(t, map[string]any{
+		"acme/tool#190": merged("2026-12-02T09:00:00Z"),
+		"acme/tool#390": ghItem{State: "closed"},
+		"acme/tool#368": ghItem{State: "open"},
+		"acme/tool#386": ghItem{State: "open"},
+		"acme/tool#401": ghItem{State: "open"},
+		"acme/tool#402": ghItem{State: "closed"},
+		"acme/tool#500": errors.New("gh api: HTTP 502"),
+	})
+	code, res, out := statesJSON(t, "--retire")
+	if code != output.OK || !slices.Equal(outdatedIDs(res), []string{"done1"}) || !slices.Equal(res.Retired, []string{"done1"}) {
+		t.Fatalf("exit %d, outdated %v, retired %v, want done1 alone\n%s", code, outdatedIDs(res), res.Retired, out)
+	}
+	if res.StillOpen != 3 || res.Skipped[skipGitHubError] != 1 || res.Checked != 5 {
+		t.Errorf("counts: %+v", res)
+	}
+}

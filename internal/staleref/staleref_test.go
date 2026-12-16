@@ -130,6 +130,34 @@ func TestRefsDropTheBareRefOfAURLAlreadyNamed(t *testing.T) {
 	}
 }
 
+// Mentions is what Refs does not take for a ref (issue 368): the rest of a
+// list ("issues 401 and 402") and a bare "#368" with no "issue" or "PR"
+// before it. A number Refs already has is not repeated.
+func TestMentions(t *testing.T) {
+	for _, tc := range []struct {
+		text string
+		want []Ref
+	}{
+		{"Decide on backsight issues 401 and 402, and check issues 368 and 386 by hand.",
+			[]Ref{{Qualifier: "backsight", Number: 401}, {Qualifier: "backsight", Number: 402}, {Qualifier: "check", Number: 368}, {Qualifier: "check", Number: 386}}},
+		{"Issues #401, #402 and #403 await a ruling.", []Ref{{Number: 401}, {Number: 402}, {Number: 403}}},
+		{"Issue #390 is measured; after the last step of #368, epic #386 can be closed.",
+			[]Ref{{Number: 368}, {Qualifier: "epic", Number: 386}}},
+		{"PR #461 (#365) and PR 12 and 13.", []Ref{{Number: 365}, {Number: 13}}},
+		{"PRs 21 & 22 wait.", []Ref{{Number: 21}, {Number: 22}}},
+		// the same item named again is no other one
+		{"PR #461 is open; #461 waits for CI.", nil},
+		{"https://github.com/acme/tool/issues/9 and acme/other#14, then #9.", nil},
+		// numbers that count something, and no ref at all
+		{"issues 2 and 3 are easy; PRs 30 days old; #3 of the plan; issues 12 and 40 days.", []Ref{{Number: 12}}},
+		{"See page#12, &#39; and commit 5d41f21f.", nil},
+	} {
+		if got := Mentions(tc.text); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("Mentions(%q) =\n%+v, want\n%+v", tc.text, got, tc.want)
+		}
+	}
+}
+
 func TestNames(t *testing.T) {
 	projects := []string{"backsight", "clinic-app", "my-garage", "app", ".claude"}
 	for _, tc := range []struct {
