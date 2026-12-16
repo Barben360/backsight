@@ -503,6 +503,27 @@ func TestMCPSearchParameters(t *testing.T) {
 	}
 }
 
+// A whole number is an integer however the client writes it: JSON Schema
+// takes 2.0 and 2e0 for an integer, so the search must too, and cap its
+// answer at it. A fraction stays refused.
+func TestMCPSearchTakesAWholeLimitHoweverItIsWritten(t *testing.T) {
+	cs := mcpSession(t)
+	var hits []string
+	for i := range 4 {
+		hits = append(hits, fmt.Sprintf(`{"id":"h%d","text":"memory %d","type":"observation","tags":["project:x"],"scores":{"reranker":%.2f}}`, i, i, 0.95-float64(i)*0.01))
+	}
+	recallAnswer = "[" + strings.Join(hits, ",") + "]"
+	for _, limit := range []string{"2", "2.0", "2e0"} {
+		out, isErr := call(t, cs, "memory_search", map[string]any{"queries": []string{"q"}, "scope": "all", "limit": json.RawMessage(limit)})
+		if n := strings.Count(out, "\n- #"); isErr || n != 2 {
+			t.Errorf("limit %s: error %v, %d hits, want 2:\n%s", limit, isErr, n, out)
+		}
+	}
+	if out, isErr := call(t, cs, "memory_search", map[string]any{"queries": []string{"q"}, "scope": "all", "limit": json.RawMessage("1.5")}); !isErr || !strings.Contains(out, "limit") {
+		t.Errorf("limit 1.5 must be refused by name: error %v\n%s", isErr, out)
+	}
+}
+
 // The floor picks the hits and the limit only caps a long answer: 20 by
 // default, each server call asked for 3000 tokens so one call can fill it.
 func TestMCPSearchReturnsEveryHitAboveTheFloorUpToTwenty(t *testing.T) {
