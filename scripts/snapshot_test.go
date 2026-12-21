@@ -37,6 +37,11 @@ func minisignKey(t *testing.T) keyFiles {
 	needMinisign(t)
 	d := t.TempDir()
 	k := keyFiles{filepath.Join(d, "k.key"), filepath.Join(d, "k.pub")}
+	// Ed25519, the kind releases are signed with: minisign 2 makes an SLH-DSA
+	// key unless -E is given, which minisign 0.12 (CI's) does not know.
+	if exec.Command("minisign", "-G", "-E", "-W", "-p", k.pub, "-s", k.sec).Run() == nil {
+		return k
+	}
 	if b, err := exec.Command("minisign", "-G", "-W", "-p", k.pub, "-s", k.sec).CombinedOutput(); err != nil {
 		t.Fatalf("minisign -G: %v\n%s", err, b)
 	}

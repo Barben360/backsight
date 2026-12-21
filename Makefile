@@ -145,10 +145,13 @@ licenses:
 # A release key in MINISIGN_KEY_FILE or MINISIGN_SECRET_KEY is refused, not
 # set aside (scripts/release-key-guard.sh; RELEASE_PUBKEYS, for its tests:
 # other public keys than minisign.pub and minisign.next.pub to refuse).
+# The key is Ed25519, as the release key: minisign 2 needs -E for that,
+# which minisign 0.12 does not know (it makes Ed25519 keys only).
 snapshot:
 	@set -e; scripts/release-key-guard.sh --snapshot $(RELEASE_PUBKEYS); \
 	d=$$(mktemp -d); trap 'rm -rf "$$d"' EXIT; \
-	minisign -G -W -p "$$d/snapshot.pub" -s "$$d/snapshot.key" >/dev/null; \
+	minisign -G -E -W -p "$$d/snapshot.pub" -s "$$d/snapshot.key" >/dev/null 2>&1 || \
+		minisign -G -W -p "$$d/snapshot.pub" -s "$$d/snapshot.key" >/dev/null; \
 	MINISIGN_KEY_FILE="$$d/snapshot.key" goreleaser release --snapshot --clean; \
 	$(MAKE) --no-print-directory verify-dist PUBKEY="$$d/snapshot.pub"
 
