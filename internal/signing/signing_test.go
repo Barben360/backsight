@@ -225,7 +225,7 @@ func (e errReader) Read([]byte) (int, error) { return 0, e.err }
 
 func keypair(t *testing.T) (minisign.PublicKey, minisign.PrivateKey) {
 	t.Helper()
-	pub, priv, err := minisign.GenerateKey(rand.Reader)
+	pub, priv, err := minisign.GenerateEdDSAKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}

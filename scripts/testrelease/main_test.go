@@ -83,7 +83,7 @@ func TestReleaseVerifiesWithTheKeyItPrinted(t *testing.T) {
 		t.Error("the zip's backsight.exe is not the binary given")
 	}
 	// Another key does not verify it: the check above can fail.
-	other, _, err := minisign.GenerateKey(rand.Reader)
+	other, _, err := minisign.GenerateEdDSAKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}

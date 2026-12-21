@@ -140,7 +140,7 @@ func TestVersionJSONListsTheSigningKeys(t *testing.T) {
 		t.Errorf("release build: %s", out)
 	}
 
-	pub, _, err := minisign.GenerateKey(rand.Reader)
+	pub, _, err := minisign.GenerateEdDSAKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}

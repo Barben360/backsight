@@ -33,7 +33,7 @@ type release struct {
 // trustNewKey makes a keypair the binary trusts as its test key.
 func trustNewKey(t *testing.T) release {
 	t.Helper()
-	pub, priv, err := minisign.GenerateKey(rand.Reader)
+	pub, priv, err := minisign.GenerateEdDSAKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}

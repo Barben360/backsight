@@ -51,11 +51,11 @@ func run(args []string, out io.Writer) error {
 	return errors.New("usage: testrelease keygen <key file> | release <key file> <backsight.exe> <version> <dir>")
 }
 
-// keygen writes a new unencrypted secret key to file, refusing to replace
-// one, and returns its public key line (what LinkedTestKey and
-// BACKSIGHT_INSTALL_PUBKEY take).
+// keygen writes a new unencrypted Ed25519 secret key, the kind releases
+// are signed with, to file, refusing to replace one, and returns its public
+// key line (what LinkedTestKey and BACKSIGHT_INSTALL_PUBKEY take).
 func keygen(file string) (string, error) {
-	pub, priv, err := minisign.GenerateKey(rand.Reader)
+	pub, priv, err := minisign.GenerateEdDSAKey(rand.Reader)
 	if err != nil {
 		return "", err
 	}

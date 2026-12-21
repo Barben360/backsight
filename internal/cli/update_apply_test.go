@@ -167,7 +167,7 @@ func (f *fakeBinaries) ran(prefix string) int {
 // build does, and returns its secret half.
 func trustTestKey(t *testing.T) minisign.PrivateKey {
 	t.Helper()
-	pub, priv, err := minisign.GenerateKey(rand.Reader)
+	pub, priv, err := minisign.GenerateEdDSAKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -495,7 +495,7 @@ func TestUpdateApplyInstallsTheNewRelease(t *testing.T) {
 }
 
 func TestUpdateApplyRefusesABadSignatureBeforeAnythingChanges(t *testing.T) {
-	_, otherPriv, _ := minisign.GenerateKey(rand.Reader)
+	_, otherPriv, _ := minisign.GenerateEdDSAKey(rand.Reader)
 	// want: what the refusal names (the check that caught it).
 	for name, c := range map[string]struct {
 		o    relOpts
@@ -540,7 +540,7 @@ func TestUpdateApplyRefusesASnapshotSignedByAThrowawayKey(t *testing.T) {
 	t.Cleanup(func() { signing.TestKey = old })
 	home, claude, bins := installedAt(t, "0.1.0-m5")
 	d := pathsOf(home)
-	_, throwaway, err := minisign.GenerateKey(rand.Reader)
+	_, throwaway, err := minisign.GenerateEdDSAKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}

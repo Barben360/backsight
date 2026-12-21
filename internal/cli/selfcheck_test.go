@@ -41,7 +41,7 @@ func fakeRelease(t *testing.T, dir, v string, signed bool) string {
 	if !signed {
 		return exe
 	}
-	pub, priv, err := minisign.GenerateKey(rand.Reader)
+	pub, priv, err := minisign.GenerateEdDSAKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
