@@ -359,6 +359,23 @@ func TestContinuedInAndIsolationLatchRecordsAreKnown(t *testing.T) {
 	}
 }
 
+// call-started, written from Claude Code 2.1.353, repeats a tool call the
+// assistant record already holds (its toolUseId is the tool_use block's id,
+// with the tool's name and input): no conversation of its own, known.
+func TestCallStartedRecordsAreKnown(t *testing.T) {
+	in := strings.Join([]string{
+		`{"type":"call-started","sessionId":"s","timestamp":"2026-12-16T08:00:00.000Z","toolUseId":"toolu_1","name":"Bash","input":{"command":"ls"},"promptUuid":"p","lastRowUuid":"r"}`,
+		`{"type":"call-next-thing","sessionId":"s"}`,
+	}, "\n") + "\n"
+	recs, st, err := Read(strings.NewReader(in), 0)
+	if err != nil || len(recs) != 0 {
+		t.Fatalf("%+v %v", recs, err)
+	}
+	if got := st.UnknownBefore(st.Consumed); len(got) != 1 || got["call-next-thing"] != 1 {
+		t.Errorf("unknown: %v", got)
+	}
+}
+
 // A tool call answered with an error keeps the answer's start, whatever
 // comes between and whether it is a string or blocks; one answered without,
 // or not at all, keeps none.
