@@ -61,7 +61,8 @@ type ToolUse struct {
 // from and how, data-flow-records and data-flow-incomplete the ids and
 // tool names a response's data went through, continued-in the id of the
 // session one went on in, isolation-latch which side of an isolation the
-// session is on). Any other type is counted as unknown: a rising count is
+// session is on, call-started a repeat of a tool call's name and input
+// that the assistant record already holds). Any other type is counted as unknown: a rising count is
 // a format change to look at (SPEC §14).
 var Known = map[string]bool{
 	"attachment": true, "api-request": true, "api-request-blob": true, "api-request-shape": true, "last-prompt": true,
@@ -71,7 +72,7 @@ var Known = map[string]bool{
 	"artifact-autoreact-ledger": true, "artifact-comment-monitor": true, "frame-link": true, "tools-used": true,
 	"session-owner": true, "history-suppression": true, "fork-context-ref": true,
 	"api-request-route": true, "derived-from": true, "data-flow-records": true, "data-flow-incomplete": true,
-	"continued-in": true, "isolation-latch": true,
+	"continued-in": true, "isolation-latch": true, "call-started": true,
 }
 
 // UnknownLine is a record of a type not in Known, and the offset after it.
