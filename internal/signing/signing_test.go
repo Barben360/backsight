@@ -202,7 +202,11 @@ func TestMinisignCLI(t *testing.T) {
 		}
 	}
 	key, pubFile, sums := filepath.Join(dir, "k.key"), filepath.Join(dir, "k.pub"), filepath.Join(dir, "checksums.txt")
-	run("-G", "-W", "-p", pubFile, "-s", key)
+	// Ed25519, the kind releases are signed with: minisign 2 makes an SLH-DSA
+	// key unless -E is given, which minisign 0.12 (CI's) does not know.
+	if exec.Command(bin, "-G", "-E", "-W", "-p", pubFile, "-s", key).Run() != nil {
+		run("-G", "-W", "-p", pubFile, "-s", key)
+	}
 	if err := os.WriteFile(sums, []byte(sumLine("a", "backsight_1.0.0_linux_amd64.tar.gz")), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +229,7 @@ func (e errReader) Read([]byte) (int, error) { return 0, e.err }
 
 func keypair(t *testing.T) (minisign.PublicKey, minisign.PrivateKey) {
 	t.Helper()
-	pub, priv, err := minisign.GenerateKey(rand.Reader)
+	pub, priv, err := minisign.GenerateEdDSAKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}

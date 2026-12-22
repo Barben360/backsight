@@ -51,7 +51,7 @@ func TestStageReleaseVerifiesTheHostsArchive(t *testing.T) {
 		}
 	}
 
-	_, other, _ := minisign.GenerateKey(rand.Reader)
+	_, other, _ := minisign.GenerateEdDSAKey(rand.Reader)
 	for name, c := range map[string]struct {
 		o    relOpts
 		want string
@@ -299,7 +299,7 @@ func TestInstallOnHostSendsThisVersionsInstallSh(t *testing.T) {
 // a release tampered past this PC's check, or signed by a key it does not
 // trust, installs nothing there.
 func TestHostRefusesATamperedRelease(t *testing.T) {
-	_, other, _ := minisign.GenerateKey(rand.Reader)
+	_, other, _ := minisign.GenerateEdDSAKey(rand.Reader)
 	refusal := "bad signature" // minisign's verdict; install.sh's openssl path names the key
 	if _, err := exec.LookPath("minisign"); err != nil {
 		refusal = "signed by another key"
@@ -366,7 +366,7 @@ func TestHostRefusesATamperedRelease(t *testing.T) {
 // a release signed by the key its BACKSIGHT_INSTALL_PUBKEY names installs
 // nothing there.
 func TestHostEnvironmentCannotChooseTheKey(t *testing.T) {
-	pub, attacker, err := minisign.GenerateKey(rand.Reader)
+	pub, attacker, err := minisign.GenerateEdDSAKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
