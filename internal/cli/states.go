@@ -88,6 +88,7 @@ const (
 	skipOtherProject    = "other_project"        // a bare ref, and the text names a project not the fact's own
 	skipClosedUnmerged  = "closed_unmerged"      // a pull request closed without a merge: "not merged" may be true
 	skipNewerItem       = "newer_item"           // GitHub's item under that number is newer than the fact: a recreated repository
+	skipDoneBefore      = "done_before"          // a plan whose items were all done before it was written: its context, not its pending step
 	skipNotFound        = "not_found"            // no such item under the user's owners
 	skipAmbiguous       = "several_repositories" // the item exists under several owners
 	skipGitHubError     = "github_error"         // GitHub did not answer
@@ -106,6 +107,7 @@ var skipWords = map[string]string{
 	skipOtherProject:    "names a project other than its own",
 	skipClosedUnmerged:  "a pull request closed without a merge",
 	skipNewerItem:       "the item under that number is newer than the memory (a recreated repository)",
+	skipDoneBefore:      "a plan naming only items done before it was written",
 	skipNotFound:        "not found on GitHub under your owners",
 	skipAmbiguous:       "found under several owners",
 	skipGitHubError:     "GitHub did not answer",
@@ -682,6 +684,9 @@ func (c *statesChecker) check(facts []hindsight.Memory, restored func(context.Co
 				continue
 			}
 			res.Checked++
+			if v.outdated && doneBeforeWritten(v.refs, m) {
+				v = factVerdict{skip: skipDoneBefore}
+			}
 		} else {
 			refs, tags := staleref.Refs(m.Text), staleref.Tags(m.Text)
 			open := len(refs) > 0 && staleref.ClaimsOpen(m.Text)
@@ -794,6 +799,17 @@ func (c *statesChecker) openItem(m hindsight.Memory) (v factVerdict, checkable b
 func newerThan(it ghItem, m hindsight.Memory) bool {
 	when := writtenAt(m)
 	return !when.IsZero() && !it.CreatedAt.IsZero() && it.CreatedAt.After(when.Add(time.Hour))
+}
+
+// doneBeforeWritten is whether every ref was done before the fact was written: a
+// plan cites them as context ("a stale note on PR 15"), and what it plans
+// is something else (issue 368). In doubt (a bare date, see writtenAt)
+// the plan is kept. Not for a briefing page's open-item line: the page is
+// written from older memories, and an item done before it is the stale
+// line to drop.
+func doneBeforeWritten(refs []stateRef, m hindsight.Memory) bool {
+	when := writtenAt(m)
+	return !when.IsZero() && !slices.ContainsFunc(refs, func(s stateRef) bool { return s.At.IsZero() || !s.At.Before(when) })
 }
 
 // writtenAt is the latest the fact may have been written: its event time,

@@ -738,3 +738,52 @@ func TestMemoryStatesKeepsAMemoryThatMentionsAnOpenItem(t *testing.T) {
 		t.Errorf("counts: %+v", res)
 	}
 }
+
+// Issue 368, the hand check of 2026-12-21: a plan citing an issue closed
+// four months before it was written ("a stale note on PR 15") was listed
+// as done. What was done before a plan was written is its context, not its
+// pending step: a plan naming nothing else is kept, and one naming a step
+// done since is still listed. A state saying an item is open is a claim
+// about that item, wrong whenever it was done: listed as before.
+func TestMemoryStatesKeepsAPlanWhoseItemsWereDoneBeforeIt(t *testing.T) {
+	home := devInstall(t, true)
+	pointAt(t, home, fakeHindsight(t))
+	learntOwners(t, home, "github.com/acme")
+	fact := func(id, text, kinds, mentioned string) string {
+		return `{"id":"` + id + `","text":"` + text + `","fact_type":"world","tags":["project:tool",` + kinds + `],"document_id":"d-` + id + `","mentioned_at":"` + mentioned + `"}`
+	}
+	projectEntities["tool"] = "[]"
+	const plan, written = `"kind:plan"`, "2026-12-17T20:51:46Z"
+	listAnswer["world"] = "[" + strings.Join([]string{
+		fact("context1", "The notes need a cleanup: a stale pending line on PR 15, a wrong room.", plan, written),
+		fact("context2", "Plan: check the update by hand on a PC that got the v1.10.0 release.", plan, written),
+		fact("review1", "Plan: clean the stale line on PR 15, because the notes are full.", plan+`,"kind:decision"`, written),
+		// written on a day given without its hour: the item done that day may
+		// have come first
+		fact("day1", "Plan: tidy up after tool PR #192.", plan, "2026-12-17T00:00:00Z"),
+		// done after the plan was written, alone or next to a context item
+		fact("done1", "Plan: merge tool PR #192.", plan, "2026-12-17T19:35:02Z"),
+		fact("mixed1", "Plan: after tool PR #15, merge tool PR #192.", plan, "2026-12-17T19:35:02Z"),
+		fact("state1", "Tool PR #15 is open and not merged.", `"kind:state"`, written),
+	}, ",") + "]"
+	t.Cleanup(func() { listAnswer["world"] = "" })
+	fakeGitHubAPI(t, map[string]any{
+		"repos/acme/tool/releases/tags/v1.10.0": `{"tag_name":"v1.10.0","published_at":"2026-12-01T09:00:00Z","draft":false}`,
+	})
+	fakeGitHub(t, map[string]any{
+		"acme/tool#15":  merged("2026-08-20T18:39:14Z"),
+		"acme/tool#192": merged("2026-12-17T20:17:07Z"),
+	})
+	code, res, out := statesJSON(t)
+	ids := outdatedIDs(res)
+	slices.Sort(ids)
+	if code != output.OK || !slices.Equal(ids, []string{"done1", "mixed1", "state1"}) || len(res.Review) != 0 {
+		t.Fatalf("exit %d, outdated %v, review %+v, want done1, mixed1 and state1 alone\n%s", code, ids, res.Review, out)
+	}
+	if res.Skipped["done_before"] != 4 || res.Checked != 7 {
+		t.Errorf("counts: %+v", res)
+	}
+	if _, text, _ := run(t, "memory", "states"); !strings.Contains(text, "4 a plan naming only items done before it was written") {
+		t.Errorf("the skip is not explained:\n%s", text)
+	}
+}
