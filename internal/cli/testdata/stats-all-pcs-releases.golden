@@ -38,7 +38,7 @@ recall.project_boost               0.05
 recall.prompt_chars                1500
 recall.prompt_confident_score      0.8
 recall.prompt_hits                 3
-recall.prompt_hits_max             5
+recall.prompt_hits_max             3
 recall.query_chars                 300
 recall.quiet_prompts               3
 recall.recall_min_chars            60

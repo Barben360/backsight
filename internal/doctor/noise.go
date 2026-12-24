@@ -621,7 +621,7 @@ func checkReattribution(env Env) Check {
 	case now().Sub(st.JudgedAt) > reattributionStale:
 		c.Status = Warn
 		c.Summary = "the memory was last judged against today's project rules on " + when + ": the daily job has not done it since"
-		c.Fix = "backsight jobs status; backsight retain reattribute --plan"
+		c.Fix = "backsight jobs maintain runs it now and says why when it cannot; backsight retain reattribute --plan shows what it would move"
 	case n == 0:
 		c.Summary = "nothing left to send again (judged " + when + ")"
 	case st.Declined:
