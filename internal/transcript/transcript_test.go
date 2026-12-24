@@ -376,6 +376,23 @@ func TestCallStartedRecordsAreKnown(t *testing.T) {
 	}
 }
 
+// agent-setting, written from Claude Code 2.1.358 by a session started as a
+// named agent, holds that agent's name and the session id: no conversation,
+// known.
+func TestAgentSettingRecordsAreKnown(t *testing.T) {
+	in := strings.Join([]string{
+		`{"type":"agent-setting","agentSetting":"code-reviewer","sessionId":"s"}`,
+		`{"type":"agent-next-thing","sessionId":"s"}`,
+	}, "\n") + "\n"
+	recs, st, err := Read(strings.NewReader(in), 0)
+	if err != nil || len(recs) != 0 {
+		t.Fatalf("%+v %v", recs, err)
+	}
+	if got := st.UnknownBefore(st.Consumed); len(got) != 1 || got["agent-next-thing"] != 1 {
+		t.Errorf("unknown: %v", got)
+	}
+}
+
 // A tool call answered with an error keeps the answer's start, whatever
 // comes between and whether it is a string or blocks; one answered without,
 // or not at all, keeps none.

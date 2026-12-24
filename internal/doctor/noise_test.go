@@ -446,7 +446,7 @@ func TestReattributionCheckShowsWhatIsLeft(t *testing.T) {
 		{"backups off", &retain.ReattributionStatus{Skipped: "backup.enabled is off, and the moves wait for a backup", SkippedAt: at}, Warn,
 			"the daily re-attribution does not run (2026-10-25): backup.enabled is off", "retain reattribute --plan"},
 		{"another integration writes", &retain.ReattributionStatus{Skipped: "components.write is off"}, Info, "does not run: components.write is off", ""},
-		{"judged long ago", &retain.ReattributionStatus{JudgedAt: at.Add(-5 * 24 * time.Hour)}, Warn, "last judged against today's project rules on 2026-10-20", "jobs"},
+		{"judged long ago", &retain.ReattributionStatus{JudgedAt: at.Add(-5 * 24 * time.Hour)}, Warn, "last judged against today's project rules on 2026-10-20", "backsight jobs maintain"},
 	} {
 		f := newFixture(t)
 		f.env.Now = func() time.Time { return at.Add(time.Hour) }
