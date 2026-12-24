@@ -434,7 +434,7 @@ func TestShortenedSearchLineKeepsTheLongerShownText(t *testing.T) {
 		hits = append(hits, recall.Hit{ID: weightID(i), Text: weightText(i), Project: "proj", Age: "2d", Score: 0.99 - float64(i)*0.01})
 	}
 	fire(t, "post-tool-use", map[string]any{"session_id": "S", "tool_name": "mcp__plugin_backsight_memory__memory_search",
-		"tool_response": []map[string]string{{"type": "text", "text": mcpSearchText(recall.Result{Hits: hits}, true, nil)}}})
+		"tool_response": []map[string]string{{"type": "text", "text": mcpSearchText(recall.Result{Hits: hits}, nil)}}})
 	st, _ := sessions(home).Load("S")
 	if st.ShownTexts[weightID(12)] != weightText(12) {
 		t.Errorf("hit 12's kept text replaced by its shortened line: %q", st.ShownTexts[weightID(12)])
@@ -444,5 +444,79 @@ func TestShortenedSearchLineKeepsTheLongerShownText(t *testing.T) {
 	}
 	if st.ShownTexts[weightID(1)] != weightText(1) {
 		t.Errorf("hit 1, whole: %q", st.ShownTexts[weightID(1)])
+	}
+}
+
+// Repeats take no place (decision 0103): the limit counts new memories
+// only, every line keeps its rank, and the hook journals them all.
+func TestSearchRepeatsTakeNoPlace(t *testing.T) {
+	cs, home := creditSession(t)
+	weightHits(2, nil)
+	searchAsHook(t, cs, "S") // 1 and 2 shown whole
+	weightHits(6, nil)
+	search := func() string {
+		t.Helper()
+		out, isErr := call(t, cs, "memory_search", map[string]any{"queries": []string{"q"}, "scope": "all", "limit": 3})
+		if isErr {
+			t.Fatal(out)
+		}
+		return out
+	}
+	out := search()
+	if !idOnly(hitLine(out, 1), 1, 1) || !idOnly(hitLine(out, 2), 2, 2) || !whole(hitLine(out, 3), 3) || !whole(hitLine(out, 5), 5) || hitLine(out, 6) != "" {
+		t.Errorf("two repeats and three new hits:\n%s", out)
+	}
+	if n := len(searchShows(out)); n != 5 {
+		t.Errorf("the hook reads %d hits, want 5", n)
+	}
+	fire(t, "subagent-start", map[string]any{"session_id": "S", "agent_id": "a1", "agent_type": "Explore", "cwd": filepath.Join(home, "proj")})
+	if out := search(); !whole(hitLine(out, 1), 1) || hitLine(out, 4) != "" {
+		t.Errorf("a subagent runs: the plain first three:\n%s", out)
+	}
+}
+
+// The audit's set_changed compares with the list the same cut gives
+// without the boost: hit 2, a repeat the boost put first, takes no place,
+// so it is in the answer beside hit 1, which alone would have been.
+func TestSearchFlagsASetTheBoostChangedAmongRepeats(t *testing.T) {
+	cs, home := creditSession(t)
+	weightHits(2, map[int]float64{1: 0.1, 2: 0.79})
+	searchAsHook(t, cs, "S") // only 2 passes the floor
+	weightHits(2, map[int]float64{1: 0.80, 2: 0.79})
+	at := time.Now().UTC().Format(time.RFC3339Nano)
+	writeLedger(t, home, `{"schema":1,"watermark":"`+at+`","memories":{"`+weightID(2)+`":{"shown":10,"credits":10,"credits_at":"`+at+`"}}}`)
+	if out, isErr := call(t, cs, "memory_search", map[string]any{"queries": []string{"q"}, "scope": "all", "limit": 1}); isErr || !idOnly(hitLine(out, 1), 1, 2) {
+		t.Fatalf("the boosted repeat comes first: %v\n%s", isErr, out)
+	}
+	evs := recallEvents(t, home)
+	last := evs[len(evs)-1]
+	if len(last.Items) != 2 || strings.Join(last.Flags, ",") != feedback.FlagSetChanged+","+feedback.FlagOrderChanged {
+		t.Errorf("items %+v, flags %v", last.Items, last.Flags)
+	}
+}
+
+// Repeats dropped past the cap shift no rank: with a ledger that boosts
+// none of the hits, the search is flagged as changed by nothing, and each
+// hit's place without the boost is its own.
+func TestSearchFlagsNothingWhenRepeatsAreDroppedWithoutABoost(t *testing.T) {
+	cs, home := creditSession(t)
+	weightHits(3, nil)
+	searchAsHook(t, cs, "S") // 1 to 3 shown whole
+	weightHits(6, nil)
+	at := time.Now().UTC().Format(time.RFC3339Nano)
+	writeLedger(t, home, `{"schema":1,"watermark":"`+at+`","memories":{"`+weightID(99)+`":{"shown":10,"credits":10,"credits_at":"`+at+`"}}}`)
+	out, isErr := call(t, cs, "memory_search", map[string]any{"queries": []string{"q"}, "scope": "all", "limit": 2})
+	if isErr || !idOnly(hitLine(out, 2), 2, 2) || !whole(hitLine(out, 3), 4) || !whole(hitLine(out, 4), 5) || hitLine(out, 5) != "" {
+		t.Fatalf("two repeats of three, then two new hits: %v\n%s", isErr, out)
+	}
+	evs := recallEvents(t, home)
+	last := evs[len(evs)-1]
+	if len(last.Flags) != 0 {
+		t.Errorf("no boost, flags %v", last.Flags)
+	}
+	for _, it := range last.Items {
+		if it.RankWithoutBoost != it.Rank {
+			t.Errorf("%s: rank %d, without the boost %d", it.ID, it.Rank, it.RankWithoutBoost)
+		}
 	}
 }

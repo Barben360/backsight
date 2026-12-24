@@ -990,3 +990,35 @@ func TestSearchKeepsTheCandidatesTheFloorsCut(t *testing.T) {
 		t.Errorf("no floor, below %+v", res.Below)
 	}
 }
+
+// A hit the reader already holds takes no place in the limit (decision
+// 0103): the cut goes on until it has limit new hits, and keeps at most
+// limit of the others.
+func TestShownHitsTakeNoPlace(t *testing.T) {
+	var all []Hit
+	for _, id := range strings.Split("a,b,c,d,e,f,g,h", ",") {
+		all = append(all, Hit{ID: id})
+	}
+	for _, c := range []struct {
+		name  string
+		limit int
+		shown string
+		want  string
+	}{
+		{"nothing shown", 3, "", "a,b,c"},
+		{"repeats kept, three new", 3, "a,b", "a,b,c,d,e"},
+		{"stops at the last new hit", 3, "d", "a,b,c"},
+		{"at most limit repeats", 2, "a,b,c,d", "a,b,e,f"},
+		{"only repeats, capped", 5, "a,b,c,d,e,f,g,h", "a,b,c,d,e"},
+		{"fewer hits than the limit", 10, "a,b", "a,b,c,d,e,f,g,h"},
+		{"0 is no limit", 0, "a", "a,b,c,d,e,f,g,h"},
+	} {
+		shown := map[string]bool{}
+		for _, id := range strings.Split(c.shown, ",") {
+			shown[id] = id != ""
+		}
+		if got := hitIDs(cutNew(all, c.limit, shown)); got != c.want {
+			t.Errorf("%s: limit %d, shown %q: got %s, want %s", c.name, c.limit, c.shown, got, c.want)
+		}
+	}
+}

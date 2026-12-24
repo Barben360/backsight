@@ -73,6 +73,9 @@ type Query struct {
 	Related  []string // projects matched in the entity index (up to MaxRelated)
 	All      bool     // the whole bank only, no project scopes
 	Limit    int      // 0: no limit
+	// Shown: the ids of the memories the reader already holds. Their hits
+	// take no place in Limit (cutNew).
+	Shown map[string]bool
 	// MaxTokens caps the memory text of each (scope, query) server call,
 	// so how many candidates one call can bring; 0: DefaultMaxTokens.
 	MaxTokens   int
@@ -174,6 +177,10 @@ type Result struct {
 	// answers held (a hit two queries found counts for both; a blank
 	// query, never sent, 0).
 	QueryHits []int `json:"query_hits"`
+	// CutWithoutBoost: how many hits the search would have returned without
+	// the learned boosts; len(Hits) when Query.Shown is empty. Not part of
+	// any output.
+	CutWithoutBoost int `json:"-"`
 	// TimedOut: a call failed because the search ran out of its own budget
 	// (a server that accepted the connection and did not answer in time),
 	// not because it was refused or the caller's context ended; another
@@ -330,15 +337,65 @@ func (e *Engine) Search(ctx context.Context, q Query) Result {
 		}
 	}
 	maps.DeleteFunc(below, func(id string, _ Hit) bool { _, kept := best[id]; return kept })
-	res.Hits, res.Below, res.Skipped = e.adjust(best, below, q)
-	if q.Limit > 0 && len(res.Hits) > q.Limit {
-		res.Hits = res.Hits[:q.Limit]
+	var plain []Hit
+	res.Hits, plain, res.Below, res.Skipped = e.adjust(best, below, q)
+	res.Hits = cutNew(res.Hits, q.Limit, q.Shown)
+	res.CutWithoutBoost = len(res.Hits)
+	if len(q.Shown) > 0 {
+		res.CutWithoutBoost = len(cutNew(plain, q.Limit, q.Shown))
+		// the places in that list, which drops repeats too
+		place := map[string]int{}
+		for i, h := range capRepeats(plain, q.Limit, q.Shown) {
+			place[h.ID] = i + 1
+		}
+		for i, h := range res.Hits {
+			res.Hits[i].RankWithoutBoost = place[h.ID]
+		}
 	}
 	if e.DateTiebreak > 0 {
 		res.Moved = moved(res.Hits)
 	}
 	res.QueryHits = queryHits(answers, len(q.Queries), res.Hits)
 	return res
+}
+
+// cutNew is the head of hits (best first) a search returns: down to the
+// limit-th hit that is not in shown, with at most limit of those that are
+// (decision 0103); 0: no limit.
+func cutNew(hits []Hit, limit int, shown map[string]bool) []Hit {
+	if limit <= 0 {
+		return hits
+	}
+	hits = capRepeats(hits, limit, shown)
+	fresh := 0
+	for i, h := range hits {
+		if fresh == limit {
+			return hits[:i]
+		}
+		if !shown[h.ID] {
+			fresh++
+		}
+	}
+	return hits
+}
+
+// capRepeats is hits without those in shown past the limit-th; 0: all.
+func capRepeats(hits []Hit, limit int, shown map[string]bool) []Hit {
+	if limit <= 0 || len(shown) == 0 {
+		return hits
+	}
+	var out []Hit
+	repeats := 0
+	for _, h := range hits {
+		if shown[h.ID] {
+			if repeats == limit {
+				continue
+			}
+			repeats++
+		}
+		out = append(out, h)
+	}
+	return out
 }
 
 // cutCandidates is the candidates of below the search could have
@@ -393,8 +450,8 @@ func queryHits(answers []answer, n int, hits []Hit) []int {
 // RankWithoutBoost: its place in the list returned without any boost
 // (MinScore on the unboosted score, ranked and collapsed the same way),
 // 0 for a hit the boost lifted over MinScore or out from under a better
-// hit of its fact.
-func (e *Engine) adjust(best, below map[string]Hit, q Query) (hits []Hit, cut []Candidate, skipped int) {
+// hit of its fact. That list is plain, nil when Adjust did not answer.
+func (e *Engine) adjust(best, below map[string]Hit, q Query) (hits, plain []Hit, cut []Candidate, skipped int) {
 	var learned map[string]Adjustment
 	if e.Adjust != nil && len(best)+len(below) > 0 {
 		// one call for the hits and the cut candidates (never both: a
@@ -426,14 +483,14 @@ func (e *Engine) adjust(best, below map[string]Hit, q Query) (hits []Hit, cut []
 	var rankWithoutBoost map[string]int
 	if learned != nil {
 		slices.SortFunc(all, e.rankOrder(func(r scoredHit) float64 { return r.rankBase }, func(r scoredHit) float64 { return r.base }))
-		var plain []Hit
 		for _, r := range all {
 			if r.base >= q.MinScore {
 				plain = append(plain, r.hit)
 			}
 		}
+		plain = collapseSameFact(plain)
 		rankWithoutBoost = map[string]int{}
-		for i, h := range collapseSameFact(plain) {
+		for i, h := range plain {
 			rankWithoutBoost[h.ID] = i + 1
 		}
 	}
@@ -444,7 +501,7 @@ func (e *Engine) adjust(best, below map[string]Hit, q Query) (hits []Hit, cut []
 			hits = append(hits, r.hit)
 		}
 	}
-	return collapseSameFact(hits), cut, skipped
+	return collapseSameFact(hits), plain, cut, skipped
 }
 
 // scoredHit is a hit with the scores it ranks by: rank with the learned

@@ -117,11 +117,11 @@ const searchTrailer = "If a memory informs your answer, call memory_credit with 
 // v7: the search result asks for a declaration, not a citation format;
 // an empty search asks for nothing.
 func TestSearchTrailerAsksForACredit(t *testing.T) {
-	out := mcpSearchText(recall.Result{Hits: []recall.Hit{{ID: "0b4c2a52-0000-4000-8000-000000000001", Text: "fact", Project: "billing", Age: "2d", Score: 0.9}}}, true, nil)
+	out := mcpSearchText(recall.Result{Hits: []recall.Hit{{ID: "0b4c2a52-0000-4000-8000-000000000001", Text: "fact", Project: "billing", Age: "2d", Score: 0.9}}}, nil)
 	if !strings.HasSuffix(out, "\n"+searchTrailer) || strings.Contains(out, instructions.Credit) || strings.Contains(out, "Cite what you use") {
 		t.Errorf("trailer:\n%s", out)
 	}
-	if out := mcpSearchText(recall.Result{}, true, nil); out != "nothing in memory\n" {
+	if out := mcpSearchText(recall.Result{}, nil); out != "nothing in memory\n" {
 		t.Errorf("empty search: %q", out)
 	}
 }
@@ -2036,5 +2036,101 @@ func TestRetirementStopsAtAnUnreadableGeneration(t *testing.T) {
 	}
 	if p := patches(); len(p) != 1 || !strings.Contains(p[0], creditA) {
 		t.Errorf("patches %q", p)
+	}
+}
+
+// A turn's first search with hits ends with the follow-up line, before
+// the credit ask (decision 0103): not a later one, not an empty one, and
+// none where the journal cannot tell a first search from the next.
+func TestFirstSearchOfATurnAsksForAFollowUp(t *testing.T) {
+	const line = "\n" + instructions.FollowUpAsk + "\n"
+	const answer = `[{"id":"m1","text":"Proj keeps PostgreSQL 16.","type":"observation","tags":["project:proj"],"mentioned_at":"2026-10-20T09:00:00Z","scores":{"reranker":0.72}}]`
+	cs, home := creditSession(t)
+	dir := pathsOf(home).FeedbackDir()
+	turn := func(id string) {
+		t.Helper()
+		if err := feedback.SetTurn(dir, "S", feedback.Turn{ID: id, At: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	search := func(cs *mcp.ClientSession) string {
+		t.Helper()
+		out, isErr := call(t, cs, "memory_search", map[string]any{"queries": []string{"postgres"}})
+		if isErr {
+			t.Fatal(out)
+		}
+		return out
+	}
+	expect := func(when, out string, want bool) {
+		t.Helper()
+		if strings.Contains(out, line) != want || !strings.HasSuffix(out, "\n"+instructions.SearchCreditAsk+"\n") {
+			t.Errorf("%s: want the line %v, the credit ask last:\n%s", when, want, out)
+		}
+	}
+
+	recallAnswer = answer
+	expect("no turn known", search(cs), false)
+
+	turn("p-1")
+	// another session's search, under the same turn id, says nothing of this one's
+	other := feedback.NewJournal(dir, feedback.Common{Session: "S2", Project: "proj"})
+	if err := other.Append(feedback.Event{Kind: feedback.KindRecall, Turn: "p-1", Path: "search", Items: []feedback.Item{{ID: "m1", Rank: 1}}}); err != nil {
+		t.Fatal(err)
+	}
+	// nor does what the prompt hook searched in this very turn
+	own := feedback.NewJournal(dir, feedback.Common{Session: "S", Project: "proj"})
+	if err := own.Append(feedback.Event{Kind: feedback.KindRecall, Turn: "p-1", Path: "prompt", Items: []feedback.Item{{ID: "m1"}}}); err != nil {
+		t.Fatal(err)
+	}
+	recallAnswer = "[]"
+	if out := search(cs); out != "nothing in memory\n" {
+		t.Errorf("an empty search: %q", out)
+	}
+	recallAnswer = answer
+	expect("the first search with hits", search(cs), true)
+	expect("the second", search(cs), false)
+	turn("p-2")
+	expect("the next turn", search(cs), true)
+	turn("p-3")
+	_ = sessions(home).Update("S", func(st *session.State) error { st.SetPaused(true, time.Now()); return nil })
+	expect("a paused session", search(cs), false)
+}
+
+// With feedback off nothing is journaled: no line, the citation ask alone.
+func TestNoFollowUpLineWithFeedbackOff(t *testing.T) {
+	cs, home := creditSessionWith(t, "\n[feedback]\nenabled = false\n")
+	if err := feedback.SetTurn(pathsOf(home).FeedbackDir(), "S", feedback.Turn{ID: "p-1", At: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	recallAnswer = `[{"id":"m1","text":"Proj keeps PostgreSQL 16.","type":"observation","tags":["project:proj"],"mentioned_at":"2026-10-20T09:00:00Z","scores":{"reranker":0.72}}]`
+	if out, isErr := call(t, cs, "memory_search", map[string]any{"queries": []string{"postgres"}}); isErr || strings.Contains(out, instructions.FollowUpAsk) || !strings.HasSuffix(out, "\n"+instructions.SearchCite+"\n") {
+		t.Errorf("%v\n%s", isErr, out)
+	}
+}
+
+// mcpSearchText is memory_search's answer past a turn's first, with
+// memory_credit offered.
+func mcpSearchText(r recall.Result, shown map[string]bool) string {
+	return searchAnswer(r, shown, instructions.SearchCreditAsk)
+}
+
+// Only a search the journal will hold can be a turn's first: under a
+// session found by its id alone, or before the session's first prompt (a
+// pointer without a turn id), the next one would look like the first too.
+func TestFirstSearchNeedsAHookRecordAndATurn(t *testing.T) {
+	_, home := creditSession(t)
+	d := mcpDeps{dirs: pathsOf(home)}
+	d.cfg.Feedback.Enabled = true
+	none := func() ([]feedback.Event, error) { return nil, nil }
+	for _, c := range []struct {
+		turn, found string
+		want        bool
+	}{{"p-1", "record", true}, {"p-1", "call", true}, {"p-1", "session", false}, {"p-1", "unrecorded", false}, {"", "record", false}} {
+		if err := feedback.SetTurn(d.dirs.FeedbackDir(), "S", feedback.Turn{ID: c.turn, At: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		if got := d.firstSearchOfTurn(session.Live{SessionID: "S"}, c.found, none); got != c.want {
+			t.Errorf("turn %q, session found by %q: first %v, want %v", c.turn, c.found, got, c.want)
+		}
 	}
 }

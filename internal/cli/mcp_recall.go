@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"slices"
+
 	"github.com/Barben360/backsight/internal/buildinfo"
 	"github.com/Barben360/backsight/internal/feedback"
 	"github.com/Barben360/backsight/internal/instructions"
@@ -35,7 +37,7 @@ func (d mcpDeps) journalRecall(live session.Live, found string, res recall.Resul
 			ScoreWithoutBoost: scoreWithoutBoost(h), Source: feedback.JoinSources(h.Sources), Kinds: feedback.JoinKinds(h.ShownKinds)})
 		switch {
 		case h.RankWithoutBoost != 0:
-			setChanged = setChanged || h.RankWithoutBoost > len(res.Hits)
+			setChanged = setChanged || h.RankWithoutBoost > res.CutWithoutBoost
 			orderChanged = orderChanged || h.RankWithoutBoost != i+1
 		case h.Boost != 0: // only the boost let it in
 			setChanged = true
@@ -55,4 +57,31 @@ func (d mcpDeps) journalRecall(live session.Live, found string, res recall.Resul
 	if err := j.Append(e); err != nil {
 		d.tw.Emit(telemetry.FeedbackError(telemetry.FeedbackReasonJournalWrite))
 	}
+}
+
+// firstSearchOfTurn: no memory_search has returned hits yet in the
+// current turn of the call's session, read in its journal before this
+// search joins it (journalRecall): its answer then carries the follow-up
+// line (decision 0103). False when nothing could tell the next search from
+// this one: feedback off, no hook record, a paused session, no turn known
+// or a journal that cannot be read. A subagent's searches count in the
+// session's turn.
+func (d mcpDeps) firstSearchOfTurn(live session.Live, found string, journal func() ([]feedback.Event, error)) bool {
+	if d.readOnly || !d.cfg.Feedback.Enabled || !hookRecorded(found) {
+		return false
+	}
+	if paused, _ := session.Paused(d.dirs.SessionsDir(), live.SessionID); paused {
+		return false
+	}
+	turn, ok := feedback.CurrentTurn(d.dirs.FeedbackDir(), live.SessionID)
+	if !ok || turn.ID == "" {
+		return false
+	}
+	events, err := journal()
+	if err != nil {
+		return false
+	}
+	return !slices.ContainsFunc(events, func(e feedback.Event) bool {
+		return e.Kind == feedback.KindRecall && e.Path == "search" && e.Session == live.SessionID && e.Turn == turn.ID
+	})
 }

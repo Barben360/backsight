@@ -589,7 +589,7 @@ func TestShownTextsAreKeptWhereShown(t *testing.T) {
 	prompt(t, home, "s1", longPrompt)
 	res := recall.Result{Hits: []recall.Hit{{ID: stopIDB, Text: "trap, b, 0.9) not an id", Project: "billing", Age: "2d", Score: 0.9}}}
 	fire(t, "post-tool-use", map[string]any{"session_id": "s1", "tool_name": "mcp__plugin_backsight_memory__memory_search",
-		"tool_response": []map[string]string{{"type": "text", "text": mcpSearchText(res, true, nil)}}})
+		"tool_response": []map[string]string{{"type": "text", "text": mcpSearchText(res, nil)}}})
 	st, _ := sessions(home).Load("s1")
 	if st.ShownTexts[stopIDA] != "Billing keeps PostgreSQL 16." || st.ShownTexts[stopIDB] != "trap, b, 0.9) not an id" {
 		t.Errorf("shown texts %v", st.ShownTexts)
@@ -794,7 +794,7 @@ func TestHooksFileUnderThePointersTurn(t *testing.T) {
 	showTurn(t, home, "s1", "t-2", 2, false)
 	res := recall.Result{Hits: []recall.Hit{{ID: stopIDA, Text: "Billing keeps PostgreSQL 16.", Project: "billing", Age: "2d", Score: 0.9}}}
 	fire(t, "post-tool-use", map[string]any{"session_id": "s1", "prompt_id": "cc-other", "tool_name": "mcp__plugin_backsight_memory__memory_search",
-		"tool_response": []map[string]string{{"type": "text", "text": mcpSearchText(res, true, nil)}}})
+		"tool_response": []map[string]string{{"type": "text", "text": mcpSearchText(res, nil)}}})
 	shows := eventsOf(journalEvents(t, home), "shows")
 	if len(shows) != 1 || shows[0].Turn != "t-2" {
 		t.Fatalf("shows %+v", shows)
@@ -833,7 +833,7 @@ func TestPausedSessionJournalsNothing(t *testing.T) {
 	}
 	res := recall.Result{Hits: []recall.Hit{{ID: stopIDB, Text: "second", Project: "billing", Age: "2d", Score: 0.9}}}
 	fire(t, "post-tool-use", map[string]any{"session_id": "s1", "tool_name": "mcp__plugin_backsight_memory__memory_search",
-		"tool_response": []map[string]string{{"type": "text", "text": mcpSearchText(res, true, nil)}}})
+		"tool_response": []map[string]string{{"type": "text", "text": mcpSearchText(res, nil)}}})
 	fire(t, "post-tool-use", map[string]any{"session_id": "s1", "tool_name": "mcp__plugin_backsight_memory__memory_read",
 		"tool_input": map[string]string{"id": stopIDC}, "tool_response": "third"})
 	fire(t, "post-tool-use", map[string]any{"session_id": "s1", "tool_name": "mcp__plugin_backsight_memory__memory_credit",

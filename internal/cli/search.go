@@ -62,8 +62,9 @@ func newEngine(cfg config.Config, sec config.Secrets) (*recall.Engine, error) {
 // asked-for projects and those whose names the queries mention (entity
 // index). The ledger is read at each search, not with the engine: the MCP
 // server's engine lives as long as its session. A ledger that cannot be
-// read is logged to tw (ledgerReader).
-func searchMemory(ctx context.Context, d paths.Dirs, home string, cfg config.Config, tw *telemetry.Writer, eng *recall.Engine, current, cwd string, queries, projects []string, all bool, limit int, minScore float64) recall.Result {
+// read is logged to tw (ledgerReader). shown: the ids the reader already
+// holds, which take no place in limit (nil: none).
+func searchMemory(ctx context.Context, d paths.Dirs, home string, cfg config.Config, tw *telemetry.Writer, eng *recall.Engine, current, cwd string, queries, projects []string, all bool, limit int, minScore float64, shown map[string]bool) recall.Result {
 	adjusted := *eng
 	adjusted.Adjust = ledgerAdjust(d, cfg, now(), tw)
 	for i, q := range queries {
@@ -80,7 +81,7 @@ func searchMemory(ctx context.Context, d paths.Dirs, home string, cfg config.Con
 		related = idx.Projects(strings.Join(queries, " "), current, cfg.Projects.Transverse)
 	}
 	linked := linkedProjects(d, cfg, resolverFor(home, cfg), cwd, current)
-	return adjusted.Search(ctx, recall.Query{Queries: queries, Current: current, Linked: linked, Projects: projects, Related: related, All: all, Limit: limit, MaxTokens: searchMaxTokens, MinScore: minScore, Kinds: true})
+	return adjusted.Search(ctx, recall.Query{Queries: queries, Current: current, Linked: linked, Projects: projects, Related: related, All: all, Limit: limit, Shown: shown, MaxTokens: searchMaxTokens, MinScore: minScore, Kinds: true})
 }
 
 func newSearchCmd(e *env) *cobra.Command {
@@ -107,7 +108,7 @@ func newSearchCmd(e *env) *cobra.Command {
 			}
 			cwd, _ := os.Getwd()
 			tw := telemetry.New(d.State, telemetry.Common{BinaryVersion: buildinfo.Version})
-			res := searchMemory(cmd.Context(), d, home, cfg, tw, eng, currentProject(home, cfg), cwd, args, projects, all, limit, minScore)
+			res := searchMemory(cmd.Context(), d, home, cfg, tw, eng, currentProject(home, cfg), cwd, args, projects, all, limit, minScore, nil)
 			var failed error
 			if len(res.Hits) == 0 && !scopesOK(res) { // a failing scope alone is skipped (0054)
 				failed = &output.Error{Code: output.Blocked, Message: "memory unavailable: " + scopeErrors(res)}

@@ -10,6 +10,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/Barben360/backsight/internal/feedback"
+	"github.com/Barben360/backsight/internal/instructions"
 	"github.com/Barben360/backsight/internal/session"
 	"github.com/Barben360/backsight/internal/testtool"
 )
@@ -50,6 +52,9 @@ func TestMCPReadOnlyOffersNoWriteAndWritesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = session.WriteLive(d.SessionsDir(), os.Getppid(), session.Live{SessionID: "11111111-2222-4333-8444-555555555555", Cwd: home, Project: "billing", At: time.Now()})
+	if err := feedback.SetTurn(d.FeedbackDir(), "11111111-2222-4333-8444-555555555555", feedback.Turn{ID: "p-1", At: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
 	buildLedgerDB(t, home) // a plain read-only open would leave -wal and -shm beside it
 	before := treeState(t, home)
 
@@ -62,7 +67,8 @@ func TestMCPReadOnlyOffersNoWriteAndWritesNothing(t *testing.T) {
 		t.Errorf("instructions %q", guide)
 	}
 	text, isErr := call(t, cs, "memory_search", map[string]any{"queries": []string{"billing postgres"}})
-	if isErr || !strings.Contains(text, "PostgreSQL 16 stays") || strings.Contains(text, "memory_credit") || strings.Contains(text, "Cite what you use") {
+	if isErr || !strings.Contains(text, "PostgreSQL 16 stays") || strings.Contains(text, "memory_credit") || strings.Contains(text, "Cite what you use") ||
+		strings.Contains(text, instructions.FollowUpAsk) {
 		t.Errorf("search (error %v):\n%s", isErr, text)
 	}
 	if text, isErr := call(t, cs, "memory_read", map[string]any{"id": id}); isErr || !strings.Contains(text, "PostgreSQL 16 stays") {
@@ -92,7 +98,9 @@ func TestMCPReadOnlyOffersNoWriteAndWritesNothing(t *testing.T) {
 	if names := toolNames(t, cs); len(names) != 4 {
 		t.Errorf("full server: tools %v", names)
 	}
-	_, _ = call(t, cs, "memory_search", map[string]any{"queries": []string{"billing postgres"}})
+	if text, _ := call(t, cs, "memory_search", map[string]any{"queries": []string{"billing postgres"}}); !strings.Contains(text, instructions.FollowUpAsk) {
+		t.Errorf("the full server's first search has no follow-up line, so its absence above proves nothing:\n%s", text)
+	}
 	_ = cs.Close()
 	<-done
 	if diff := diffTrees(before, treeState(t, home)); len(diff) == 0 {

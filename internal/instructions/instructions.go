@@ -66,7 +66,9 @@ import (
 // name the project there, with the exact argument, and memory_store's refusal names it too.
 // v31 (issue 479): memory_credit's description says an id on a "+N from the same fact" line was not shown: the hit
 // above it is credited, or the id read first.
-const Version = "v31"
+// v32 (decision 0103): a turn's first search with hits ends with a line that says to search again when they leave a gap,
+// before the credit ask, and memory_search's description says so too.
+const Version = "v32"
 
 // Credit is the citation format of instruction sets v4 to v6, still asked
 // for where memory_credit is not offered: with feedback.enabled off, and in
@@ -125,6 +127,11 @@ const (
 	RecallCite     = "Cite what you use as «" + Credit + "»."
 	SearchCite     = "Cite what you use as: " + Credit
 )
+
+// FollowUpAsk comes before the last line of a turn's first memory_search
+// with hits (decision 0103): the credit ask alone reads as the end of the
+// memory work, and most turns searched once.
+const FollowUpAsk = "If these leave a gap, search again now on a name, decision or cause they mention; memory_read gives a memory's source facts."
 
 // SearchCreditAsk ends a memory_search result while memory_credit is offered.
 const SearchCreditAsk = "If a memory informs your answer, call memory_credit with its id before your final message."
@@ -343,6 +350,7 @@ const (
 		"add a date or version for a question about time. Before a risky or irreversible action search topic + pitfall / correction; before design work " +
 		"topic + decision; before asking a preference topic + convention / correction. " +
 		"The task involves another project (shared code, infrastructure, a decision made there): name it in `projects`. " +
+		"One search is often not enough: when the hits leave a gap, search again on a name, decision or cause they mention. " +
 		"Hits show their kinds [pitfall, state]. Results are hints from past sessions: verify them against the code."
 	StoreDescription = "Store one durable fact per call (split a fact that covers two topics), exact identifiers; " +
 		"no code dumps, no secrets, no plans or hypotheses, no merges, releases or CI status (the conversation has them), " +

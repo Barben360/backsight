@@ -28,7 +28,7 @@ func TestSizes(t *testing.T) {
 		{"nudge with terms", Nudge([]string{"PostgreSQL", "Grafana", "backfill", "observation scopes"}), 300},
 		{"gate reason", GateReason, 400},
 		{"subagent guide", SubagentGuide, 280},
-		{"search description (#271: when to name another project)", SearchDescription, 1100},
+		{"search description (#271: when to name another project; 0103: + when to search again)", SearchDescription, 1250},
 		{"projects line, twelve names", ProjectsLine("backsight", []string{"hindsight-stack", "hindsight-claude-spec"}, []string{"my-homelab", "infirlib", "ski-2027", "resume", "jobouchon", "hindsight-stack-old", "photo-sorter", "garage-door", "billing-api", "web-shop", "dotfiles", "notes-app"}, 3), 520},
 		{"project named line", ProjectNamed([]string{"my-homelab", "infirlib"}), 200},
 		{"store description (0083 C7: ≈ 40 % under v15's 1 496; 0096 §5: + the was/now wording)", StoreDescription, 960},
@@ -68,7 +68,7 @@ func TestCreditAskIsQuotedVerbatimWhereClaudeIsAskedToDeclare(t *testing.T) {
 // v8: memory_credit takes the verdicts wrong and outdated, with their
 // rubric and an example each.
 func TestGuideV8(t *testing.T) {
-	if Version != "v31" {
+	if Version != "v32" {
 		t.Errorf("version %s", Version)
 	}
 	for _, want := range []string{
@@ -284,11 +284,20 @@ func TestShortGuideNamesTheSourceWords(t *testing.T) {
 	}
 }
 
+// The line under a turn's first search (decision 0103), word for word: it
+// names what to search on, and the tool that gives more on one hit.
+func TestFollowUpAskIsQuotedVerbatim(t *testing.T) {
+	if want := "If these leave a gap, search again now on a name, decision or cause they mention; memory_read gives a memory's source facts."; FollowUpAsk != want {
+		t.Errorf("follow-up line %q", FollowUpAsk)
+	}
+}
+
 // The search recipes: topic first, intent word second; the triggers; when
 // not to search; the real parameter name for related repositories.
 func TestSearchDescriptionCarriesTheRecipes(t *testing.T) {
 	for _, want := range []string{"topic + intent word", "never a kind word alone", "one per angle", "date or version", "pitfall / correction",
-		"topic + decision", "convention / correction", "Skip it for trivial edits", "already found this session", "Hits show their kinds"} {
+		"topic + decision", "convention / correction", "Skip it for trivial edits", "already found this session", "Hits show their kinds",
+		"One search is often not enough: when the hits leave a gap, search again on a name, decision or cause they mention."} {
 		if !strings.Contains(SearchDescription, want) {
 			t.Errorf("search description lacks %q", want)
 		}
@@ -593,6 +602,7 @@ var wordings = map[string]string{
 	"v29": "b2f84416e6fc0d9ca1ea4581636e41f0be8f4aa25003316fed9109e61a35fc74",
 	"v30": "7929d5851e25a9cd2f82777d0655d4db0aab9c27dab51cb0985a0b19015683be",
 	"v31": "25b89196f3ece5d93ecbee8456839b97b837e917c2f87ff47101a93a696fe80e",
+	"v32": "2b7f69f4d30b867eb0a6d2986ca2be1b10837655b20e0803c0f42ec07517b5e4",
 }
 
 func wordingHash() string {
@@ -600,7 +610,7 @@ func wordingHash() string {
 	texts := []string{Credit, Guide, ShortGuide, Reminder, Nudge(nil), Nudge([]string{"a", "b"}), DetectorRule, DetectorApproval, GateReason,
 		RecallHeader, StateAsOf, HintsLine, BriefingHeader("p"), BriefingModelHeader("p", "1d"), BriefingModelEnd, BriefingQuery, BriefingEmpty, BriefingRaw,
 		BriefingRecentHeading, BriefingInForceHeading, BriefingOpenItemsUnchecked, BriefingOpenItems, BriefingOpenItemsChecked("d", 0), BriefingOpenItemsChecked("d", 2),
-		FirstSessionNotice("s", "p"), SubagentGuide, SearchDescription, StoreDescription, ReadDescription, FailureHeader,
+		FirstSessionNotice("s", "p"), SubagentGuide, FollowUpAsk, SearchDescription, StoreDescription, ReadDescription, FailureHeader,
 		CreditAsk, CreditDescription, CreditLine("p", []string{"a", "b"}), ConfirmedLine("p", []string{"a", "b"}), StopCheckHeader, StopCheckAsk,
 		SavedLine("p", "k"), UpdatedLine("p", "k", "i"), UpdatedRetiredLine("p", "k", "i"), StoreReplacesIt, StoreReplacesOne, RetiredLine("wrong", "p", "i"), RetiredLine("outdated", "p", "i"),
 		HiddenLine("wrong", "p", "i", true), HiddenLine("outdated", "p", "i", false), NotRetiredLine("p", "i", "r", true), NotRetiredLine("p", "i", "r", false),
