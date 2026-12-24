@@ -434,7 +434,7 @@ func TestShortenedSearchLineKeepsTheLongerShownText(t *testing.T) {
 		hits = append(hits, recall.Hit{ID: weightID(i), Text: weightText(i), Project: "proj", Age: "2d", Score: 0.99 - float64(i)*0.01})
 	}
 	fire(t, "post-tool-use", map[string]any{"session_id": "S", "tool_name": "mcp__plugin_backsight_memory__memory_search",
-		"tool_response": []map[string]string{{"type": "text", "text": mcpSearchText(recall.Result{Hits: hits}, true, nil)}}})
+		"tool_response": []map[string]string{{"type": "text", "text": mcpSearchText(recall.Result{Hits: hits}, nil)}}})
 	st, _ := sessions(home).Load("S")
 	if st.ShownTexts[weightID(12)] != weightText(12) {
 		t.Errorf("hit 12's kept text replaced by its shortened line: %q", st.ShownTexts[weightID(12)])

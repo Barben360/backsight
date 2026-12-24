@@ -170,7 +170,7 @@ func TestCollapsedIDsOfEverySearchAreRemembered(t *testing.T) {
 	}
 	res := recall.Result{Hits: []recall.Hit{{ID: factID(4), Text: "other", Project: "proj", Age: "2d", Score: 0.9, SameFact: []string{factID(2), factID(3)}}}}
 	fire(t, "post-tool-use", map[string]any{"session_id": "S", "tool_name": "mcp__plugin_backsight_memory__memory_search",
-		"tool_response": []map[string]string{{"type": "text", "text": mcpSearchText(res, true, nil)}}})
+		"tool_response": []map[string]string{{"type": "text", "text": mcpSearchText(res, nil)}}})
 	for _, id := range []string{factID(2), factID(3)} {
 		if out := credit(id); out != collapsedRefusal(id, id, factID(4)) {
 			t.Errorf("after a second search: %s", out)
@@ -180,7 +180,7 @@ func TestCollapsedIDsOfEverySearchAreRemembered(t *testing.T) {
 	twin := factID(2)[:9] + "1111" + factID(2)[13:]
 	res.Hits[0].SameFact = []string{twin}
 	fire(t, "post-tool-use", map[string]any{"session_id": "S", "tool_name": "mcp__plugin_backsight_memory__memory_search",
-		"tool_response": []map[string]string{{"type": "text", "text": mcpSearchText(res, true, nil)}}})
+		"tool_response": []map[string]string{{"type": "text", "text": mcpSearchText(res, nil)}}})
 	if out := credit(factID(2)[:8]); !strings.Contains(out, "give more of its id") || strings.Contains(out, "has not arrived yet") {
 		t.Errorf("an ambiguous short id: %s", out)
 	}
@@ -309,7 +309,7 @@ func TestSearchShowsSkipTheCollapsedLine(t *testing.T) {
 		{ID: factID(1), Text: "first", Project: "billing", Age: "2d", Score: 0.9, SameFact: []string{factID(2)}},
 		{ID: factID(4), Text: "second", Project: "billing", Age: "3d", Score: 0.8, SameFact: []string{factID(5), factID(6)}},
 	}}
-	text := mcpSearchText(res, true, map[string]bool{factID(4): true})
+	text := mcpSearchText(res, map[string]bool{factID(4): true})
 	if !strings.Contains(text, "- #2 (already shown, "+factID(4)+", 0.80)"+sameFactLineOf(factID(5), factID(6))) {
 		t.Fatalf("answer:\n%s", text)
 	}

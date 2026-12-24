@@ -452,7 +452,8 @@ func newMCPServer(deps mcpDeps) *mcp.Server {
 				return errorResult(err.Error()), nil, nil
 			}
 			// before the search: these take no place in its limit
-			shown := deps.shownWhole(live, found)
+			events := sync.OnceValues(func() ([]feedback.Event, error) { return sessionJournal(deps.dirs, live.SessionID) })
+			shown := deps.shownWhole(live, found, events)
 			sec, eng := key.get()
 			res := searchMemory(ctx, deps.dirs, deps.home, deps.cfg, deps.tw, eng, live.Project, live.Cwd, a.Queries, a.Projects, a.Scope == "all", limit, minScore, shown)
 			if refused(res) && key.refresh(sec.APIKey) {
@@ -463,7 +464,11 @@ func newMCPServer(deps mcpDeps) *mcp.Server {
 			if deps.readOnly {
 				text = searchAnswer(res, shown, "") // no credit or citation asked of a harness's agent
 			} else {
-				text = mcpSearchText(res, deps.cfg.Feedback.Enabled, shown)
+				end := instructions.For(deps.cfg.Feedback.Enabled).SearchEnd
+				if len(res.Hits) > 0 && deps.firstSearchOfTurn(live, found, events) {
+					end = instructions.FollowUpAsk + "\n" + end
+				}
+				text = searchAnswer(res, shown, end)
 			}
 			failed := len(res.Hits) == 0 && !scopesOK(res)
 			if failed {
@@ -1037,8 +1042,6 @@ func scopeErrors(r recall.Result) string {
 	return strings.Join(errs, "; ")
 }
 
-// mcpSearchText is searchText with the ask to declare what the agent uses
-// (to cite it, when memory_credit is not offered).
 // unknownProjectsNote: the line naming the projects asked for that the
 // entity index does not know, with the closest names; empty when all are
 // known, or when the index lists no projects (missing or older index): it
@@ -1072,15 +1075,10 @@ func unknownProjectsNote(d paths.Dirs, projects []string) string {
 	return instructions.UnknownProjects(unknown, closest[:min(len(closest), 3)])
 }
 
-// mcpSearchText is memory_search's answer: past searchWholeRanks a hit is
+// searchAnswer is memory_search's answer: past searchWholeRanks a hit is
 // shortened, and the memories the call's context holds whole (shown,
-// shownWhole) come back as their id only.
-func mcpSearchText(r recall.Result, feedback bool, shown map[string]bool) string {
-	return searchAnswer(r, shown, instructions.For(feedback).SearchEnd)
-}
-
-// searchAnswer is memory_search's answer ending with end, a line after a
-// blank one ("": none).
+// shownWhole) come back as their id only. It ends with end, after a blank
+// line ("": none).
 func searchAnswer(r recall.Result, shown map[string]bool, end string) string {
 	if len(r.Hits) == 0 {
 		return "nothing in memory\n"
@@ -1099,8 +1097,9 @@ func searchAnswer(r recall.Result, shown map[string]bool, end string) string {
 // searchWholeRanks). None unless the call is certainly the session's own
 // (ownSession) and no subagent of it is running (its calls reach this
 // server too, and the server cannot tell them apart); none when the
-// journal or the state cannot be read: every hit is then whole.
-func (d mcpDeps) shownWhole(live session.Live, found string) map[string]bool {
+// journal or the state cannot be read: every hit is then whole. journal
+// reads the session's journal.
+func (d mcpDeps) shownWhole(live session.Live, found string, journal func() ([]feedback.Event, error)) map[string]bool {
 	if !ownSession(found) || !session.ValidID(live.SessionID) {
 		return nil
 	}
@@ -1108,7 +1107,7 @@ func (d mcpDeps) shownWhole(live session.Live, found string) map[string]bool {
 	if err != nil || len(st.Seen) == 0 || subagentsRunning(st, now()) {
 		return nil
 	}
-	events, err := sessionJournal(d.dirs, live.SessionID)
+	events, err := journal()
 	if err != nil {
 		return nil
 	}

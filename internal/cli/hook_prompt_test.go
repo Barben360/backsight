@@ -616,7 +616,7 @@ func TestPostToolUseJournalsSearchAndReadShows(t *testing.T) {
 		{ID: "2d4c2a52-0000-4000-8000-000000000003", Text: "third", Project: "billing", Age: "4d", Score: 0.7},
 	}}
 	fire(t, "post-tool-use", map[string]any{"session_id": "s1", "prompt_id": "p-1", "agent_id": "a7", "tool_name": "mcp__plugin_backsight_memory__memory_search",
-		"tool_response": []map[string]string{{"type": "text", "text": mcpSearchText(res, true, nil)}}})
+		"tool_response": []map[string]string{{"type": "text", "text": mcpSearchText(res, nil)}}})
 	fire(t, "post-tool-use", map[string]any{"session_id": "s1", "prompt_id": "p-1", "tool_name": "mcp__plugin_backsight_memory__memory_read",
 		"tool_input": map[string]string{"id": "1c4c2a52-0000-4000-8000-000000000002"}, "tool_response": "second"})
 	shows := eventsOf(journalEvents(t, home), "shows")
@@ -710,7 +710,7 @@ func TestPostToolUseJournalsTheCredit(t *testing.T) {
 	full := "0b4c2a52-0000-4000-8000-000000000001"
 	res := recall.Result{Hits: []recall.Hit{{ID: full, Text: "first", Project: "billing", Age: "2d", Score: 0.9}}}
 	fire(t, "post-tool-use", map[string]any{"session_id": "s1", "prompt_id": "p-1", "agent_id": "a7", "tool_name": "mcp__plugin_backsight_memory__memory_search",
-		"tool_response": []map[string]string{{"type": "text", "text": mcpSearchText(res, true, nil)}}})
+		"tool_response": []map[string]string{{"type": "text", "text": mcpSearchText(res, nil)}}})
 	credit := func(prompt string, input map[string]any, response string) {
 		fire(t, "post-tool-use", map[string]any{"session_id": "s1", "prompt_id": prompt, "agent_id": "a7", "tool_name": "mcp__plugin_backsight_memory__memory_credit",
 			"tool_input": input, "tool_response": []map[string]string{{"type": "text", "text": response}}})
@@ -746,7 +746,7 @@ func TestVerdictCreditIsJournaled(t *testing.T) {
 	full := "0b4c2a52-0000-4000-8000-000000000001"
 	res := recall.Result{Hits: []recall.Hit{{ID: full, Text: "first", Project: "billing", Age: "2d", Score: 0.9}}}
 	fire(t, "post-tool-use", map[string]any{"session_id": "s1", "prompt_id": "p-1", "tool_name": "mcp__plugin_backsight_memory__memory_search",
-		"tool_response": []map[string]string{{"type": "text", "text": mcpSearchText(res, true, nil)}}})
+		"tool_response": []map[string]string{{"type": "text", "text": mcpSearchText(res, nil)}}})
 	credit := func(verdict, response string) {
 		fire(t, "post-tool-use", map[string]any{"session_id": "s1", "prompt_id": "p-2", "tool_name": "mcp__plugin_backsight_memory__memory_credit",
 			"tool_input":    map[string]any{"ids": []string{"0b4c2a52"}, "verdict": verdict, "correction": "Billing runs PostgreSQL 16.", "evidence": "psql printed 16.4"},

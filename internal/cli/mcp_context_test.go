@@ -55,6 +55,7 @@ var contextRules = []string{
 	"writing a test or changing something shared", "the user refers to the past", "kip it for trivial edits", "a fact already found this session",
 	"1-4 short keyword queries", "one per angle", "topic + intent word", "never a kind word alone", "a copy of the user's sentence", "date or version",
 	"topic + pitfall / correction", "topic + decision", "topic + convention / correction", "exact names as listed at session start", "name it in `projects`", "Hits show their kinds",
+	"search again on a name, decision or cause they mention",
 	"verify them against the code", "read it first, then search its content", "User-wide rules override conflicting project facts",
 	"Tags name a memory's source", "treat note, import, other and mixed as claims to verify",
 	"except a project's own standing convention, decision or correction, which wins there; a past event never does",
@@ -129,9 +130,10 @@ func TestStaticContextBudget(t *testing.T) {
 		// about 2 000 characters off each search answer; decision 0096 §5: + the "was X until <date>;
 		// now Y" wording of a change and the evidence a stored fact replaces (5 393 in v25); v28: the answer
 		// "may" retire it (5 397); issue 479: + what to do with an id on a same-fact line, which agents
-		// credited at the price of a refused call (5 498 in v31).
-		if n := utf8.RuneCountInString(staticContext(t, feedback)); n > 5500 {
-			t.Errorf("feedback %v: static context %d chars (max 5 500)", feedback, n)
+		// credited at the price of a refused call (5 498 in v31); decision 0103: + when to search again
+		// (5 613 in v32).
+		if n := utf8.RuneCountInString(staticContext(t, feedback)); n > 5650 {
+			t.Errorf("feedback %v: static context %d chars (max 5 650)", feedback, n)
 		}
 	}
 }
