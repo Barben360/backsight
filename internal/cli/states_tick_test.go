@@ -319,9 +319,9 @@ func TestTickStatesCheckRunsEverySixHoursAndAfterABriefingRefresh(t *testing.T) 
 }
 
 // jobs tick retires state memories only: a plan-only memory GitHub
-// settled is listed (record, tick line, doctor) and left live, until plans
-// are hand-checked too (issue 368); memory states --retire, which the
-// user runs after reading the list, still retires it, journaled as a plan.
+// settled is listed (record, tick line, doctor) and left live (ruled on
+// issue 368); memory states --retire, which the user runs after reading
+// the list, still retires it, journaled as a plan.
 func TestTickStatesCheckListsASettledPlanWithoutRetiringIt(t *testing.T) {
 	home := devInstall(t, true)
 	pointAt(t, home, fakeHindsight(t))
