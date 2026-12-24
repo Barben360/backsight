@@ -451,14 +451,16 @@ func newMCPServer(deps mcpDeps) *mcp.Server {
 			if err := deps.readOnlyRefusal(live.Cwd, a.Projects); err != nil {
 				return errorResult(err.Error()), nil, nil
 			}
+			// before the search: these take no place in its limit
+			shown := deps.shownWhole(live, found)
 			sec, eng := key.get()
-			res := searchMemory(ctx, deps.dirs, deps.home, deps.cfg, deps.tw, eng, live.Project, live.Cwd, a.Queries, a.Projects, a.Scope == "all", limit, minScore)
+			res := searchMemory(ctx, deps.dirs, deps.home, deps.cfg, deps.tw, eng, live.Project, live.Cwd, a.Queries, a.Projects, a.Scope == "all", limit, minScore, shown)
 			if refused(res) && key.refresh(sec.APIKey) {
 				_, eng = key.get()
-				res = searchMemory(ctx, deps.dirs, deps.home, deps.cfg, deps.tw, eng, live.Project, live.Cwd, a.Queries, a.Projects, a.Scope == "all", limit, minScore)
+				res = searchMemory(ctx, deps.dirs, deps.home, deps.cfg, deps.tw, eng, live.Project, live.Cwd, a.Queries, a.Projects, a.Scope == "all", limit, minScore, shown)
 			}
 			var text string
-			if shown := deps.shownWhole(live, found); deps.readOnly {
+			if deps.readOnly {
 				text = searchAnswer(res, shown, "") // no credit or citation asked of a harness's agent
 			} else {
 				text = mcpSearchText(res, deps.cfg.Feedback.Enabled, shown)

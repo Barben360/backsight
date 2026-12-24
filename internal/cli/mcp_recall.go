@@ -35,7 +35,7 @@ func (d mcpDeps) journalRecall(live session.Live, found string, res recall.Resul
 			ScoreWithoutBoost: scoreWithoutBoost(h), Source: feedback.JoinSources(h.Sources), Kinds: feedback.JoinKinds(h.ShownKinds)})
 		switch {
 		case h.RankWithoutBoost != 0:
-			setChanged = setChanged || h.RankWithoutBoost > len(res.Hits)
+			setChanged = setChanged || h.RankWithoutBoost > res.CutWithoutBoost
 			orderChanged = orderChanged || h.RankWithoutBoost != i+1
 		case h.Boost != 0: // only the boost let it in
 			setChanged = true
