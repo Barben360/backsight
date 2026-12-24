@@ -494,3 +494,29 @@ func TestSearchFlagsASetTheBoostChangedAmongRepeats(t *testing.T) {
 		t.Errorf("items %+v, flags %v", last.Items, last.Flags)
 	}
 }
+
+// Repeats dropped past the cap shift no rank: with a ledger that boosts
+// none of the hits, the search is flagged as changed by nothing, and each
+// hit's place without the boost is its own.
+func TestSearchFlagsNothingWhenRepeatsAreDroppedWithoutABoost(t *testing.T) {
+	cs, home := creditSession(t)
+	weightHits(3, nil)
+	searchAsHook(t, cs, "S") // 1 to 3 shown whole
+	weightHits(6, nil)
+	at := time.Now().UTC().Format(time.RFC3339Nano)
+	writeLedger(t, home, `{"schema":1,"watermark":"`+at+`","memories":{"`+weightID(99)+`":{"shown":10,"credits":10,"credits_at":"`+at+`"}}}`)
+	out, isErr := call(t, cs, "memory_search", map[string]any{"queries": []string{"q"}, "scope": "all", "limit": 2})
+	if isErr || !idOnly(hitLine(out, 2), 2, 2) || !whole(hitLine(out, 3), 4) || !whole(hitLine(out, 4), 5) || hitLine(out, 5) != "" {
+		t.Fatalf("two repeats of three, then two new hits: %v\n%s", isErr, out)
+	}
+	evs := recallEvents(t, home)
+	last := evs[len(evs)-1]
+	if len(last.Flags) != 0 {
+		t.Errorf("no boost, flags %v", last.Flags)
+	}
+	for _, it := range last.Items {
+		if it.RankWithoutBoost != it.Rank {
+			t.Errorf("%s: rank %d, without the boost %d", it.ID, it.Rank, it.RankWithoutBoost)
+		}
+	}
+}

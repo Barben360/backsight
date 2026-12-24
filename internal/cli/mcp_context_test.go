@@ -59,7 +59,7 @@ var contextRules = []string{
 	"verify them against the code", "read it first, then search its content", "User-wide rules override conflicting project facts",
 	"Tags name a memory's source", "treat note, import, other and mixed as claims to verify",
 	"except a project's own standing convention, decision or correction, which wins there; a past event never does",
-	"auto (current project", "default 20", "relevance floor",
+	"auto (current project", "most new memories returned (default 20)", "relevance floor",
 	// what to store, and how
 	"Store decisions, corrections, conventions, pitfalls and lessons", "decision, correction, convention, pitfall, state or lesson",
 	"one durable fact per call", "split a fact that covers two topics", "1-3 sentences: the fact, why, absolute dates", `never "today"`, "exact identifiers",
@@ -131,7 +131,7 @@ func TestStaticContextBudget(t *testing.T) {
 		// now Y" wording of a change and the evidence a stored fact replaces (5 393 in v25); v28: the answer
 		// "may" retire it (5 397); issue 479: + what to do with an id on a same-fact line, which agents
 		// credited at the price of a refused call (5 498 in v31); decision 0103: + when to search again
-		// (5 613 in v32).
+		// (5 617 in v32).
 		if n := utf8.RuneCountInString(staticContext(t, feedback)); n > 5650 {
 			t.Errorf("feedback %v: static context %d chars (max 5 650)", feedback, n)
 		}

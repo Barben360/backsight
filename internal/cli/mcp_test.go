@@ -2113,3 +2113,24 @@ func TestNoFollowUpLineWithFeedbackOff(t *testing.T) {
 func mcpSearchText(r recall.Result, shown map[string]bool) string {
 	return searchAnswer(r, shown, instructions.SearchCreditAsk)
 }
+
+// Only a search the journal will hold can be a turn's first: under a
+// session found by its id alone, or before the session's first prompt (a
+// pointer without a turn id), the next one would look like the first too.
+func TestFirstSearchNeedsAHookRecordAndATurn(t *testing.T) {
+	_, home := creditSession(t)
+	d := mcpDeps{dirs: pathsOf(home)}
+	d.cfg.Feedback.Enabled = true
+	none := func() ([]feedback.Event, error) { return nil, nil }
+	for _, c := range []struct {
+		turn, found string
+		want        bool
+	}{{"p-1", "record", true}, {"p-1", "call", true}, {"p-1", "session", false}, {"p-1", "unrecorded", false}, {"", "record", false}} {
+		if err := feedback.SetTurn(d.dirs.FeedbackDir(), "S", feedback.Turn{ID: c.turn, At: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		if got := d.firstSearchOfTurn(session.Live{SessionID: "S"}, c.found, none); got != c.want {
+			t.Errorf("turn %q, session found by %q: first %v, want %v", c.turn, c.found, got, c.want)
+		}
+	}
+}

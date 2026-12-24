@@ -343,6 +343,14 @@ func (e *Engine) Search(ctx context.Context, q Query) Result {
 	res.CutWithoutBoost = len(res.Hits)
 	if len(q.Shown) > 0 {
 		res.CutWithoutBoost = len(cutNew(plain, q.Limit, q.Shown))
+		// the places in that list, which drops repeats too
+		place := map[string]int{}
+		for i, h := range capRepeats(plain, q.Limit, q.Shown) {
+			place[h.ID] = i + 1
+		}
+		for i, h := range res.Hits {
+			res.Hits[i].RankWithoutBoost = place[h.ID]
+		}
 	}
 	if e.DateTiebreak > 0 {
 		res.Moved = moved(res.Hits)
@@ -358,18 +366,32 @@ func cutNew(hits []Hit, limit int, shown map[string]bool) []Hit {
 	if limit <= 0 {
 		return hits
 	}
-	var out []Hit
-	fresh, repeats := 0, 0
-	for _, h := range hits {
-		switch {
-		case fresh == limit:
-			return out
-		case !shown[h.ID]:
+	hits = capRepeats(hits, limit, shown)
+	fresh := 0
+	for i, h := range hits {
+		if fresh == limit {
+			return hits[:i]
+		}
+		if !shown[h.ID] {
 			fresh++
-		case repeats < limit:
+		}
+	}
+	return hits
+}
+
+// capRepeats is hits without those in shown past the limit-th; 0: all.
+func capRepeats(hits []Hit, limit int, shown map[string]bool) []Hit {
+	if limit <= 0 || len(shown) == 0 {
+		return hits
+	}
+	var out []Hit
+	repeats := 0
+	for _, h := range hits {
+		if shown[h.ID] {
+			if repeats == limit {
+				continue
+			}
 			repeats++
-		default:
-			continue
 		}
 		out = append(out, h)
 	}
