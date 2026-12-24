@@ -572,12 +572,19 @@ func TestReplayCountsSignChangesAndMovers(t *testing.T) {
 // Each journaled recall, prompt and gate show is ordered again under both
 // replayed ledgers: a larger weight (k) lifts m2 over b, which flips a
 // recall's and a gate's order, reorders a prompt that injected 4 (all
-// still injected: up to recall.prompt_hits_max, issue 328) and brings m2
+// still injected with recall.prompt_hits_max = 5, issue 328) and brings m2
 // into the top 5 of a 6-hit prompt. A recall without scores (an earlier
 // version) is not comparable, one with a score of 0 is; a failure show and
 // what a prompt recall's floor cut are not counted.
 func TestReplayCountsChangedRecalls(t *testing.T) {
 	home := isolate(t)
+	cfg := filepath.Join(home, "backsight", "config", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(cfg), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfg, []byte("[recall]\nprompt_hits_max = 5\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	at := logStart.Add(6 * time.Hour)
 	scored := func(pairs ...any) []feedback.Item {
 		var items []feedback.Item

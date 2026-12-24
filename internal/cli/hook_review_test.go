@@ -69,7 +69,12 @@ func TestPromptRecallCapsAndFloors(t *testing.T) {
 	}
 	items = append(items, `{"id":"low","text":"just below the floor","type":"observation","tags":["project:billing"],"scores":{"reranker":0.49}}`)
 	recallAnswer = "[" + strings.Join(items, ",") + "]"
-	c := prompt(t, home, "s1", strings.Repeat("Which PostgreSQL version does billing run? ", 12)).Specific.Context
+	question := strings.Repeat("Which PostgreSQL version does billing run? ", 12)
+	if c := prompt(t, home, "s0", question).Specific.Context; strings.Count(c, "short memory") != 3 {
+		t.Errorf("default: want the 3 best, no confident extra:\n%s", c)
+	}
+	appendConfig(t, home, "[recall]\nprompt_hits_max = 5")
+	c := prompt(t, home, "s1", question).Specific.Context
 	if n := strings.Count(c, "short memory"); n != 5 || strings.Contains(c, "short memory 3") || strings.Contains(c, "short memory 4") || strings.Contains(c, "just below the floor") {
 		t.Errorf("%d hits:\n%s", n, c)
 	}

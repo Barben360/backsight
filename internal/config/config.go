@@ -256,8 +256,9 @@ type Recall struct {
 	PromptHits     int     `toml:"prompt_hits" json:"prompt_hits"`
 	// PromptHitsMax: beyond PromptHits, up to this many memories on one
 	// prompt when each extra one's reranker score is at least
-	// PromptConfidentScore (issue 328). Below PromptHits it adds nothing
-	// (a config that raised prompt_hits stays valid).
+	// PromptConfidentScore (issue 328). At PromptHits (the default since
+	// issue 401) or below, it adds nothing (a config that raised
+	// prompt_hits stays valid).
 	PromptHitsMax        int     `toml:"prompt_hits_max" json:"prompt_hits_max"`
 	PromptConfidentScore float64 `toml:"prompt_confident_score" json:"prompt_confident_score"`
 	QueryChars           int     `toml:"query_chars" json:"query_chars"`
@@ -471,7 +472,7 @@ func Default(d paths.Dirs, home string) Config {
 		Projects:   Projects{Transverse: []string{".claude", filepath.Base(home)}},
 		Privacy:    Privacy{ExcludePaths: []string{}, SkipEntrypoints: DefaultSkipEntrypoints()},
 		Components: Components{Read: true, Write: true},
-		Recall: Recall{MinScore: 0.5, GlobalMinScore: 0.6, StoreSimilarMinScore: 0.8, StoreCorrectionMinScore: 0.6, PromptHits: 3, PromptHitsMax: 5, PromptConfidentScore: 0.8, QueryChars: 300, PromptChars: 1500, MinGap: 3,
+		Recall: Recall{MinScore: 0.5, GlobalMinScore: 0.6, StoreSimilarMinScore: 0.8, StoreCorrectionMinScore: 0.6, PromptHits: 3, PromptHitsMax: 3, PromptConfidentScore: 0.8, QueryChars: 300, PromptChars: 1500, MinGap: 3,
 			RecallMinChars: 60, ReminderMinChars: 40, QuietPrompts: 3, StickyMax: 3, StickyBypass: 0.97,
 			StickyWindowH: 24, ProjectBoost: 0.05, SessionBudgetChars: 6000, Briefing: "model", BriefingRefreshInterval: Hours(6),
 			DateTiebreak: 0.01, PromptSkipKinds: []string{}},
