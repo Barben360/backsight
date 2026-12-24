@@ -6,6 +6,7 @@ import (
 
 	"github.com/Barben360/backsight/internal/config"
 	"github.com/Barben360/backsight/internal/instructions"
+	"github.com/Barben360/backsight/internal/paths"
 	"github.com/Barben360/backsight/internal/recall"
 )
 
@@ -128,6 +129,21 @@ func TestSelectHitsAddsConfidentMemoriesUpToTheMax(t *testing.T) {
 	}, selectRecall(1500), keepAll)
 	if chosenIDs(got.Chosen) != "m1,m2,m3" || got.CutCount != 2 {
 		t.Fatalf("not confident: chosen %s, cut by count %d", chosenIDs(got.Chosen), got.CutCount)
+	}
+}
+
+// By default a prompt gets 3 memories, however confident the next ones are
+// (issue 401: the extra ones were used far less often); raising
+// prompt_hits_max alone brings the confident ones back.
+func TestSelectHitsStopsAtThreeByDefault(t *testing.T) {
+	hits := []recall.Hit{scored("m1", 0.99, "one"), scored("m2", 0.99, "two"), scored("m3", 0.99, "three"), scored("m4", 0.99, "four"), scored("m5", 0.7, "five")}
+	rc := config.Default(paths.Dirs{}, "/home/x").Recall
+	if got := selectHits(hits, rc, keepAll); chosenIDs(got.Chosen) != "m1,m2,m3" || got.CutCount != 2 {
+		t.Errorf("default: chosen %s, cut by count %d", chosenIDs(got.Chosen), got.CutCount)
+	}
+	rc.PromptHitsMax = 5
+	if got := selectHits(hits, rc, keepAll); chosenIDs(got.Chosen) != "m1,m2,m3,m4" || got.CutCount != 1 {
+		t.Errorf("prompt_hits_max = 5: chosen %s, cut by count %d", chosenIDs(got.Chosen), got.CutCount)
 	}
 }
 
