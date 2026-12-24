@@ -23,7 +23,8 @@ import (
 // memories GitHub contradicts, as an invalidation reversible with forget
 // --restore, never a purge, and lists the plan-only ones GitHub settled:
 // a plan is retired only by memory states --retire, which the user runs
-// after reading the list, until plans are hand-checked too (issue 368).
+// after reading the list (ruled on issue 368: each hand check found
+// plans wrongly listed).
 // With list it records them all.
 // The same run checks the briefing pages' open items (briefing_check.go,
 // decision 0096 §6). Never in a hook: the hooks make no GitHub call.
