@@ -1,0 +1,42 @@
+# harness/ — the spike harness (command record)
+
+These are the scripts that produced every run in `runs.json`. They are shipped
+as the command record for the fixtures (review finding M-C: the per-run command
+lines and config mutations must be inspectable). Paths inside are the spike
+machine's (`/tmp/vibe-spike`, stock venv at `/tmp/vibe-clean`); they are the
+actual scripts as run, not cleaned-up copies.
+
+- `fake_model.py` — deterministic fake OpenAI-compatible server (SSE, port
+  8899). Scenarios: `basic`, `search`, `tscall`, `call:<tool>` (calls
+  `tools.mcp_backsight.<tool>` via `run_typescript` with default arguments
+  `query`/`id`/`fact`/`ids` — note these include fields the probe's
+  `memory_search` schema does not declare), `nousage`, `mcp:<substr>`. Logs
+  every request body to `model-requests.jsonl`.
+- `probe_mcp.py` — probe MCP stdio server mirroring backsight's real four tools
+  (`memory_search`/`memory_read`/`memory_store`/`memory_credit`, each declaring
+  an optional `_backsight_session` string) plus `strict_tool` (schema without
+  the field) and `failing_tool` (returns a JSON-RPC error). Logs every incoming
+  message plus its own process env/getcwd/pid to `mcp-messages.jsonl`.
+- `run.sh <name> <scenario> <policy> [hooks-variant]` — one run: scrubs the
+  environment (`env -i`), sets `default_approval_policy` in the scratch
+  `config.toml` (sed) and passes `--approval-policy <policy>`, installs the
+  hooks variant, resets the fake-model counter, runs
+  `vibe -p … --output-dir out-<name>`.
+- `collect.sh <name> <scenario> [policy] [hooks-variant]` — runs one scenario
+  via `run.sh` and stashes every artifact (model requests, probe log, hook
+  captures, export, mutated config.toml/hooks.toml, effective config from
+  export.json, the run's own session folder).
+- `matrix.sh` — the 20-run re-record matrix (the exact invocation list).
+- `tap.sh <event>` — capture hook: copies the payload stdin and env to
+  `captures/<event>.<ts>.stdin.json` / `.env`.
+- `deny-once.sh <event> <marker-file> <answer>` — answers a deny once per run
+  (marker file), then allows; used by the deny-postagent variant.
+
+Config templates live in `../config/` (`config-base.toml`, `config-keys.toml`,
+`hooks-default.toml`, `hooks-variants/`); the real injector hook is
+`../hooks/answers/inject_session.py`.
+
+Note: the scripts are verbatim as run — `matrix.sh` names the last two runs
+`share1`/`share2`; they are `proc1`/`proc2` in `runs.json` (renamed after
+review: the names implied a pool-sharing test, which these two separate CLI
+runs are not).

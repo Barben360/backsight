@@ -1,122 +1,193 @@
 {
  "approve-auto-keys": {
-  "policy": "auto-approve",
-  "session_id": "09d6f0bf-1758-28e8-bf96-4efb79db6d60",
-  "tools_keys": [
+  "config_template": "config/config-keys.toml",
+  "effective_config": "config/effective-approve-auto-keys.json",
+  "effective_tool_keys": [
    "backsight_memory_credit",
    "backsight_memory_read",
    "backsight_memory_search",
    "backsight_memory_store"
-  ]
+  ],
+  "hooks_variant": "default",
+  "policy": "auto-approve",
+  "run_config": "config/run-approve-auto-keys.toml",
+  "scenario": "call:memory_search",
+  "session_id": "09d6f0bf-1758-28e8-bf96-4efb79db6d60"
  },
  "approve-auto-nokeys": {
+  "config_template": "config/config-base.toml",
+  "effective_config": "config/effective-approve-auto-nokeys.json",
+  "effective_tool_keys": [],
+  "hooks_variant": "default",
   "policy": "auto-approve",
-  "session_id": "87dda4da-3248-a820-4644-4bd2f5a47abb",
-  "tools_keys": []
+  "run_config": "config/run-approve-auto-nokeys.toml",
+  "scenario": "call:memory_search",
+  "session_id": "87dda4da-3248-a820-4644-4bd2f5a47abb"
  },
  "approve-edits-keys": {
-  "policy": "accept-edits",
-  "session_id": "344cedf1-1a1b-1354-25c7-6849e91821ec",
-  "tools_keys": [
+  "config_template": "config/config-keys.toml",
+  "effective_config": "config/effective-approve-edits-keys.json",
+  "effective_tool_keys": [
    "backsight_memory_credit",
    "backsight_memory_read",
    "backsight_memory_search",
    "backsight_memory_store",
    "edit",
    "write_file"
-  ]
+  ],
+  "hooks_variant": "default",
+  "policy": "accept-edits",
+  "run_config": "config/run-approve-edits-keys.toml",
+  "scenario": "call:memory_search",
+  "session_id": "344cedf1-1a1b-1354-25c7-6849e91821ec"
  },
  "approve-edits-nokeys": {
-  "policy": "accept-edits",
-  "session_id": "4f1639c4-34c4-29e7-7dce-def39587c8eb",
-  "tools_keys": [
+  "config_template": "config/config-base.toml",
+  "effective_config": "config/effective-approve-edits-nokeys.json",
+  "effective_tool_keys": [
    "edit",
    "write_file"
-  ]
+  ],
+  "hooks_variant": "default",
+  "policy": "accept-edits",
+  "run_config": "config/run-approve-edits-nokeys.toml",
+  "scenario": "call:memory_search",
+  "session_id": "4f1639c4-34c4-29e7-7dce-def39587c8eb"
  },
  "basic": {
+  "config_template": "config/config-base.toml",
+  "effective_tool_keys": [],
+  "hooks_variant": "default",
   "policy": "auto-approve",
-  "session_id": "bcd64888-1c5b-4b27-ad73-82d228501201",
-  "tools_keys": []
+  "scenario": "basic",
+  "session_id": "bcd64888-1c5b-4b27-ad73-82d228501201"
  },
  "call-credit": {
+  "config_template": "config/config-base.toml",
+  "effective_tool_keys": [],
+  "hooks_variant": "default",
   "policy": "auto-approve",
-  "session_id": "546363d7-51df-ad15-97bd-46b70de95968",
-  "tools_keys": []
+  "scenario": "call:memory_credit",
+  "session_id": "546363d7-51df-ad15-97bd-46b70de95968"
  },
  "call-failing": {
+  "config_template": "config/config-base.toml",
+  "effective_tool_keys": [],
+  "hooks_variant": "default",
   "policy": "auto-approve",
-  "session_id": "0e501bb1-dbc3-b3f3-d079-13143e73e50e",
-  "tools_keys": []
+  "scenario": "call:failing_tool",
+  "session_id": "0e501bb1-dbc3-b3f3-d079-13143e73e50e"
  },
  "call-read": {
+  "config_template": "config/config-base.toml",
+  "effective_tool_keys": [],
+  "hooks_variant": "default",
   "policy": "auto-approve",
-  "session_id": "4625cd86-96ed-bb48-7777-936864613bbc",
-  "tools_keys": []
+  "scenario": "call:memory_read",
+  "session_id": "4625cd86-96ed-bb48-7777-936864613bbc"
  },
  "call-search": {
+  "config_template": "config/config-base.toml",
+  "effective_tool_keys": [],
+  "hooks_variant": "default",
   "policy": "auto-approve",
-  "session_id": "b5fe4525-642d-cfcf-8519-5de393360c44",
-  "tools_keys": []
+  "scenario": "call:memory_search",
+  "session_id": "b5fe4525-642d-cfcf-8519-5de393360c44"
  },
  "call-store": {
+  "config_template": "config/config-base.toml",
+  "effective_tool_keys": [],
+  "hooks_variant": "default",
   "policy": "auto-approve",
-  "session_id": "ea5eafdf-9ad9-2fe9-9c66-5910523ba027",
-  "tools_keys": []
+  "scenario": "call:memory_store",
+  "session_id": "ea5eafdf-9ad9-2fe9-9c66-5910523ba027"
  },
  "context": {
+  "config_template": "config/config-base.toml",
+  "effective_tool_keys": [],
+  "hooks_variant": "context",
   "policy": "auto-approve",
-  "session_id": "c640d579-b96a-01af-b3fe-d771c62e6c7f",
-  "tools_keys": []
+  "scenario": "basic",
+  "session_id": "c640d579-b96a-01af-b3fe-d771c62e6c7f"
  },
  "deny-postagent": {
+  "config_template": "config/config-base.toml",
+  "effective_tool_keys": [],
+  "hooks_variant": "deny-postagent",
   "policy": "auto-approve",
-  "session_id": "3af0475d-000e-9834-836a-b22705dbf227",
-  "tools_keys": []
+  "scenario": "basic",
+  "session_id": "3af0475d-000e-9834-836a-b22705dbf227"
  },
  "deny-pretool": {
+  "config_template": "config/config-base.toml",
+  "effective_tool_keys": [],
+  "hooks_variant": "deny-pretool",
   "policy": "auto-approve",
-  "session_id": "7d3d7e45-65ba-7c07-fd88-38ee44fdad18",
-  "tools_keys": []
+  "scenario": "call:memory_search",
+  "session_id": "7d3d7e45-65ba-7c07-fd88-38ee44fdad18"
  },
  "inject-real": {
+  "config_template": "config/config-base.toml",
+  "effective_tool_keys": [],
+  "hooks_variant": "inject-session",
   "policy": "auto-approve",
-  "session_id": "8c5097e5-d04e-a10b-ca71-c9fd3c85db12",
-  "tools_keys": []
+  "scenario": "call:memory_search",
+  "session_id": "8c5097e5-d04e-a10b-ca71-c9fd3c85db12"
  },
  "matcher": {
+  "config_template": "config/config-base.toml",
+  "effective_tool_keys": [],
+  "hooks_variant": "matcher",
   "policy": "auto-approve",
-  "session_id": "d383a6a3-51c2-8edd-8f72-35d7cfdc19a7",
-  "tools_keys": []
+  "scenario": "call:memory_search",
+  "session_id": "d383a6a3-51c2-8edd-8f72-35d7cfdc19a7"
  },
  "nousage": {
+  "config_template": "config/config-base.toml",
+  "effective_tool_keys": [],
+  "hooks_variant": "default",
   "policy": "auto-approve",
-  "session_id": "b4d95080-9c4e-2b8a-7d4c-35292cfddd89",
-  "tools_keys": []
+  "scenario": "nousage",
+  "session_id": "b4d95080-9c4e-2b8a-7d4c-35292cfddd89"
+ },
+ "proc1": {
+  "config_template": "config/config-base.toml",
+  "effective_tool_keys": [],
+  "hooks_variant": "default",
+  "policy": "auto-approve",
+  "scenario": "call:memory_search",
+  "session_id": "e1c8df4e-cb4a-9498-9cba-5d0a4ab85001"
+ },
+ "proc2": {
+  "config_template": "config/config-base.toml",
+  "effective_tool_keys": [],
+  "hooks_variant": "default",
+  "policy": "auto-approve",
+  "scenario": "call:memory_search",
+  "session_id": "be4ba09e-d77e-1b9b-aa88-01857cdff9d0"
  },
  "resume": {
-  "policy": null,
-  "session_id": "bcd64888-1c5b-4b27-ad73-82d228501201",
-  "tools_keys": []
+  "config_template": "config/config-base.toml",
+  "effective_tool_keys": [],
+  "hooks_variant": "default",
+  "policy": "auto-approve",
+  "scenario": "(vibe --resume <basic session id>)",
+  "session_id": "bcd64888-1c5b-4b27-ad73-82d228501201"
  },
  "search": {
+  "config_template": "config/config-base.toml",
+  "effective_tool_keys": [],
+  "hooks_variant": "default",
   "policy": "auto-approve",
-  "session_id": "ff76ee99-d1cb-85eb-4db6-2ac8637fecb1",
-  "tools_keys": []
- },
- "share1": {
-  "policy": "auto-approve",
-  "session_id": "e1c8df4e-cb4a-9498-9cba-5d0a4ab85001",
-  "tools_keys": []
- },
- "share2": {
-  "policy": "auto-approve",
-  "session_id": "be4ba09e-d77e-1b9b-aa88-01857cdff9d0",
-  "tools_keys": []
+  "scenario": "search",
+  "session_id": "ff76ee99-d1cb-85eb-4db6-2ac8637fecb1"
  },
  "strict-denied": {
+  "config_template": "config/config-base.toml",
+  "effective_tool_keys": [],
+  "hooks_variant": "strict-inject",
   "policy": "auto-approve",
-  "session_id": "86c733e7-3f89-e1bb-a27b-24a80d3c450b",
-  "tools_keys": []
+  "scenario": "call:strict_tool",
+  "session_id": "86c733e7-3f89-e1bb-a27b-24a80d3c450b"
  }
 }

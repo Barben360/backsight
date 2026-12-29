@@ -1,0 +1,36 @@
+active_model = "fake"
+enable_telemetry = false
+enable_update_checks = false
+enable_model_catalog = false
+enable_otel = false
+enable_connectors = false
+default_approval_policy = "auto-approve"
+
+[[providers]]
+name = "fake"
+api_base = "http://127.0.0.1:8899/v1"
+api_key_env_var = "FAKE_API_KEY"
+
+[models.fake]
+name = "fake-model"
+provider = "fake"
+alias = "fake"
+
+[[mcp_servers]]
+name = "backsight"
+transport = "stdio"
+command = "python3"
+args = ["/tmp/vibe-spike/probe_mcp.py"]
+
+
+[tools.backsight_memory_search]
+permission = "always"
+
+[tools.backsight_memory_read]
+permission = "always"
+
+[tools.backsight_memory_store]
+permission = "always"
+
+[tools.backsight_memory_credit]
+permission = "always"

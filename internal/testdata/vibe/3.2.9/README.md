@@ -12,53 +12,84 @@ issue #503, follow-up: #513.
 
 **Verbatim vs synthetic.** Everything under `hooks/` (payloads), `mcp/`,
 `model/` (except `system-prompt-sections.txt`, a derived outline), `session/`,
-`approvals/`, `matcher/`, `config/` and `runs.json` is a verbatim capture or a
-mechanical derivation (noted per file). Everything under `hooks/answers/` is
-**synthetic** — example answers backsight would give, plus the real injector
-script `inject_session.py` used by the `inject-real` run. Marker strings
-(`BRIEFING-MARKER-123`, `RECALL-MARKER-456`, `DENY-MARKER-789`,
-`CREDIT-MARKER-000`) are deliberate test markers, not real memory content.
-Session ids, turn ids and timestamps are the runs' own; `tester` is a scrubbed
-username; `runs.json` maps every run to its session id, policy and tool keys so
-cross-file references can be checked.
+`approvals/` (except `matrix.json`, derived), `config/` (captures and
+templates), `harness/` (the scripts as run) and `runs.json` is a verbatim
+capture or a mechanical derivation (noted per file in `fixture-index.json`).
+Everything under `hooks/answers/` is **synthetic** — example answers backsight
+would give, plus the real injector script `inject_session.py` used by the
+`inject-real` run. Marker strings (`BRIEFING-MARKER-123`, `RECALL-MARKER-456`,
+`DENY-MARKER-789`, `CREDIT-MARKER-000`) are deliberate test markers, not real
+memory content. Session ids, turn ids and timestamps are the runs' own;
+`tester` is a scrubbed username.
+
+**Attribution.** `fixture-index.json` maps every fixture file to the run(s) it
+was captured or derived from, with the verification method (payload session_id,
+content match, derived). `runs.json` maps every run to its session id, scenario,
+policy, hooks variant and config template so cross-file references can be
+checked.
 
 ## runs.json — the run manifest
 
-Each entry: session id, approval policy, effective `[tools.*]` keys. Use it to
-pair fixtures that must come from the same run (e.g. the identity pair:
-`mcp/tools-call.hook-injected-session.json`'s `_backsight_session` equals the
-`inject-real` session id).
+Each entry: `scenario` (the fake-model scenario), `policy` (approval policy),
+`hooks_variant` (which `config/hooks-variants/` set ran, or `default`),
+`config_template` (which `config/` template the run started from),
+`session_id`, and `effective_tool_keys` — **every** `[tools.*]` key in the run's
+effective config, policy defaults included (under `accept-edits` the policy
+itself sets `edit`/`write_file` to `always`, which is why
+`approve-edits-nokeys` lists them). This is a different scope from
+`approvals/matrix.json`'s `backsight_tools_keys`, which lists only the four
+`backsight_*` keys. The four matrix cells also carry `effective_config` and
+`run_config` pointers (see `config/`).
 
-## config/
+## config/ — templates and per-run records
 
-- `config-base.toml` — scratch `VIBE_HOME/config.toml`: `fake` provider, one
-  stdio MCP server named `backsight` (the probe, mirroring backsight's real four
-  tools plus `strict_tool` and `failing_tool`), telemetry/connectors off, no
-  `[tools.*]` keys.
-- `config-keys.toml` — the same plus `[tools.backsight_<tool>] permission =
-  "always"` for the four real tools.
-- `hooks-default.toml` — tap hooks, one `[[hooks]]` entry per event type.
-- `hooks-variants/` — the hook sets used by specific runs: `inject-session`
-  (real session-id injection), `strict-inject` (injects into `strict_tool`,
-  whose schema lacks the field), `matcher` (four matchers to observe the
-  grammar), `context` (additional_context markers), `deny-pretool`,
-  `deny-postagent`.
+- `config-base.toml` — **template**: scratch `VIBE_HOME/config.toml`: `fake`
+  provider, one stdio MCP server named `backsight` (the probe, mirroring
+  backsight's real four tools plus `strict_tool` and `failing_tool`),
+  telemetry/connectors off, no `[tools.*]` keys. `harness/run.sh` sets
+  `default_approval_policy` in a copy of this file per run (sed) and passes
+  `--approval-policy` on the command line — the template's own policy line is
+  not what a run used.
+- `config-keys.toml` — **template**: the same plus `[tools.backsight_<tool>]
+  permission = "always"` for the four real tools (line-exact: this file is
+  `config-base.toml` plus exactly those four tables).
+- `effective-<cell>.json` — the four approval cells' **effective configs**
+  (verbatim subsets of each run's `export.json`): what policy and `[tools.*]`
+  keys the run actually ran with.
+- `run-<cell>.toml` — the four cells' **mutated `config.toml`** after run.sh
+  set the policy (verbatim): the input each run actually read.
+- `hooks-default.toml` — template: tap hooks, one `[[hooks]]` entry per event
+  type (the `default` hooks variant).
+- `hooks-variants/` — templates: the hook sets named by `runs.json`'s
+  `hooks_variant`: `inject-session` (real session-id injection), `strict-inject`
+  (injects into `strict_tool`, whose schema lacks the field), `matcher` (four
+  matchers to observe the grammar), `context` (additional_context markers),
+  `deny-pretool`, `deny-postagent`.
+
+## harness/ — the command record
+
+The spike harness scripts as run (`fake_model.py`, `probe_mcp.py`, `run.sh`,
+`collect.sh`, `matrix.sh`, `tap.sh`, `deny-once.sh`) — see `harness/README.md`.
+`matrix.sh` is the exact invocation list of the 20 runs; `run.sh` shows the
+per-run environment scrub, policy mutation and `--approval-policy` flag.
 
 ## hooks/ — payloads received on stdin (verbatim)
 
 - `session_start.startup.json` / `session_start.resume.json` — **same session
-  id** (`bcd64888-…`, see `runs.json` → `resume`), `source` startup then resume
-  (`vibe --resume <id>` continues the same folder).
+  id** (`bcd64888-…`, see `runs.json` → `basic`/`resume`), `source` startup then
+  resume (`vibe --resume <id>` continues the same folder).
 - `pre_agent.json`, `pre_llm.json`, `post_llm.json`, `post_agent.json` — one turn
   of the `basic` run.
 - `pre_tool.mcp.json`, `post_tool.mcp.json` — an MCP call via `run_typescript`
   (`call-search` run): qualified `tool_name` `mcp_backsight.memory_search`,
   composite `tool_call_id`, no `turn_id`/`agent_name`.
+- `pre_tool.inject-real.json` — the `pre_tool` payload of the `inject-real` run
+  itself (the payload the real injector read).
 - `post_tool.failure.json` — `call-failing` run: `tool_status: "failure"`,
   `tool_error` set (the probe's `failing_tool` returns a JSON-RPC error).
 - `notification.approval_requested.json`, `notification.turn_completed.json` —
   `approve-edits-nokeys` run.
-- `session_end.json` — `reason: "exit"`.
+- `session_end.json` — `reason: "exit"` (`basic` run).
 
 ## hooks/answers/ — synthetic examples + the real injector
 
@@ -68,26 +99,36 @@ pair fixtures that must come from the same run (e.g. the identity pair:
 - `inject_session.py` — the **real** pre_tool hook used by the `inject-real`
   run: reads the payload, answers `tool_input` = original args +
   `_backsight_session` = payload's `session_id`. The evidence pair:
-  `mcp/tools-call.hook-injected-session.json` (server received the real id) and
-  `runs.json` → `inject-real`.
+  `mcp/tools-call.hook-injected-session.json` (server received the real id),
+  `hooks/pre_tool.inject-real.json` (the payload it read) and `runs.json` →
+  `inject-real`.
 
 ## mcp/ — what the probe server saw (verbatim)
 
 - `initialize.json` — `clientInfo` `mistral-vibe 3.2.9`, protocol `2025-11-25`.
 - `tools-call.no-meta.json` — a stdio `tools/call` with **no `_meta`** (keys:
-  `id`, `jsonrpc`, `method`, `params` only).
+  `id`, `jsonrpc`, `method`, `params` only). Its arguments also show that
+  **model-originated calls are not schema-validated**: `fact`/`id`/`ids` are not
+  declared in the probe's `memory_search` schema (`query` + `_backsight_session`
+  only), yet the call reached the server and succeeded (the model-side result is
+  in `model/messages-model-extra-args.json`). The identical call appears in
+  several runs — see `fixture-index.json`.
 - `tools-call.hook-injected-session.json` — the same call after the real
   injector ran: `_backsight_session` inside `params.arguments`, equal to the
   run's session id.
-- `process-env.json` — server process: 4 env vars (allowlist; no `VIBE_HOME`, no
-  session variable), `getcwd` = the session workspace.
-- `process-pids.json` — two consecutive CLI runs, two pids (new process per run).
+- `process-env.json` — server process at start: 4 env vars (allowlist; no
+  `VIBE_HOME`, no session variable), `getcwd` = the session workspace
+  (`call-search` run; every run logs its own at start).
+- `process-pids.json` — two **separate** CLI runs (`proc1`/`proc2`), two pids:
+  a new server process per CLI run. This does not exercise cross-session
+  process sharing within one app server (source-only, `LH/vibe/_mcp_pool.py`).
 - `lazy-start-note.txt` — demand-driven server start, with the evidence per run
   type (and one earlier observation explicitly marked not re-fixtured).
 - `descriptors.json` — descriptor cache entry (`logs/mcp-descriptors/unified/v2/`),
   naming version `mistral.vibe.mcp-naming/v1`, annotations preserved.
-- `tool-groups.json` — the runtime's journal declaration of the server's tools:
-  group `mcp_backsight`, each tool `exposure: "programmatic"`.
+- `tool-groups.json` — the runtime's journal declaration of the server's tools
+  (derived from the `basic` session journal): group `mcp_backsight`, each tool
+  `exposure: "programmatic"`.
 
 ## model/ — what the fake model was sent (verbatim unless noted)
 
@@ -104,34 +145,51 @@ pair fixtures that must come from the same run (e.g. the identity pair:
   `experimental_local_runtime_session_api: true`, `mcp_servers`, …), from the
   run's `export.json`.
 - `search-result.txt` — `search_tool_functions` discovering the probe's tools as
-  `mcp_backsight.memory_*`.
+  `mcp_backsight.memory_*` (`search` run).
 - `messages-context.json` — the user message carrying both hook contexts, in the
   observed order (prompt, pre_agent context, session_start context).
-- `messages-post-agent-deny.json` — the full message list of the request after a
-  post_agent deny: the retry user message and the assistant's next answer.
+- `messages-post-agent-deny.json` — the **full, untruncated** message list of the
+  request made after a `post_agent` deny (`deny-postagent` run): system, the
+  prompt, and the injected retry user message. The rejected assistant answer is
+  **not** re-sent in this list (the deny rejects the completion); the model's
+  next answer is evidenced by `post-agent-deny-stdout.txt`.
+- `post-agent-deny-stdout.txt` — the `deny-postagent` run's stdout: only the
+  final answer ("hello from the fake model (request 1)" — the fake model's
+  counter is 0-based, so this is its second answer; the first was rejected by
+  the deny and never printed).
+- `messages-model-extra-args.json` — the full message list of the request after
+  a model-originated call carrying undeclared arguments (`call-search` run):
+  the assistant's `run_typescript` call and the **successful** tool result
+  ("probe result for memory_search"), proving model-originated arguments bypass
+  strict schema validation (only hook rewrites are strictly re-validated).
 - `tool-result-denied-approval.txt` / `tool-result-allowed.txt` — the model-side
-  view of the approvals matrix cells (see `approvals/matrix.json`).
+  view of the approvals matrix cells (`approve-edits-nokeys` /
+  `approve-edits-keys`; see `approvals/matrix.json`).
 - `tool-result-pre-tool-deny.txt` — a pre_tool deny reaching the model.
 - `tool-result-strict-validation.txt` — the runtime's strict re-validation
-  refusal when a hook injects a field the tool's schema does not declare
+  refusal when a **hook** injects a field the tool's schema does not declare
   (`strict-denied` run; the probe never received the call).
 - `version.txt` — `vibe --version` output (`vibe 3.2.9`).
 
 ## session/ — one whole session folder (verbatim, locks excluded)
 
-The `basic` run's `$VIBE_HOME/logs/session/unified/<id>/`, complete: `CURRENT`,
-`meta.json`, `journal/` (hash-chained records incl. `core_input` with
-`checkpoint_capabilities` and `checkpoint_system_instructions`), `generations/`
-(checkpoint, runtime-state, projection-state, manifest), `chunks/`
-(content-addressed), `listing-summary.json`. `layout.txt` lists every file.
-Block 6 parses this folder.
+The `basic` run's `$VIBE_HOME/logs/session/unified/<id>/` (session `bcd64888-…`,
+also continued by `resume`), complete: 19 store files + `layout.txt` (20
+entries): `CURRENT`, `meta.json`, `journal/` (hash-chained records incl.
+`core_input` with `checkpoint_capabilities` and `checkpoint_system_instructions`),
+`generations/` (checkpoint, runtime-state, projection-state, manifest),
+`chunks/` (content-addressed), `listing-summary.json`. `layout.txt` lists every
+file. Block 6 parses this folder.
 
 ## approvals/ — the isolated 2×2 (verbatim + derived)
 
-- `matrix.json` — per cell: policy, the backsight `[tools.*]` keys present,
-  whether the call reached the server, the CLI's stderr, the session id. Under
-  `accept-edits`: denied without keys, allowed with; under `auto-approve`:
-  allowed either way.
+- `matrix.json` — **derived** from the four cells' probe logs, stderr and
+  effective configs: per cell, policy, the backsight `[tools.*]` keys present
+  (`backsight_tools_keys` — only the four backsight keys, a different scope from
+  `runs.json`'s `effective_tool_keys`), whether the call reached the server, the
+  CLI's stderr, the session id. Under `accept-edits`: denied without keys,
+  allowed with; under `auto-approve`: allowed either way. The cells' effective
+  configs and mutated configs are in `config/`.
 - `headless-denied.stderr.txt` — the CLI's denial line (`approve-edits-nokeys`).
 
 ## matcher/ — the observed match grammar (derived from verbatim captures)
@@ -139,4 +197,5 @@ Block 6 parses this folder.
 - `results.json` — for the `matcher` run (a `memory_search` call): glob
   `mcp_backsight.*` fired; `re:memory_search|memory_read` fired (plain `|`
   alternation); `re:mcp_backsight\.memory_search` fired (escaped dot);
-  `nomatch` did not fire.
+  `nomatch` did not fire. Case-insensitivity of the glob dialect is
+  source-only (`LH/vibe/_hook_matcher.py`), not exercised by these fixtures.
