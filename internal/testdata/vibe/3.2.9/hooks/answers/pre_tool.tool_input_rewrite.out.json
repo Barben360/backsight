@@ -1,7 +1,7 @@
 {
  "hook_specific_output": {
   "tool_input": {
-   "_backsight_session": "HOOK-SESSION-999",
+   "_backsight_session": "<payload session_id>",
    "query": "spike"
   }
  }

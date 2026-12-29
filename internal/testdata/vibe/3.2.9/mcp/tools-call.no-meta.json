@@ -4,6 +4,11 @@
  "method": "tools/call",
  "params": {
   "arguments": {
+   "fact": "spike fact",
+   "id": "mem-1",
+   "ids": [
+    "mem-1"
+   ],
    "query": "spike"
   },
   "name": "memory_search"

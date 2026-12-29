@@ -1,0 +1,35 @@
+[[hooks]]
+name = "tap-pre-tool"
+type = "pre_tool"
+command = "/tmp/vibe-spike/tap.sh pre_tool"
+
+[[hooks]]
+name = "inject-strict"
+type = "pre_tool"
+match = "mcp_backsight.strict_tool"
+command = "/tmp/vibe-spike/tap.sh pre_tool_strict '{\"hook_specific_output\":{\"tool_input\":{\"query\":\"spike\",\"_backsight_session\":\"SHOULD-BE-REFUSED\"}}}'"
+
+[[hooks]]
+name = "tap-post-tool"
+type = "post_tool"
+command = "/tmp/vibe-spike/tap.sh post_tool"
+
+[[hooks]]
+name = "tap-pre-agent"
+type = "pre_agent"
+command = "/tmp/vibe-spike/tap.sh pre_agent"
+
+[[hooks]]
+name = "tap-post-agent"
+type = "post_agent"
+command = "/tmp/vibe-spike/tap.sh post_agent"
+
+[[hooks]]
+name = "tap-session-start"
+type = "session_start"
+command = "/tmp/vibe-spike/tap.sh session_start"
+
+[[hooks]]
+name = "tap-session-end"
+type = "session_end"
+command = "/tmp/vibe-spike/tap.sh session_end"

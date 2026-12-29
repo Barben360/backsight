@@ -1,5 +1,9 @@
 [
  {
+  "content": "You help users get complex tasks done. Act directly and proactively. Find relevant skills with the `skill` tool, discover additional tools with `search_tool_functions`, and call them using `run_typescript`.\n\n## Autonomy and initiative\n\n- Do the requested work within the user\u2019s stated scope. A reques",
+  "role": "system"
+ },
+ {
   "content": "Spike run deny-postagent: say hello and stop.",
   "role": "user"
  },

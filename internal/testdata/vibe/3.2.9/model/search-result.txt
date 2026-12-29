@@ -1,15 +1,17 @@
 ---
 mode: best_match
-relevantFunctionCount: 2
-relatedFunctionCount: 2
+relevantFunctionCount: 4
+relatedFunctionCount: 4
 relatedConnectorCount: 1
 relevantConnectorNoticeCount: 1
 ---
 
 # Best Matching Tool Candidates
 
-1. mcp_backsight.memory_store - 29.2
-2. mcp_backsight.memory_search - 19.6
+1. mcp_backsight.memory_store - 28.2
+2. mcp_backsight.memory_search - 18.2
+3. mcp_backsight.memory_read - 6.8
+4. mcp_backsight.memory_credit - 6.7
 
 # Connector Guidance
 

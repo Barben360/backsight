@@ -1,0 +1,30 @@
+[[hooks]]
+name = "tap-post-agent"
+type = "post_agent"
+command = "/tmp/vibe-spike/tap.sh post_agent"
+
+[[hooks]]
+name = "deny-credit"
+type = "post_agent"
+match = "main"
+command = "/tmp/vibe-spike/deny-once.sh post_agent_deny /tmp/vibe-spike/deny-postagent.marker '{\"decision\":\"deny\",\"reason\":\"CREDIT-MARKER-000: call memory_credit before ending\"}'"
+
+[[hooks]]
+name = "tap-pre-agent"
+type = "pre_agent"
+command = "/tmp/vibe-spike/tap.sh pre_agent"
+
+[[hooks]]
+name = "tap-session-start"
+type = "session_start"
+command = "/tmp/vibe-spike/tap.sh session_start"
+
+[[hooks]]
+name = "tap-session-end"
+type = "session_end"
+command = "/tmp/vibe-spike/tap.sh session_end"
+
+[[hooks]]
+name = "tap-notification"
+type = "notification"
+command = "/tmp/vibe-spike/tap.sh notification"

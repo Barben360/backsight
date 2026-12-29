@@ -4,7 +4,12 @@
  "method": "tools/call",
  "params": {
   "arguments": {
-   "_backsight_session": "HOOK-SESSION-999",
+   "_backsight_session": "8c5097e5-d04e-a10b-ca71-c9fd3c85db12",
+   "fact": "spike fact",
+   "id": "mem-1",
+   "ids": [
+    "mem-1"
+   ],
    "query": "spike"
   },
   "name": "memory_search"

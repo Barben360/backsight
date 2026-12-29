@@ -6,6 +6,57 @@
   "name": "mcp_backsight",
   "tools": [
    {
+    "description": "Always fails (probe)",
+    "exposure": "programmatic",
+    "input_schema": {
+     "properties": {
+      "_backsight_session": {
+       "type": "string"
+      }
+     },
+     "type": "object"
+    },
+    "name": "failing_tool",
+    "output_schema": null
+   },
+   {
+    "description": "Credit memories (probe)",
+    "exposure": "programmatic",
+    "input_schema": {
+     "properties": {
+      "_backsight_session": {
+       "type": "string"
+      },
+      "ids": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      }
+     },
+     "type": "object"
+    },
+    "name": "memory_credit",
+    "output_schema": null
+   },
+   {
+    "description": "Read one memory (probe)",
+    "exposure": "programmatic",
+    "input_schema": {
+     "properties": {
+      "_backsight_session": {
+       "type": "string"
+      },
+      "id": {
+       "type": "string"
+      }
+     },
+     "type": "object"
+    },
+    "name": "memory_read",
+    "output_schema": null
+   },
+   {
     "description": "Search the memory (probe)",
     "exposure": "programmatic",
     "input_schema": {
@@ -27,6 +78,9 @@
     "exposure": "programmatic",
     "input_schema": {
      "properties": {
+      "_backsight_session": {
+       "type": "string"
+      },
       "fact": {
        "type": "string"
       }
@@ -37,13 +91,17 @@
     "output_schema": null
    },
    {
-    "description": "No annotations at all (probe)",
+    "description": "Schema WITHOUT the session field (probe)",
     "exposure": "programmatic",
     "input_schema": {
-     "properties": {},
+     "properties": {
+      "query": {
+       "type": "string"
+      }
+     },
      "type": "object"
     },
-    "name": "plain_tool",
+    "name": "strict_tool",
     "output_schema": null
    }
   ]
