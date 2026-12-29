@@ -1,7 +1,7 @@
 # 0104 — Mistral Vibe support: the same memory in Mistral Vibe as in Claude Code and Codex, on one server
 
 - **Date**: 2026-12-29
-- **Status**: proposed (the agent's, after the block-1 spike; the author's acceptance pending)
+- **Status**: proposed (the agent's, after the block-1 spike; the author's acceptance pending; D7 ruled by the author 2026-12-29)
 - **Decided by**: the agent, from spike C15 (`docs/spec/research/C15-vibe-spike.md`) and its fixtures (`internal/testdata/vibe/3.2.9/`); every fact cited there is marked observed or source. Epic: https://github.com/Barben360/backsight/issues/502; blocks: issues #503–#512.
 - **Amends**: SPEC §4 (the `harness:` tag comes from the client: `harness:vibe` beside `harness:claude-code` and `harness:codex`), §5 (the integration becomes one client of three), §6.2 (the Vibe event map, D3), §7 (the server's session per call, hook-injected for Vibe, D4), as 0085 did for Codex.
 
@@ -53,8 +53,8 @@ Setup writes `[tools.backsight_memory_search]`, `[tools.backsight_memory_read]`,
 ### D6 — Conversations
 Vibe sessions are read from the unified store under the recorded Vibe home, only once Vibe is wired (the Codex recording-consent ruling). Resume continues the same document (observed), a fork is a new document, a subagent's folder is its report (source). **The read path is block 6's to settle with fixtures**: parsing the journal + chunks + projection states, vs the `--output-dir` export, vs an app-server client — C15 §8 lists the layouts; the store format is versioned (`mistral.vibe.unified-session-store/v1`) and the reader must refuse unknown minors rather than misread.
 
-### D7 — Headless filtering: no reliable signal on 3.2.9, author's ruling requested
-No headless/entrypoint field is persisted in the store (C15 §8); the connection-level `entrypoint` and session-create `headless` flag are transient. **Proposal**: `privacy.skip_entrypoints` gains no Vibe pattern yet (nothing reliable to match); Vibe sessions are recorded like interactive ones; the fragile system-prompt-wording detector is not built; a request goes upstream for a persisted entrypoint field. **The privacy-first alternative** — refusing to record Vibe sessions until a signal exists — would gut the feature; the author rules. Either way the default and its migration are recorded here once ruled.
+### D7 — Headless filtering: record as interactive, follow-up issue for a signal
+No headless/entrypoint field is persisted in the store (C15 §8); the connection-level `entrypoint` and session-create `headless` flag are transient. **Ruled by the author (2026-12-29)**: Vibe sessions are **always recorded as if interactive**; `privacy.skip_entrypoints` gains no Vibe pattern yet (nothing reliable to match); the fragile system-prompt-wording detector is not built. Follow-up issue **#513** tracks finding a reliable signal — upstream request for a persisted entrypoint field, approval settlements recorded `by="headless"`, store minors — and defining the skip pattern and its migration when one exists. Block 6 records everything in the meantime.
 
 ### D8 — Minimum version
 **3.2.9** (latest stable on PyPI on 2026-12-29): every observed fact was recorded on it; older releases were not run. Setup and doctor refuse an older `vibe`.
@@ -71,7 +71,7 @@ Skills invoked `/backsight:<name>` (plugin-namespaced, Vibe's `/plugin:skill` sy
 - **Conversations** (block 6): the store fixtures (`session/`) parse; a resume pair is one document; an unknown store minor is refused, never misread.
 
 ## Blocks
-The epic's table (issues #503–#512) stands, with this decision as block 1's output together with C15 and the fixtures. Block 2 (client layer) can start now; blocks 3–6 run in parallel once it merges. Block 5 owns the upstream identity request (D4); block 6 owns the read-path spike (D6); D7 awaits the author's ruling before block 6 records anything headless.
+The epic's table (issues #503–#512) stands, with this decision as block 1's output together with C15 and the fixtures. Block 2 (client layer) can start now; blocks 3–6 run in parallel once it merges. Block 5 owns the upstream identity request (D4); block 6 owns the read-path spike (D6) and records everything per the ruled D7, with #513 tracking the headless-signal work.
 
 ## Out of scope
 - The `target` runtime (external `mistralai.vibe.harness`) and the ACP/desktop clients beyond what the CLI plugin model gives them.
