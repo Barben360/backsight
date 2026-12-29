@@ -1,0 +1,11 @@
+{
+ "id": 2,
+ "jsonrpc": "2.0",
+ "method": "tools/call",
+ "params": {
+  "arguments": {
+   "query": "spike"
+  },
+  "name": "memory_search"
+ }
+}

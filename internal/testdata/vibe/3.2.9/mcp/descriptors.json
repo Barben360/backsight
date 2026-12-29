@@ -1,0 +1,69 @@
+{
+ "descriptors": [
+  {
+   "annotations": {
+    "destructiveHint": null,
+    "idempotentHint": null,
+    "openWorldHint": null,
+    "readOnlyHint": true,
+    "title": null
+   },
+   "description": "Search the memory (probe)",
+   "inputSchema": {
+    "properties": {
+     "_backsight_session": {
+      "type": "string"
+     },
+     "query": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "meta": null,
+   "outputSchema": null,
+   "remoteName": "memory_search"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": null,
+    "openWorldHint": false,
+    "readOnlyHint": null,
+    "title": null
+   },
+   "description": "Store a fact (probe)",
+   "inputSchema": {
+    "properties": {
+     "fact": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "meta": null,
+   "outputSchema": null,
+   "remoteName": "memory_store"
+  },
+  {
+   "annotations": null,
+   "description": "No annotations at all (probe)",
+   "inputSchema": {
+    "properties": {},
+    "type": "object"
+   },
+   "meta": null,
+   "outputSchema": null,
+   "remoteName": "plain_tool"
+  }
+ ],
+ "discoveredAt": "2026-12-29T20:44:28.125718Z",
+ "key": {
+  "authorizationDescriptorRevision": "mcp-auth-descriptor:c3ef3af8b4faeedb:0",
+  "formatVersion": 2,
+  "namingVersion": "mistral.vibe.mcp-naming/v1",
+  "serverFingerprint": "c3ef3af8b4faeedbda90cae39ee3aa852f2f9936783d639d0e74e456bfdfc93c"
+ },
+ "lastUsedAt": "2026-12-29T20:44:49.845311Z",
+ "sourceName": "backsight"
+}

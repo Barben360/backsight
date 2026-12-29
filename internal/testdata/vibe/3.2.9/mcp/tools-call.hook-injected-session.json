@@ -1,0 +1,12 @@
+{
+ "id": 2,
+ "jsonrpc": "2.0",
+ "method": "tools/call",
+ "params": {
+  "arguments": {
+   "_backsight_session": "HOOK-SESSION-999",
+   "query": "spike"
+  },
+  "name": "memory_search"
+ }
+}

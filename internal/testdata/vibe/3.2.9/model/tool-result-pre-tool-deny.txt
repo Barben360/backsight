@@ -1,0 +1,4 @@
+run_typescript failed: {"name":"ToolError","message":"DENY-MARKER-789","stack":"ToolError: DENY-MARKER-789\n    at __toolError (<anonymous>:214:12)\n    at __callTool (<anonymous>:366:40)\n    at tools.<computed>.<computed> [as memory_search] (<anonymous>:490:48)\n    at main (eval at <anonymous> (unknown source), <anonymous>:5:39)\n    at eval (eval at <anonymous> (unknown source), <anonymous>:12:14)\n    at <anonymous>:1032:7\n    at <anonymous>:1061:3","code":"tool_skipped","tool":"tools.mcp_backsight.memory_search"}
+
+Calls, in order:
+tools.mcp_backsight.memory_search 1: never started

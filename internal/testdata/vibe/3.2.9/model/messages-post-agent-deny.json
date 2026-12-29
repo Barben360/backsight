@@ -1,0 +1,10 @@
+[
+ {
+  "content": "Spike run deny-postagent: say hello and stop.",
+  "role": "user"
+ },
+ {
+  "content": "CREDIT-MARKER-000: call memory_credit before ending",
+  "role": "user"
+ }
+]
