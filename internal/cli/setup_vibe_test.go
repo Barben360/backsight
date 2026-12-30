@@ -156,6 +156,54 @@ func TestSetupWiresVibeAndUndoGivesItBack(t *testing.T) {
 	}
 }
 
+// setup --undo meeting a foreign plugin directory (the user's own plugin
+// now lives where backsight's was) says what unblocks — removing the
+// directory by hand — and offers no rerun no rerun can finish (review
+// round 2, residual NIT; the same wording as the two uninstalls).
+func TestSetupUndoForeignVibePluginDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the Vibe plugin's Windows form is not ruled yet")
+	}
+	home, steps := setupMachine(t)
+	withLLMKey(t, home)
+	steps.real["client install"] = true
+	withVibeRunner(t, "3.2.9")
+	vibeHome := filepath.Join(home, ".vibe")
+	code, out, errOut := run(t, "setup", "--answer", "provider=deepseek", "--answer", "tools=vibe", "--answer", "consent=yes", "--non-interactive", "--json")
+	if code != output.OK {
+		t.Fatalf("setup: exit %d\n%s\n%s", code, out, errOut)
+	}
+	pluginDir := filepath.Join(vibeHome, "plugins", "backsight")
+	if err := os.WriteFile(filepath.Join(pluginDir, "plugin.json"), []byte(`{"name":"mine","author":{"name":"me"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ = run(t, "setup", "--undo", "--json")
+	env := parseSetup(t, out)
+	if code != output.Partial || env.Error == nil ||
+		!strings.Contains(env.Error.Message, "remove that directory by hand") || env.Error.Resume != "" {
+		t.Errorf("exit %d %+v", code, env.Error)
+	}
+	// Nothing was removed: the directory and the approval keys stay for
+	// the hand removal, and the home stays recorded for the rerun.
+	if _, err := os.Stat(filepath.Join(pluginDir, "plugin.json")); err != nil {
+		t.Errorf("the foreign plugin directory was removed: %v", err)
+	}
+	if raw, err := os.ReadFile(filepath.Join(vibeHome, "config.toml")); err != nil || !strings.Contains(string(raw), "backsight") {
+		t.Errorf("the approval keys were removed before the hand removal: %v %s", err, raw)
+	}
+	rec, _ := setup.Load(pathsOf(home).SetupFile())
+	if rec == nil || !slices.Equal(rec.Undo.VibeHomes, []string{vibeHome}) {
+		t.Errorf("the record lost the home: %+v", rec)
+	}
+	// Once the directory is gone by hand, the rerun finishes.
+	if err := os.RemoveAll(pluginDir); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errOut := run(t, "setup", "--undo", "--json"); code != output.OK {
+		t.Errorf("rerun after the hand removal: exit %d %s %s", code, out, errOut)
+	}
+}
+
 // Both Vibe and Codex: each tool's install step runs after the retention,
 // and the verify step runs each tool's verify, one round trip.
 func TestSetupWiresVibeAndCodex(t *testing.T) {

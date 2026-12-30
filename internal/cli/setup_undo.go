@@ -73,6 +73,13 @@ func runSetupUndo(ctx context.Context, f setupFlags, force bool) (undoResult, er
 	fail := func(name string, err error) (undoResult, error) {
 		add(undoAction{Name: name, Status: "failed", Detail: errMessage(err)})
 		save()
+		var foreign harness.ForeignPluginError
+		if errors.As(err, &foreign) {
+			// No rerun can finish while the directory is not backsight's:
+			// say what unblocks instead of offering one (review round 2,
+			// residual NIT — the same wording as the two uninstalls).
+			return res, &output.Error{Code: output.Partial, Message: name + ": " + errMessage(err) + "; remove that directory by hand, then rerun"}
+		}
 		return res, &output.Error{Code: output.Partial, Message: name + ": " + errMessage(err), Resume: "backsight setup --undo"}
 	}
 	var lost []string
