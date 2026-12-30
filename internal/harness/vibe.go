@@ -23,7 +23,11 @@ import (
 //   - vibe_conversations.go: the conversation store (block 6,
 //     https://github.com/Barben360/backsight/issues/508; 0104 D6, D7);
 //   - vibe_texts.go: skills and user-facing strings (block 7,
-//     https://github.com/Barben360/backsight/issues/509; 0104 D9).
+//     https://github.com/Barben360/backsight/issues/509; 0104 D9);
+//   - vibe_doctor.go: what doctor reads beyond the installer's methods —
+//     the plugin enablement and the latest root session (block 8,
+//     https://github.com/Barben360/backsight/issues/510; 0104 D2, D3's
+//     doctor-observable rows).
 //
 // A block touches this file only to add a field, never to restructure it.
 //

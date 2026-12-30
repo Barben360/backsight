@@ -145,3 +145,72 @@ func TestApprovalKeysMissing(t *testing.T) {
 		t.Error("an invalid file accepted")
 	}
 }
+
+// PluginLists reads the two enablement lists, both present, one present,
+// neither, and refuses what is not a list of names.
+func TestPluginLists(t *testing.T) {
+	doc := []byte("enabled_plugins = [\"backsight\", \"other\"]\ndisabled_plugins = [\"third\"]\n")
+	enabled, disabled, err := PluginLists(doc)
+	if err != nil || len(enabled) != 2 || enabled[0] != "backsight" || len(disabled) != 1 || disabled[0] != "third" {
+		t.Errorf("both lists: %v %v %v", enabled, disabled, err)
+	}
+	enabled, disabled, err = PluginLists([]byte("disabled_plugins = [\"backsight\"]\n"))
+	if err != nil || len(enabled) != 0 || len(disabled) != 1 {
+		t.Errorf("one list: %v %v %v", enabled, disabled, err)
+	}
+	enabled, disabled, err = PluginLists(nil)
+	if err != nil || len(enabled) != 0 || len(disabled) != 0 {
+		t.Errorf("no lists: %v %v %v", enabled, disabled, err)
+	}
+	if _, _, err := PluginLists([]byte("enabled_plugins = \"backsight\"\n")); err == nil {
+		t.Error("a string where a list belongs accepted")
+	}
+	if _, _, err := PluginLists([]byte("enabled_plugins = [1]\n")); err == nil {
+		t.Error("a non-name entry accepted")
+	}
+	if _, _, err := PluginLists([]byte("not = [valid")); err == nil {
+		t.Error("an invalid file accepted")
+	}
+}
+
+// MCPServerNames lists the [[mcp_servers]] tables' names in file order,
+// and refuses a file whose mcp_servers is not an array of tables.
+func TestMCPServerNames(t *testing.T) {
+	doc := []byte("[[mcp_servers]]\nname = \"files\"\ncommand = \"npx\"\n\n[[mcp_servers]]\nname = \"backsight\"\ncommand = \"npx\"\n")
+	names, err := MCPServerNames(doc)
+	if err != nil || len(names) != 2 || names[0] != "files" || names[1] != "backsight" {
+		t.Errorf("two servers: %v %v", names, err)
+	}
+	if names, err := MCPServerNames(nil); err != nil || len(names) != 0 {
+		t.Errorf("no servers: %v %v", names, err)
+	}
+	if _, err := MCPServerNames([]byte("[mcp_servers.files]\ncommand = \"npx\"\n")); err == nil {
+		t.Error("a table where an array of tables belongs accepted")
+	}
+	if _, err := MCPServerNames([]byte("not = [valid")); err == nil {
+		t.Error("an invalid file accepted")
+	}
+}
+
+// NormalizeServerName is the wheel's rule: characters outside
+// [a-zA-Z0-9_-] become underscores, the ends are stripped of _ and -, and
+// the result is cut at 256 characters.
+func TestNormalizeServerName(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"backsight", "backsight"},
+		{"backsight!", "backsight"},
+		{"my server", "my_server"},
+		{"--backsight--", "backsight"},
+		{"Backsight", "Backsight"}, // case is kept: the tool names are case-sensitive
+		{"", ""},
+		{"___", ""},
+	} {
+		if got := NormalizeServerName(c.in); got != c.want {
+			t.Errorf("%q: got %q, want %q", c.in, got, c.want)
+		}
+	}
+	long := strings.Repeat("a", 300)
+	if got := NormalizeServerName(long); len(got) != 256 {
+		t.Errorf("a long name: %d characters, want 256", len(got))
+	}
+}

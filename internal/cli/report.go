@@ -82,7 +82,7 @@ func newReportCmd(e *env) *cobra.Command {
 backsight errors, redacted: no memory text, prompt, transcript, secret
 (secrets.toml and the server's .env included) or server answer; your home
 shows as ~, backsight's directories outside it as <data>, <config>,
-<state>, <bin> and <backups> (and a Codex home outside it as <codex>), your user, machine, bank and remote
+<state>, <bin> and <backups> (and a Codex or Mistral Vibe home outside it as <codex> or <vibe>), your user, machine, bank and remote
 server hosts (backsight's and an older Hindsight install's) as <user>, <host>,
 <bank> and <server>, git remotes (whole, scp form, without host, owner)
 as <remote> and every project name this machine knows (the bank's tags,
@@ -113,6 +113,7 @@ func buildReport(cmd *cobra.Command, d paths.Dirs, home string) (report.Report, 
 
 	sc := reportScrubber(d, home)
 	diag.Codex = reportCodex(cmd.Context(), d, home, sc)
+	diag.Vibe = reportVibe(cmd.Context(), d, home, sc)
 
 	doc := runDoctor(cmd, d, home)
 	diag.Doctor = report.Doctor{Checks: doc.Checks, Errors: doc.Errors, Warnings: doc.Warnings}
@@ -475,6 +476,38 @@ func reportCodex(ctx context.Context, d paths.Dirs, home string, sc *report.Scru
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	switch v, err := codex.Detect(ctx, env); {
+	case errors.Is(err, harness.ErrMissing):
+		out.Version = "not found"
+	case err != nil:
+		out.Version = "unknown"
+	default:
+		out.Version = v
+	}
+	return out
+}
+
+// reportVibe is the Mistral Vibe section, nil while backsight is not wired
+// into it: the vibe command's version, the integration's, and where Mistral
+// Vibe keeps the files backsight reads and adds. A Vibe home outside the
+// user's home is scrubbed as <vibe>.
+func reportVibe(ctx context.Context, d paths.Dirs, home string, sc *report.Scrubber) *report.Vibe {
+	st, err := state.Load(d.StateFile())
+	if err != nil {
+		return nil
+	}
+	entry := st.ClientOf(harnessid.Vibe)
+	if entry == nil || entry.PluginVersion == "" {
+		return nil
+	}
+	env := harnessEnv(vibe, home, entry.Profile)
+	loc := vibe.Locate(env)
+	if filepath.IsAbs(loc.Dir) {
+		sc.Root(loc.Dir, "<vibe>")
+	}
+	out := &report.Vibe{Plugin: entry.PluginVersion, Home: loc.Dir, Config: loc.Settings, Sessions: loc.Conversations, PluginDir: harness.VibePluginDir(loc.Dir)}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	switch v, err := vibe.Detect(ctx, env); {
 	case errors.Is(err, harness.ErrMissing):
 		out.Version = "not found"
 	case err != nil:

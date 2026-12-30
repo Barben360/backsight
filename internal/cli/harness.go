@@ -15,6 +15,10 @@ import (
 // Code (client, setup, uninstall, update).
 var claudeCode = harness.Claude{}
 
+// vibe is Mistral Vibe's adapter, for the commands that read its side of
+// this machine (doctor, report); the commands that wire it are block 9's.
+var vibe = harness.Vibe{}
+
 // toolRunner runs the command of harness id: the claude CLI through
 // claudeRunner, the codex CLI through codexRunner, the vibe CLI through
 // vibeRunner (tests replace all three); nil for a harness whose command

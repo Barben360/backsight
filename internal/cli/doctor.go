@@ -109,18 +109,22 @@ func realProbes(e *doctor.Env) {
 	e.CodexTools = func(ctx context.Context) (map[string]map[string]any, error) {
 		return servedAnnotations(ctx, e.Dirs, e.Home)
 	}
+	e.VibeRun = toolRunner(harnessid.Vibe)
+	e.VibeTools = func(ctx context.Context) (map[string]map[string]any, error) {
+		return servedInputSchemas(ctx, e.Dirs, e.Home, vibe)
+	}
 }
 
-// servedAnnotations are the annotations of the tools the memory server
-// serves Codex, by tool, from this binary's server built with this
-// machine's config (the tools it serves depend on it), listed over an
-// in-memory connection: nothing is started, nothing is called.
-func servedAnnotations(ctx context.Context, d paths.Dirs, home string) (map[string]map[string]any, error) {
+// servedTools lists the tools the memory server serves one adapter, from
+// this binary's server built with this machine's config (the tools it
+// serves depend on it), over an in-memory connection: nothing is started,
+// nothing is called.
+func servedTools(ctx context.Context, d paths.Dirs, home string, adapter harness.Adapter) ([]*mcp.Tool, error) {
 	cfg, err := config.Load(d.ConfigFile(), d, home)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
-	srv := newMCPServer(mcpDeps{dirs: d, home: home, cfg: cfg, adapter: harness.Codex{}})
+	srv := newMCPServer(mcpDeps{dirs: d, home: home, cfg: cfg, adapter: adapter})
 	ct, st := mcp.NewInMemoryTransports()
 	ss, err := srv.Connect(ctx, st, nil)
 	if err != nil {
@@ -136,8 +140,18 @@ func servedAnnotations(ctx context.Context, d paths.Dirs, home string) (map[stri
 	if err != nil {
 		return nil, err
 	}
+	return list.Tools, nil
+}
+
+// servedAnnotations are the annotations of the tools the memory server
+// serves Codex, by tool (the codex-tools check reads them).
+func servedAnnotations(ctx context.Context, d paths.Dirs, home string) (map[string]map[string]any, error) {
+	tools, err := servedTools(ctx, d, home, codex)
+	if err != nil {
+		return nil, err
+	}
 	out := map[string]map[string]any{}
-	for _, t := range list.Tools {
+	for _, t := range tools {
 		m := map[string]any{}
 		if t.Annotations != nil {
 			raw, err := json.Marshal(t.Annotations)
@@ -149,6 +163,28 @@ func servedAnnotations(ctx context.Context, d paths.Dirs, home string) (map[stri
 			}
 		}
 		out[t.Name] = m
+	}
+	return out, nil
+}
+
+// servedInputSchemas are the input-schema properties of the tools the
+// memory server serves adapter, by tool: what a client's strict
+// re-validation of a hook rewrite checks against (Mistral Vibe's, 0104 D4;
+// the vibe-tools check reads them).
+func servedInputSchemas(ctx context.Context, d paths.Dirs, home string, adapter harness.Adapter) (map[string]map[string]any, error) {
+	tools, err := servedTools(ctx, d, home, adapter)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]map[string]any{}
+	for _, t := range tools {
+		props := map[string]any{}
+		if schema, ok := t.InputSchema.(map[string]any); ok {
+			if p, ok := schema["properties"].(map[string]any); ok {
+				props = p
+			}
+		}
+		out[t.Name] = props
 	}
 	return out, nil
 }

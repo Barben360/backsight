@@ -154,3 +154,60 @@ func TestClientFilterIsThisPCs(t *testing.T) {
 		t.Errorf("machines %q under a client filter", r.Scope.Machines)
 	}
 }
+
+// threeClientPrompts writes Claude Code's, Codex's and Mistral Vibe's
+// prompts, each tool in its own sessions.
+func threeClientPrompts(x *fx) {
+	clientPrompts(x) // Claude Code's 30 (20 got memory), Codex's 10 (2)
+	x.client = harnessid.Vibe
+	x.prompts("billing", "vi", x.now.Add(-20*time.Minute), 6, func(i int, p *telemetry.Prompt) {
+		if i < 3 {
+			p.Injected = 2
+		}
+	})
+	x.client = ""
+}
+
+// The overview of a window three tools were active in splits it by tool:
+// three rows in ClientIDs' order, Mistral Vibe's among them, and the
+// combined figures are the three tools' sum, untouched by the split's own
+// runs. A filter on Mistral Vibe counts its activity alone.
+func TestOverviewSplitsByThreeTools(t *testing.T) {
+	x := newFx(t, fxNow)
+	threeClientPrompts(x)
+	r := x.run("overview", x.query(7))
+	if !slices.Equal(r.Scope.Clients, []string{harnessid.ClaudeCode, harnessid.Codex, harnessid.Vibe}) || r.Scope.Client != "" {
+		t.Errorf("scope %+v", r.Scope)
+	}
+	if len(r.Tables.ByClient) != 3 {
+		t.Fatalf("split %+v", r.Tables.ByClient)
+	}
+	for i, want := range []struct {
+		client             string
+		sessions, recalls  int64
+		withHits, num, den int64
+	}{
+		{harnessid.ClaudeCode, 30, 30, 20, 20, 30},
+		{harnessid.Codex, 10, 10, 2, 2, 10},
+		{harnessid.Vibe, 6, 6, 3, 3, 6},
+	} {
+		row := r.Tables.ByClient[i]
+		num, den := hit(t, row.Metrics)
+		if row.Client != want.client || row.Sessions != want.sessions || row.Recalls != want.recalls || row.WithHits != want.withHits || num != want.num || den != want.den {
+			t.Errorf("row %d: %+v (recall %d/%d), want %+v", i, row, num, den, want)
+		}
+	}
+	// The combined tiles are the three tools' sum, untouched by the split.
+	if num, den := hit(t, r.Metrics); num != 25 || den != 46 {
+		t.Errorf("combined recall %d/%d after the split", num, den)
+	}
+	q := x.query(7)
+	q.Client = harnessid.Vibe
+	f := x.run("overview", q)
+	if f.Tables.ByClient != nil || f.Scope.Client != harnessid.Vibe || !slices.Contains(f.Scope.Clients, harnessid.Vibe) {
+		t.Errorf("filtered: split %v scope %+v", f.Tables.ByClient, f.Scope)
+	}
+	if num, den := hit(t, f.Metrics); num != 3 || den != 6 {
+		t.Errorf("filtered recall %d/%d", num, den)
+	}
+}

@@ -533,6 +533,110 @@ ruled text are marked **pending author sign-off**.
   round 1) and expects the three-tool default message.
   `publictext_test.go` passes over the new user-visible strings.
 
+## Block 8 implementation notes (2026-12-30, issue #510)
+
+Doctor, report, stats and dashboard. Items that touch ruled text or name
+ahead of a later block are marked **pending author sign-off**.
+
+- **The eight `vibe-*` checks** (`internal/doctor/vibe.go`), gated like
+  Codex's on the state entry (`ClientOf(vibe)` with a non-empty
+  `PluginVersion`) — a machine without Vibe wired shows none of them. The
+  entry's `PluginVersion`/`WiredAt`/`ShimSHA256` recording is block 9's
+  (`client install --vibe`); block 8's tests fabricate the entry, as the
+  Codex doctor tests do.
+- **Deviations from the Codex template, with the evidence**:
+  - `vibe-plugin`: Vibe has no plugin list command (D2) — installed is the
+    generated directory (`vibeOurs`), enabled is the user `config.toml`'s
+    `enabled_plugins`/`disabled_plugins` plus the manifest's
+    `extensions["ai.mistral.vibe"].defaultEnabled` (wheel:
+    `vibe/core/plugins/_enablement.py` — the highest layer listing a plugin
+    decides, an off wins within one layer; `vibe/core/plugins/_native.py`'s
+    descriptor build — the default lives in the **extension**, default
+    True, not a top-level manifest key). **Known edge**: only the user
+    layer is read; a project or managed layer that turns the plugin off is
+    not read (backsight's own edits live in the user layer) — it surfaces
+    as the heartbeat failing instead.
+  - `vibe-hooks`: the heartbeat only — Vibe has no per-hook trust review
+    (C15 §2), so there is no untrusted-hooks branch. Judged only with a
+    recorded wiring time. **Pending author sign-off** on the margins: no
+    Codex-style grace (Vibe fires `session_start` when the session starts,
+    block 4's fixtures, unlike Codex's first prompt), a one-minute slack
+    (`vibeHeartbeatSlack`) covering the store write and clock jitter; the
+    latest session is read from the unified store's `listing-summary.json`
+    (`entry.session.createdAt`, epoch milliseconds), root sessions only,
+    the scan bounded at 64 newest-modified folders (Codex's `latestScan`
+    pattern).
+  - `vibe-tools`: not an annotations check — Vibe does not honor
+    annotations (D5); what it strictly re-validates is the hook rewrite
+    against the served input schema (D4), so the check verifies each of
+    the four memory tools declares `_backsight_session`. The probe
+    (`servedInputSchemas`, cli) lists the real server's tools over an
+    in-memory connection with the Vibe adapter.
+  - `vibe-records`: `codex-rollouts`' pattern with client `vibe`; the
+    flush path emits `transcript_unknown` generically from the reader's
+    stats, so block 6's reader already feeds it.
+  - `vibe-mcp-name`: covers the injection surface (the note on #510): any
+    user `[[mcp_servers]]` name that **normalizes** to `backsight` (the
+    wheel's `normalize_mcp_server_name` ported as
+    `vibecfg.NormalizeServerName`) would take the `mcp_backsight.*` tool
+    names, and the pre-tool hook injects `_backsight_session` into their
+    calls' rewrites (the injector matches the literal prefix,
+    case-sensitively). **Known edge**: reads the user `config.toml` only.
+  - `vibe`, `vibe-drift`, `vibe-shim`: as Codex's, on Vibe's adapter
+    methods.
+- **The fix texts name `backsight client install --vibe`** — the flag lands
+  in block 9 (#511, which this block precedes), and the checks are
+  unreachable before it exists (they need the state entry only that
+  install records). Enforced by a new `pendingFlags` mechanism in the cli
+  tests (the `docsPending` pattern extended to flags:
+  `docs_commands_test.go`'s `checkMention` accepts a listed flag while
+  missing, `doctor_advice_test.go` declares `client install --vibe` and
+  fails once it is built until the entry is removed). **Pending author
+  sign-off**, as block 7's `DriftLineFor` branch was.
+- **Report**: a `report.Vibe` section (the command's version, the
+  integration's, home, config, sessions, plugin directory), gated on the
+  entry, a home outside the user's scrubbed as `<vibe>`, and the versions
+  line naming Mistral Vibe next to Codex's.
+- **Stats and dashboard** were already plumbed by block 2
+  (`views.ClientValues`, `metrics.ClientIDs`, the dashboard's `client=`
+  plumbing and the API's `views.FromValues` are id-agnostic); block 8 adds
+  the proofs the done-when names: `TestOverviewSplitsByThreeTools`
+  (metrics), `TestStatsByClientThreeTools` (cli), and
+  `TestThreeToolsSplitOnTheOverview` (dashboard) — the last on generated
+  recorded data, with `indexgen.Spec.Vibe` giving every 2-mod-4 session to
+  Mistral Vibe (disjoint from Codex's 0-mod-4, the draws unchanged) and
+  the combined figures asserted equal to the three filtered figures' sum.
+  The `--client` help's "(default both)" is reworded "(default all)" — a
+  shared help text, **pending author sign-off** (review round 1, NIT-2).
+- **New adapter methods** (`internal/harness/vibe_doctor.go`,
+  ledger-declared in its own test file): `PluginEnabled`, `LatestSession`.
+  **New vibecfg reads**: `PluginLists`, `MCPServerNames`,
+  `NormalizeServerName`.
+- **Enforced conventions satisfied**: `docs/troubleshooting.md` names all
+  eight checks (`TestTroubleshootingNamesEveryDoctorCheck`);
+  `internal/metrics/copy.go`'s `doctorNames` gained the eight plain names
+  (`TestDoctorNamesCoverEveryCheck` — `vibe-hooks` is named "Mistral Vibe
+  session start", avoiding the internal word "hooks"); the publictext scan
+  passes over every new literal; the doctor-advice scan passes over the
+  fix texts via `pendingFlags`.
+- **Tests that bite** — mutation-checked this block, each mutation making
+  its test fail: nine doctor-check mutations (heartbeat error, name clash,
+  tools field, plugin disabled, gating, records client filter, shim
+  mismatch, drift, version floor), three adapter mutations
+  (`PluginEnabled`'s disabled list and manifest default, `LatestSession`'s
+  until bound), three report mutations (gating, `<vibe>` scrub, versions
+  line), two stats/dashboard mutations (`indexgen`'s Vibe rows,
+  `metrics.ClientIDs` without Vibe). End-to-end through the real probes:
+  `TestServedInputSchemasAreTheServersOwn` and `TestDoctorOnAVibeInstall`
+  (cli), the latter running all eight checks green on a fabricated wired
+  machine.
+- **Review round 1** (independent reviewer, fresh context): CONVERGED with
+  four NITs, all fixed in the round-1 fix commit — the file-map comment in
+  `vibe.go` now lists `vibe_doctor.go`; the shared `--client` help reword
+  marked pending sign-off above; `TestVibeToolsCheck`/`TestVibeShimCheck`
+  assert the fix texts on their fault paths; `checkVibeName` names every
+  clashing server, not just the last (multi-clash test added).
+
 ## Out of scope
 - The `target` runtime (external `mistralai.vibe.harness`) and the ACP/desktop clients beyond what the CLI plugin model gives them.
 - Remote/registry plugins and account-scoped features.

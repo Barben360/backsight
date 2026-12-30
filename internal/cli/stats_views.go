@@ -73,7 +73,7 @@ func addViewFlags(cmd *cobra.Command, f *viewFlags) {
 	p.IntVar(&f.limit, "limit", metrics.DefaultLimit, "views: rows per page, 1 to 500")
 	p.IntVar(&f.offset, "offset", 0, "views: rows to skip")
 	p.Var(&onceString{p: &f.machines, name: "machines"}, "machines", "views: this (this PC's figures, default) or all (merged with the other PCs sharing this server)")
-	p.StringVar(&f.client, "client", "", "only one coding tool's activity: "+strings.Join(views.ClientValues(), " or ")+" (default both)")
+	p.StringVar(&f.client, "client", "", "only one coding tool's activity: "+strings.Join(views.ClientValues(), " or ")+" (default all)")
 }
 
 // onceString is a string flag that may be given once: the API refuses a
