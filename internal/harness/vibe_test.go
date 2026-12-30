@@ -217,58 +217,51 @@ func TestVibeCommandLines(t *testing.T) {
 	}
 }
 
-// The event map is 0104 D3's ruled table: every row runs one of backsight's
-// events with its own timeout, each Vibe event name has a recorded payload
-// (the block-1 fixtures), the memory rows match Vibe's tool names only, the
-// failure row filters on tool_status, and the subagent rows guard on the
-// parent session (Vibe has no SubagentStart/Stop events).
+// The event map is 0104 D3's ruled table, pinned row by row: every row's
+// name, matcher (the exact ruled TOML string), backsight event, timeout
+// and guards; each Vibe event name has a recorded payload (the block-1
+// fixtures); Events hands out a copy.
 func TestVibeEventMap(t *testing.T) {
-	ids := []string{EventSessionStart, EventUserPromptSubmit, EventPreToolUse, EventPostToolUse, EventPostToolUseFailure,
-		EventSubagentStart, EventSubagentStop, EventStop, EventSessionEnd}
-	events := Vibe{}.Events()
-	if len(events) == 0 {
-		t.Fatal("no events")
+	want := []VibeEvent{
+		{Name: "session_start", Matcher: "re:startup|resume|clear|fork", Event: EventSessionStart, Timeout: 10},
+		{Name: "pre_agent", Matcher: "main", Event: EventUserPromptSubmit, Timeout: 25},
+		{Name: "pre_agent", Matcher: "*", Event: EventSubagentStart, Timeout: 5, ParentSession: true},
+		{Name: "pre_tool", Matcher: `re:ui\.ask_user_question|ask_user_question|ui_ask_user_question`, Event: EventPreToolUse, Timeout: 10},
+		{Name: "pre_tool", Matcher: "mcp_backsight.*", Event: EventPreToolUse, Timeout: 10},
+		{Name: "post_tool", Matcher: "mcp_backsight.*", Event: EventPostToolUse, Timeout: 2},
+		{Name: "post_tool", Matcher: "mcp_backsight.*", Event: EventPostToolUseFailure, Timeout: 2, ToolStatus: "failure"},
+		{Name: "post_agent", Matcher: "*", Event: EventSubagentStop, Timeout: 5, ParentSession: true},
+		{Name: "post_agent", Matcher: "main", Event: EventStop, Timeout: 5},
+		{Name: "session_end", Matcher: "re:exit|clear|other", Event: EventSessionEnd, Timeout: 1},
 	}
-	var sources, reasons []string
-	for _, e := range events {
-		if !slices.Contains(ids, e.Event) {
-			t.Errorf("%s runs %q", e.Name, e.Event)
+	got := Vibe{}.Events()
+	if !slices.Equal(got, want) {
+		for i := range want {
+			if i >= len(got) {
+				t.Errorf("row %d missing: want %+v", i, want[i])
+				continue
+			}
+			if got[i] != want[i] {
+				t.Errorf("row %d: got %+v, want %+v", i, got[i], want[i])
+			}
 		}
+		if len(got) > len(want) {
+			t.Errorf("got %d rows, want %d (extra: %+v)", len(got), len(want), got[len(want):])
+		}
+	}
+	for _, e := range got {
 		if e.Timeout <= 0 {
 			t.Errorf("%s has no timeout", e.Name)
 		}
-		if got, _ := filepath.Glob(filepath.Join("..", "testdata", "vibe", "3.2.9", "hooks", e.Name+"*.json")); len(got) == 0 {
+		if !slices.Contains([]string{EventSessionStart, EventUserPromptSubmit, EventPreToolUse, EventPostToolUse, EventPostToolUseFailure,
+			EventSubagentStart, EventSubagentStop, EventStop, EventSessionEnd}, e.Event) {
+			t.Errorf("%s runs %q", e.Name, e.Event)
+		}
+		if matches, _ := filepath.Glob(filepath.Join("..", "testdata", "vibe", "3.2.9", "hooks", e.Name+"*.json")); len(matches) == 0 {
 			t.Errorf("Vibe sent no %s in the recorded runs", e.Name)
 		}
-		switch e.Name {
-		case "session_start":
-			sources = append(sources, strings.Split(strings.TrimPrefix(e.Matcher, "re:"), "|")...)
-		case "session_end":
-			reasons = append(reasons, strings.Split(strings.TrimPrefix(e.Matcher, "re:"), "|")...)
-		case "pre_tool", "post_tool":
-			if e.Event == EventPreToolUse && e.Matcher != "main" && !strings.Contains(e.Matcher, "ask_user_question") && e.Matcher != vibeToolPrefix+"*" {
-				t.Errorf("pre_tool matcher %q", e.Matcher)
-			}
-			if strings.HasPrefix(e.Matcher, vibeToolPrefix) && e.Matcher != vibeToolPrefix+"*" {
-				t.Errorf("memory matcher %q", e.Matcher)
-			}
-		}
-		if e.Event == EventPostToolUseFailure && e.ToolStatus != "failure" {
-			t.Errorf("failure row without the tool_status filter: %+v", e)
-		}
-		if (e.Event == EventSubagentStart || e.Event == EventSubagentStop) && !e.ParentSession {
-			t.Errorf("subagent row without the parent guard: %+v", e)
-		}
 	}
-	slices.Sort(sources)
-	if !slices.Equal(sources, []string{"clear", "fork", "resume", "startup"}) {
-		t.Errorf("session_start sources %v", sources)
-	}
-	slices.Sort(reasons)
-	if !slices.Equal(reasons, []string{"clear", "exit", "other"}) {
-		t.Errorf("session_end reasons %v", reasons)
-	}
-	events[0].Name = "changed"
+	got[0].Name = "changed"
 	if (Vibe{}).Events()[0].Name == "changed" {
 		t.Error("Events hands out the table itself")
 	}
@@ -306,25 +299,42 @@ func TestVibeDetect(t *testing.T) {
 	if _, err = v.Detect(context.Background(), run("", boom)); !errors.Is(err, boom) {
 		t.Errorf("runner error lost: %v", err)
 	}
+	// The recorded fixture is the evidence 0104 D8 names: feed it through.
+	fixture, err := os.ReadFile(filepath.Join("..", "testdata", "vibe", "3.2.9", "model", "version.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ver, err = v.Detect(context.Background(), run(string(fixture), nil))
+	if err != nil || ver != "3.2.9" {
+		t.Errorf("fixture %q: Detect = %q, %v", strings.TrimSpace(string(fixture)), ver, err)
+	}
 }
 
 // The Vibe-only HookInput fields stay zero in the other harnesses'
-// decoders (0104 D3/D4: their decoders leave them zero) — here Claude
-// Code's, reading a recorded Vibe payload.
-func TestVibeFieldsStayZeroInClaudeDecoder(t *testing.T) {
-	raw, err := filepath.Glob(filepath.Join("..", "testdata", "vibe", "3.2.9", "hooks", "pre_tool.mcp.json"))
-	if err != nil || len(raw) == 0 {
-		t.Fatalf("fixture: %v", raw)
-	}
-	data, err := os.ReadFile(raw[0])
+// decoders (0104 D3/D4: their decoders leave them zero) — fed a synthetic
+// payload with NON-zero Vibe keys, so a regressed json tag or mapping
+// would show; the recorded fixtures carry null/absent keys and cannot
+// catch that (claude_seams_test.go's pattern for the Codex fields).
+func TestVibeFieldsStayZeroInOtherDecoders(t *testing.T) {
+	raw := []byte(`{"session_id":"s","error":"e","parent_session_id":"p","agent_name":"a","tool_status":"failure","tool_error":"e"}`)
+	claude, err := Claude{}.DecodeHook(EventPostToolUseFailure, raw)
 	if err != nil {
 		t.Fatal(err)
 	}
-	in, err := Claude{}.DecodeHook(EventPreToolUse, data)
+	codex, err := Codex{}.DecodeHook(EventPostToolUseFailure, raw)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if in.ParentSessionID != "" || in.AgentName != "" || in.ToolStatus != "" {
-		t.Errorf("Vibe fields leaked into Claude Code's decode: %+v", in)
+	for name, in := range map[string]HookInput{"claude": claude, "codex": codex} {
+		if in.ParentSessionID != "" || in.AgentName != "" || in.ToolStatus != "" {
+			t.Errorf("%s: Vibe fields leaked: %+v", name, in)
+		}
+		if in.SessionID != "s" {
+			t.Errorf("%s: decode vacuous (SessionID %q)", name, in.SessionID)
+		}
+	}
+	// Sanity: the payload's Claude-keyed fields do decode (not vacuous).
+	if claude.Error != "e" {
+		t.Errorf("claude decode vacuous: %+v", claude)
 	}
 }

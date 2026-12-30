@@ -12,9 +12,10 @@ import (
 // blocks that fill it agree on. Each other part lives in one file per
 // owning block, every method there a stub until its block implements it:
 //
-//   - vibe_install.go: home and profile, detection and version, install,
-//     uninstall and drift (block 3, https://github.com/Barben360/backsight/issues/505;
-//     0104 D1 home rule, D2 delivery, D5 approvals, D8 minimum version);
+//   - vibe_install.go: home and profile recording, install, uninstall and
+//     drift (block 3, https://github.com/Barben360/backsight/issues/505;
+//     0104 D1 home rule, D2 delivery, D5 approvals) — detection and the
+//     minimum version are THIS block's (0104 D8), already implemented there;
 //   - vibe_hooks.go: hook decoding and answers, the event map (block 4,
 //     https://github.com/Barben360/backsight/issues/506; 0104 D3);
 //   - vibe_mcp.go: each memory call's session (block 5,
@@ -82,7 +83,8 @@ import (
 // the shared wiredProfile never reads VIBE_HOME from a shell. These are
 // the HomeRecorder and HookCommander interfaces (harness.go): the code
 // that needs them asserts an adapter to them, so block 3 fills only
-// vibe_install.go (and the vibe command runner, cli/vibe_cli.go).
+// vibe_install.go. The vibe command runner (cli/vibe_cli.go) is this
+// block's: D8's Detect is unreachable without it.
 //
 // Detection and minimum version (0104 D8, ruled; this block). The
 // detection command is `vibe --version`, whose output is one line

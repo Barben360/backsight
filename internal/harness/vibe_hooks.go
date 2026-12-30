@@ -42,7 +42,8 @@ var vibeEvents = []VibeEvent{
 	// a subagent).
 	{Name: "pre_agent", Matcher: "main", Event: EventUserPromptSubmit, Timeout: 25},
 	// subagent-start: the child's first pre_agent (short guide), guarded
-	// on the parent session.
+	// on the parent session. The row fires on EVERY child pre_agent; the
+	// handler dedupes (only the first turn is the start signal) — block 4.
 	{Name: "pre_agent", Matcher: "*", Event: EventSubagentStart, Timeout: 5, ParentSession: true},
 	// pre-tool-use: the question gate (ask_user_question is disabled by
 	// default in the local runtime, C15 §7 — the gate may never fire) and
@@ -54,7 +55,8 @@ var vibeEvents = []VibeEvent{
 	{Name: "post_tool", Matcher: vibeToolPrefix + "*", Event: EventPostToolUse, Timeout: 2},
 	{Name: "post_tool", Matcher: vibeToolPrefix + "*", Event: EventPostToolUseFailure, Timeout: 2, ToolStatus: "failure"},
 	// subagent-stop: the child's post_agent (report + end-of-turn check),
-	// guarded on the parent session.
+	// guarded on the parent session; fires on every child post_agent, the
+	// handler dedupes per turn — block 4.
 	{Name: "post_agent", Matcher: "*", Event: EventSubagentStop, Timeout: 5, ParentSession: true},
 	// stop: the end-of-turn credit check, main sessions only; the deny
 	// rejects the completion and injects the reason (C15 §3).
