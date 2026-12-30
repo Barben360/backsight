@@ -1,6 +1,6 @@
 # Codex
 
-backsight gives [Codex](https://developers.openai.com/codex), OpenAI's coding agent, the same memory it gives Claude Code: the same server, the same memories, the same recall. This page covers what is specific to Codex; everything else in these docs applies to both. Words you may not know are in the [glossary](glossary.md).
+backsight gives [Codex](https://developers.openai.com/codex), OpenAI's coding agent, the same memory it gives Claude Code and Mistral Vibe: the same server, the same memories, the same recall. This page covers what is specific to Codex; everything else in these docs applies to all three tools ([Mistral Vibe](vibe.md) has its own page). Words you may not know are in the [glossary](glossary.md).
 
 ## What Codex gets
 
@@ -30,14 +30,14 @@ Both plugins come from the same source as the Claude Code plugin, so a Claude Co
 
 ## Install
 
-`backsight setup` looks for Codex in its home: `--codex-home <dir>` when given, else `$CODEX_HOME` when set, else `~/.codex`. When it finds a working `codex` there, it asks which tools to wire (question `tools`): `claude-code`, `codex` or `both`. The default is `both` when Claude Code is installed too, else `codex`. Without Codex, setup asks nothing new and wires Claude Code as before.
+`backsight setup` looks for Codex in its home: `--codex-home <dir>` when given, else `$CODEX_HOME` when set, else `~/.codex`. When it finds a working `codex` there, it asks which tools to wire (question `tools`): `claude-code`, `codex`, `vibe`, comma-separated for several. The default is every tool found. The question is asked when Codex or Vibe is found; with neither, setup asks nothing new and wires the tools it finds as before.
 
 With Codex picked, setup:
 
 1. checks Codex's version;
 2. adds the marketplace and the two plugins with Codex's own commands (`codex plugin marketplace add`, `codex plugin add`);
 3. records the Codex home it wired: every later command (update, uninstall, the background jobs) uses that one, whatever `CODEX_HOME` says in the shell they run from;
-4. runs `backsight verify --codex`: Codex's hooks and memory server as Codex runs them, then a store-and-recall round trip (with both tools, Claude Code's `verify` makes the round trip and Codex's check skips it);
+4. runs `backsight verify --codex`: Codex's hooks and memory server as Codex runs them, then a store-and-recall round trip (with several tools wired, each tool's `verify` makes its own round trip);
 5. offers to send your past Codex sessions ([past Codex sessions](#past-codex-sessions)), then to import Codex's own memories and to turn them off ([Codex's own memories](#codexs-own-memories));
 6. tells you to restart Codex and to trust the hooks ([next section](#trust-the-hooks)).
 
@@ -138,7 +138,7 @@ backsight retain backfill --tools codex --plan
 backsight retain backfill --tools codex
 ```
 
-`--tools claude-code`, `codex` or `both` names whose sessions it sends; without it, every tool wired (Claude Code alone with `--projects-dir`, which is Claude Code's). Codex's sessions are read only once Codex is wired (exit 10 otherwise). Oldest first, within a spending cap, sessions already sent skipped ([daily use](daily-use.md#importing-past-sessions)).
+`--tools claude-code`, `codex`, `vibe`, comma-separated for several, names whose sessions it sends; without it, every tool wired (Claude Code alone with `--projects-dir`, which is Claude Code's). Codex's sessions are read only once Codex is wired (exit 10 otherwise). Oldest first, within a spending cap, sessions already sent skipped ([daily use](daily-use.md#importing-past-sessions)).
 
 ## What is recorded
 
@@ -182,18 +182,18 @@ skip_entrypoints = ["sdk-*", "codex_sdk_*", "codex-app-server-sdk", "codex_mcp_s
 | History retention | `clients.claude_code.retention_days` | Not managed by backsight |
 | `backsight verify` | Runs every hook and the memory tools | `backsight verify --codex`: Codex's hooks, its memory server (each call's session read from its `_meta`), then the round trip; setup runs it |
 
-## Both tools on one memory
+## All three tools on one memory
 
-Wire both and they share one memory: a decision made in a Claude Code session is recalled in a Codex session the next day, in the same project. Projects, the transverse pool, `.backsight.toml`, privacy rules, pause by project and `backsight search` are the same for both.
+Wire two or three of the tools and they share one memory: a decision made in a Claude Code session is recalled in a Codex or Vibe session the next day, in the same project. Projects, the transverse pool, `.backsight.toml`, privacy rules, pause by project and `backsight search` are the same for all three.
 
-Each session's document keeps which tool it came from (`harness:claude-code` or `harness:codex`), and so does this PC's usage record:
+Each session's document keeps which tool it came from (`harness:claude-code`, `harness:codex` or `harness:vibe`), and so does this PC's usage record:
 
-- `backsight stats` adds both tools up, and adds a `By tool` line once both were used; `--client codex` (or `--client claude-code`) on any view counts one tool alone, each figure computed as the combined one.
-- The dashboard shows a `Coding tool` choice and, on the Overview, a card splitting sessions, recalls, Found, Used and context by tool ([dashboard](dashboard.md#claude-code-and-codex)).
+- `backsight stats` adds the tools up, and adds a `By tool` line once several were used; `--client codex`, `--client claude-code` or `--client vibe` on any view counts one tool alone, each figure computed as the combined one.
+- The dashboard shows a `Coding tool` choice and, on the Overview, a card splitting sessions, recalls, Found, Used and context by tool ([dashboard](dashboard.md#the-coding-tools)).
 
 ## Several PCs
 
-Each PC that joins a shared memory runs Claude Code, Codex or both: they all share one memory, whatever tool each runs. `backsight connect` runs setup's client steps, so on a PC with Codex it asks `tools` (and the Codex questions), and takes `--codex-home <dir>`; so does `backsight server install --ssh`, for the PC it runs from. After connect, restart each tool wired ([several PCs](several-pcs.md#join-from-another-pc)).
+Each PC that joins a shared memory runs Claude Code, Codex, Vibe or any combination: they all share one memory, whatever tools each runs. `backsight connect` runs setup's client steps, so on a PC with Codex or Vibe it asks `tools` (and the Codex questions), and takes `--codex-home <dir>` and `--vibe-home <dir>`; so does `backsight server install --ssh`, for the PC it runs from. After connect, restart each tool wired ([several PCs](several-pcs.md#join-from-another-pc)).
 
 ## Checking Codex
 

@@ -4,7 +4,7 @@ What backsight runs on, and what each release pins.
 
 ## Current
 
-What this source tree pins and requires. A release built from it ships exactly this, and `backsight version --json` reports the Hindsight image (`hindsight_image`). A Go test (`internal/cli/release_docs_test.go`) fails when the Hindsight, PostgreSQL, Claude Code and Codex rows differ from what the binary pins or requires.
+What this source tree pins and requires. A release built from it ships exactly this, and `backsight version --json` reports the Hindsight image (`hindsight_image`). A Go test (`internal/cli/release_docs_test.go`) fails when the Hindsight, PostgreSQL, Claude Code, Codex and Mistral Vibe rows differ from what the binary pins or requires.
 
 | Component | Pinned or required | Enforced by |
 |---|---|---|
@@ -12,6 +12,7 @@ What this source tree pins and requires. A release built from it ships exactly t
 | PostgreSQL | `pgvector/pgvector:pg18@sha256:2358fcba361ed2233a5ed81b5fe4ca779ccb304120ce531a3bf51c0ed7e2bc11` | the binary: `server render` writes this image |
 | Claude Code | `2.1.309` or newer | setup's pre-flight and `client install` refuse an older version |
 | Codex | `0.167.0` or newer, only to wire Codex ([Codex](codex.md)) | setup's pre-flight and `client install --codex` refuse an older version |
+| Mistral Vibe | `3.2.9` or newer, only to wire Vibe ([Mistral Vibe](vibe.md)); not wired on Windows | setup's pre-flight and `client install --vibe` refuse an older version |
 | Docker | Docker Engine (Linux) or Docker Desktop, usable by your user without `sudo` (the `docker` group, or rootless Docker) | setup's pre-flight runs `docker info`; it checks no minimum version |
 | Docker Compose | v2 or newer, the `docker compose` plugin (not the old `docker-compose` v1) | setup's pre-flight runs `docker compose version` and refuses v1 |
 
@@ -19,7 +20,7 @@ Both images are pinned by the digest of their multi-arch index, so the tag is on
 
 The native runtime installs the same Hindsight version from PyPI, with the Python packages hash-locked to the Hindsight image's own versions. A package raised past a published security advisory the image's version has would be listed, with its reason, in `internal/server/nativelock/overrides.txt`; Hindsight 1.3.1's image needs none.
 
-Tested with Docker 29.9 and Compose 5.6 (as of 2026-10-25), and on every change with the Docker of GitHub's `ubuntu-latest` runners. CI installs the Claude Code version pinned in `.github/workflows/ci.yml`, and runs Codex 0.167.0, pinned in `scripts/codex/Dockerfile`, against a fake model.
+Tested with Docker 29.9 and Compose 5.6 (as of 2026-10-25), and on every change with the Docker of GitHub's `ubuntu-latest` runners. CI installs the Claude Code version pinned in `.github/workflows/ci.yml`, and runs Codex 0.167.0, pinned in `scripts/codex/Dockerfile`, and Mistral Vibe 3.2.9, pinned in `scripts/vibe/Dockerfile`, each against a fake model (the codex-chain and vibe-chain jobs).
 
 ## Platforms
 

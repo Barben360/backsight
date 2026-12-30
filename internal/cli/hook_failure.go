@@ -51,6 +51,13 @@ func init() {
 		if !ok || !h.cfg.Recall.FailurePitfalls {
 			return nil, nil
 		}
+		// Vibe fires the row on every matching call, successes too (its
+		// hooks.toml schema cannot filter on tool_status): only a failed
+		// call is this handler's (0104 D3). Claude Code and Codex fire a
+		// native failure event and their payloads carry no tool_status.
+		if h.in.ToolStatus != "" && h.in.ToolStatus != "failure" {
+			return nil, nil
+		}
 		return h.toolFailure(), nil
 	}
 }

@@ -98,6 +98,14 @@ TOML
   network=(--network "$net" -e "BS_SERVER_URL=http://hindsight:8888")
 fi
 
+# DEFAULT_HOME=1: no BACKSIGHT_HOME in the container — backsight resolves
+# its default home from the HOME Vibe forwards, and the plugin's mcp.json
+# carries no env literal (block 10, scripts/vibe/default_home.sh).
+bs_home=(-e BACKSIGHT_HOME=/home/tester/backsight)
+if [ "${DEFAULT_HOME:-}" = 1 ]; then
+  bs_home=(-e DEFAULT_HOME=1)
+fi
+
 tty=()
 cmd=(bash)
 if [ -n "${HARNESS_CMD:-}" ]; then
@@ -111,7 +119,7 @@ docker run --rm --name "${project}-vibe" "${tty[@]}" "${network[@]}" \
   -v "$work/in:/opt/in:ro" \
   -v "$out:/out" \
   --user "$(id -u):$(id -g)" \
-  -e HOME=/home/tester -e VIBE_HOME=/home/tester/.vibe -e BACKSIGHT_HOME=/home/tester/backsight \
+  -e HOME=/home/tester -e VIBE_HOME=/home/tester/.vibe "${bs_home[@]}" \
   -e FAKE_API_KEY=dummy -e MISTRAL_API_KEY=dummy \
   -e VIBE_TEST_DISABLE_KEYRING=1 -e VIBE_AUTH_MECHANISM=api_key \
   "$image" /opt/harness/prepare.sh "${cmd[@]}"

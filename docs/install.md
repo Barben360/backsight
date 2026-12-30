@@ -1,6 +1,6 @@
 # Install
 
-How to install backsight and set it up for Claude Code, Codex or both. The short path is in the [README](../README.md#before-you-start); words you may not know are in the [glossary](glossary.md).
+How to install backsight and set it up for Claude Code, Codex, Mistral Vibe or any combination. The short path is in the [README](../README.md#before-you-start); words you may not know are in the [glossary](glossary.md).
 
 ## Requirements
 
@@ -11,6 +11,7 @@ How to install backsight and set it up for Claude Code, Codex or both. The short
   - check with `docker compose version`, without `sudo`.
 - **Claude Code** 2.1.309 or newer, with the `claude` command on your PATH: [install Claude Code](https://code.claude.com/docs/en/setup).
 - Or, instead or as well, **Codex** 0.167.0 or newer, with the `codex` command on your PATH: see [Codex](codex.md#requirements).
+- Or **Mistral Vibe** 3.2.9 or newer, with the `vibe` command on your PATH (`pip install mistral-vibe`): see [Mistral Vibe](vibe.md#requirements). Not wired on Windows.
 - **An LLM provider for the memory server**, which extracts memories from your sessions ([cost](../README.md#what-it-costs), [terms and data location](privacy.md#your-llm-provider)):
   - an API key from a pay-as-you-go account: [DeepSeek](https://platform.deepseek.com/api_keys) (top up a few dollars first), [Anthropic](https://platform.claude.com/settings/keys) or [OpenAI](https://platform.openai.com/api-keys), or a compatible endpoint;
   - or [Ollama](https://ollama.com/download) on this machine, with no key (on Linux it must listen on an address the server container reaches: see [Local models with Ollama](#local-models-with-ollama));
@@ -70,18 +71,18 @@ Setup checks the machine, asks a few questions, shows its plan, and asks for you
 6. wires Claude Code: a plugin with the hooks, the memory tools and the skills, plus a permission rule for the memory tools;
 7. sets how long Claude Code keeps its transcripts, as you answered;
 8. installs the background jobs (a timer every 15 minutes and a daily one) and, with backups on, generates your backup identity, the key backups are encrypted to;
-9. runs `backsight verify`: every hook and the memory tools as Claude Code runs them, then a store-and-recall round trip (with Codex, `backsight verify --codex` checks Codex's the same way);
+9. runs `backsight verify`: every hook and the memory tools as Claude Code runs them, then a store-and-recall round trip (with Codex, `backsight verify --codex` checks Codex's the same way; with Vibe, `backsight verify --vibe` checks Vibe's);
 10. unwires an older Hindsight integration from Claude Code, if you chose to (see below);
 11. queues your past sessions for import ([backfill](glossary.md#backfill)), if you accepted, and starts the first `jobs tick` at once so the import begins before setup ends;
 12. queues the folder of notes you gave for import ([import](import.md)), if you accepted, and starts the first `jobs tick` if the backfill did not.
 
-With Codex installed, setup first asks which tools to wire. With Codex picked, it adds Codex's two plugins after step 7, verifies them in step 9, offers Codex's past sessions in step 11's backfill, and after step 12 queues the import of Codex's own memories and turns them off, each only as you answered ([Codex](codex.md#install)). With Codex alone, the steps that are Claude Code's alone (6, 7 and 10) are skipped: "Claude Code is not among the tools wired".
+With Codex or Vibe installed, setup first asks which tools to wire. With Codex picked, it adds Codex's two plugins after step 7, verifies them in step 9, offers Codex's past sessions in step 11's backfill, and after step 12 queues the import of Codex's own memories and turns them off, each only as you answered ([Codex](codex.md#install)). With Vibe picked, it generates Vibe's plugin and writes its four approval keys after step 7, verifies them in step 9 with `backsight verify --vibe`, and offers Vibe's past sessions in step 11's backfill ([Mistral Vibe](vibe.md#install)). With Codex or Vibe alone, the steps that are Claude Code's alone (6, 7 and 10) are skipped: "Claude Code is not among the tools wired".
 
 The first run downloads about 2.4 GB: the server images (about 1.2 GB, with Docker's progress shown), then the embedding models at the server's first start (about 1.2 GB; setup prints the time spent while it waits). Expect several minutes on a home connection. Every step is journaled: if setup stops, `backsight setup --resume` continues where it stopped, the server it started included.
 
 A rerun of `backsight setup` reuses your earlier answers and lists them under the plan. To change them, run `backsight setup --reconfigure`: it asks every question again, your earlier answers as the defaults (Enter keeps one). Or give one answer with `--answer id=value`, for example `--answer provider=openai`. Once the server is installed, the provider, model and backups answers live in `config.toml`: edit them there.
 
-When it finishes, restart Claude Code (or run `/reload-plugins`) so the plugin loads. Restart Codex too, and trust backsight's hooks in the review it shows at start ([Codex](codex.md#trust-the-hooks)).
+When it finishes, restart Claude Code (or run `/reload-plugins`) so the plugin loads. Restart Codex too, and trust backsight's hooks in the review it shows at start ([Codex](codex.md#trust-the-hooks)). Restart Vibe as well if it is wired: sessions pin the plugin set they started with, and Vibe asks no hook trust review ([Mistral Vibe](vibe.md)).
 
 ## Setup questions
 
@@ -91,12 +92,12 @@ When it finishes, restart Claude Code (or run `/reload-plugins`) so the plugin l
 | `model` | depends on the provider | the provider's preset |
 | `base_url`, only with `anthropic`, `openai` or `ollama`: the provider's API address | a URL, or empty for the provider's own | the provider's own (`http://host.docker.internal:11434` with `ollama`) |
 | `ack_subscription`, only with `claude-code`: accept the subscription's terms | `yes` | none, you must answer |
-| `tools`, only when Codex is installed: which coding tools to wire | `claude-code`, `codex`, `both` | `both` when Claude Code is installed too, else `codex` |
+| `tools`, only when Codex or Vibe is installed: which coding tools to wire | `claude-code`, `codex`, `vibe`, comma-separated for several | every tool found |
 | `retention`, only with Claude Code: how long it keeps transcripts | a number of days (`3650` offered), or `keep` (leave Claude Code's setting) | `3650` |
 | `backups`: daily encrypted backups | `on`, `off` | `on` |
 | `briefing_refresh`: how often the server may rewrite a project's briefing, the summary each session starts with; each option shows what it costs a month per active project with your model | `1h`, `6h`, `24h`, or any duration (`90m`; `0` is no floor) | `6h` |
 | `reference`, only when another Hindsight integration is wired: unwire it | `retire`, `keep` | `retire` |
-| `backfill`, only when a tool picked keeps past sessions (Claude Code's transcripts, Codex's history): import them in the background | `yes`, `no` | `yes` (`no` with `claude-code`) |
+| `backfill`, only when a tool picked keeps past sessions (Claude Code's transcripts, Codex's history, Vibe's): import them in the background | `yes`, `no` | `yes` (`no` with `claude-code`) |
 | `import`: import a folder of notes or another tool's memory files ([import](import.md)) | `yes`, `no` | `no` |
 | `import_path`, only after `import=yes`: the folder (`~` is your home folder) | a folder | none, you must answer; setup checks it holds files to import and shows their count and cost. A rerun leaves a folder already imported alone (`backsight import <folder>` sends its new files) |
 | `codex_import`, only with Codex, when its own memories hold files to send: import them in the background ([Codex](codex.md#codexs-own-memories)) | `yes`, `no` | `no` (`yes` recommended) |

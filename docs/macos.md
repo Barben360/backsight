@@ -5,7 +5,7 @@ backsight runs on Macs with Apple silicon (arm64). On every change, CI installs 
 ## What you need
 
 - A Mac with Apple silicon. Intel Macs have no release binary.
-- [Claude Code](https://code.claude.com/docs/en/setup) 2.1.309 or newer, or [Codex](codex.md) 0.167.0 or newer, or both.
+- [Claude Code](https://code.claude.com/docs/en/setup) 2.1.309 or newer, or [Codex](codex.md) 0.167.0 or newer, or [Mistral Vibe](vibe.md) 3.2.9 or newer, or any combination.
 - `minisign`, to check the release's signature: `brew install minisign` ([Homebrew](https://brew.sh/)). The `openssl` macOS ships (LibreSSL) cannot check it; OpenSSL 3 can, if you have it on your PATH.
 - A place for the memory server, one of:
 
@@ -41,7 +41,7 @@ With the server on the Mac, start Docker Desktop, then:
 backsight setup
 ```
 
-Then restart Claude Code or Codex, and check the install with `backsight verify` and `backsight doctor`.
+Then restart Claude Code, Codex or Vibe, and check the install with `backsight verify` (`--codex` or `--vibe` for those tools) and `backsight doctor`.
 
 ## What differs from Linux
 

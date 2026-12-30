@@ -280,7 +280,7 @@ func canonicalToolsAnswer(v string) string {
 }
 
 // Backlog is what a backfill would send: the past sessions of each coding
-// tool it covers (ToolsClaude, ToolsCodex), in order, and the cost to show
+// tool it covers (ToolsClaude, ToolsCodex, ToolsVibe), in order, and the cost to show
 // for them all.
 type Backlog struct {
 	Tools []ToolSessions

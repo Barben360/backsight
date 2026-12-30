@@ -107,6 +107,12 @@ func TestCompatibilityNamesTheMinimumCodex(t *testing.T) {
 	}
 }
 
+func TestCompatibilityNamesTheMinimumVibe(t *testing.T) {
+	if got := mustDocValue(t, compatibilityDoc, "Current", "Mistral Vibe"); got != vibe.MinVersion() {
+		t.Errorf("docs/compatibility.md says Mistral Vibe %q, client install --vibe and setup refuse below %q", got, vibe.MinVersion())
+	}
+}
+
 func TestSecurityListsTheTrustedReleaseKeys(t *testing.T) {
 	want := map[string]string{}
 	for _, k := range versionReport(t).SigningKeys {

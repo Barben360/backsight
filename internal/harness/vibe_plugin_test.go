@@ -3,8 +3,8 @@ package harness
 import (
 	"encoding/json"
 	"os"
-	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -70,7 +70,7 @@ func TestVibeHooksTOML(t *testing.T) {
 		t.Fatal(err)
 	}
 	entries := decodeHooks(t, raw)
-	events := Vibe{}.Events()
+	events := (Vibe{}).Events()
 	if len(entries) != len(events) {
 		t.Fatalf("%d entries, %d ruled rows", len(entries), len(events))
 	}
@@ -99,29 +99,188 @@ func TestVibeHooksTOML(t *testing.T) {
 	}
 }
 
-// The post-tool matcher is mcp_backsight.* and matches
-// mcp_backsight.memory_search, not mcp__backsight__memory_search (0104's
-// generator rule); the identity row's pre_tool handler on mcp_backsight.*
-// is present (0104 M3).
+// vibeSelectsTool mirrors the wheel's call-time matcher (mistral-vibe
+// 3.2.9, app_server/_hook_matcher.py, the local runtime's copy being the
+// same dialect): an unscoped match ("*" or none) selects every call;
+// "re:<regex>" is a case-insensitive FULL match; any other pattern is
+// Python fnmatch with both sides lowercased — anchored, * crossing /,
+// ? any one character, [...] classes. A call is selected when any of its
+// candidate names matches: the qualified name, its leaf after the last
+// dot, and the underscore-joined form (the recorded matcher run fires
+// "re:memory_search|memory_read" on mcp_backsight.memory_search only
+// through the leaf).
+func vibeSelectsTool(match, qualifiedName string) bool {
+	if match == "" || match == "*" {
+		return true
+	}
+	names := []string{qualifiedName, strings.ReplaceAll(qualifiedName, ".", "_")}
+	if i := strings.LastIndex(qualifiedName, "."); i >= 0 {
+		names = append(names, qualifiedName[i+1:])
+	}
+	for _, name := range names {
+		if vibeMatchOne(match, name) {
+			return true
+		}
+	}
+	return false
+}
+
+func vibeMatchOne(match, name string) bool {
+	if strings.HasPrefix(match, "re:") {
+		re, err := regexp.Compile("(?i)^(?:" + match[len("re:"):] + ")$")
+		if err != nil {
+			return false // the wheel: a bad pattern matches nothing, never raises
+		}
+		return re.MatchString(name)
+	}
+	re, err := regexp.Compile(fnmatchTranslate(strings.ToLower(match)))
+	return err == nil && re.MatchString(strings.ToLower(name))
+}
+
+// fnmatchTranslate ports Python's fnmatch.translate to an anchored Go
+// regexp: * → .*, ? → ., [...] classes with [!...] negated, every other
+// character literal.
+func fnmatchTranslate(pattern string) string {
+	var b strings.Builder
+	b.WriteString("(?s:^")
+	for i := 0; i < len(pattern); i++ {
+		switch c := pattern[i]; c {
+		case '*':
+			b.WriteString(".*")
+		case '?':
+			b.WriteString(".")
+		case '[':
+			j := i + 1
+			if j < len(pattern) && pattern[j] == '!' {
+				j++
+			}
+			if j < len(pattern) && pattern[j] == ']' {
+				j++
+			}
+			for j < len(pattern) && pattern[j] != ']' {
+				j++
+			}
+			if j >= len(pattern) {
+				b.WriteString(`\[`) // an unterminated class is a literal [
+				continue
+			}
+			inner := pattern[i+1 : j]
+			neg := strings.HasPrefix(inner, "!")
+			if neg {
+				inner = inner[1:]
+			}
+			b.WriteString("[")
+			if neg {
+				b.WriteString("^")
+			}
+			for k := 0; k < len(inner); k++ {
+				if ch := inner[k]; ch == '\\' || ch == '^' || ch == ']' {
+					b.WriteString("\\")
+				}
+				b.WriteByte(inner[k])
+			}
+			b.WriteString("]")
+			i = j
+		default:
+			b.WriteString(regexp.QuoteMeta(string(c)))
+		}
+	}
+	b.WriteString("$)")
+	return b.String()
+}
+
+// The generated rows' matchers behave as the wheel's matcher behaves: the
+// helper above is first checked against the recorded matcher run
+// (testdata/vibe/3.2.9/matcher/results.json, a real memory_search call via
+// run_typescript), then every generated row is asserted to fire on the
+// calls it exists for and not on the other tools' name forms (0104's
+// generator rule). Go's path.Match is NOT the dialect: it refuses * across
+// / and is case-sensitive, where the wheel's fnmatch crosses / and lowercases
+// both sides — the discriminating cases below pin that difference.
 func TestVibeHooksTOMLMatchers(t *testing.T) {
-	raw, err := vibeHooksTOML("/d/bin/current")
+	// The helper reproduces the recorded run, call for call.
+	raw, err := os.ReadFile("../testdata/vibe/3.2.9/matcher/results.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recorded struct {
+		Hooks []struct {
+			Match string `json:"match"`
+			Fired bool   `json:"fired"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal(raw, &recorded); err != nil {
+		t.Fatal(err)
+	}
+	if len(recorded.Hooks) == 0 {
+		t.Fatal("the recorded matcher run holds no hooks")
+	}
+	for _, h := range recorded.Hooks {
+		if got := vibeSelectsTool(h.Match, "mcp_backsight.memory_search"); got != h.Fired {
+			t.Errorf("recorded match %q: helper says fired=%v, the run recorded %v", h.Match, got, h.Fired)
+		}
+	}
+
+	// The generated rows.
+	raw, err = vibeHooksTOML("/d/bin/current")
 	if err != nil {
 		t.Fatal(err)
 	}
 	entries := decodeHooks(t, raw)
-	var postTool, identity bool
+	var postTool, identity, question bool
 	for _, e := range entries {
-		if e.Type == "post_tool" && e.Match == "mcp_backsight.*" {
+		switch {
+		case e.Type == "post_tool" && e.Match == "mcp_backsight.*":
 			postTool = true
-			if ok, _ := path.Match(e.Match, "mcp_backsight.memory_search"); !ok {
-				t.Errorf("the post-tool matcher does not match mcp_backsight.memory_search")
-			}
-			if ok, _ := path.Match(e.Match, "mcp__backsight__memory_search"); ok {
-				t.Errorf("the post-tool matcher matches mcp__backsight__memory_search")
+		case e.Type == "pre_tool" && e.Match == "mcp_backsight.*" && strings.HasSuffix(e.Command, " hook --harness vibe pre-tool-use"):
+			identity = true
+		case e.Type == "pre_tool" && strings.HasPrefix(e.Match, "re:"):
+			question = true
+			if !vibeSelectsTool(e.Match, (Vibe{}).QuestionTool()) {
+				t.Errorf("the question row's matcher %q does not fire on %s", e.Match, (Vibe{}).QuestionTool())
 			}
 		}
-		if e.Type == "pre_tool" && e.Match == "mcp_backsight.*" && strings.HasSuffix(e.Command, " hook --harness vibe pre-tool-use") {
-			identity = true
+		if e.Match == "mcp_backsight.*" {
+			for _, name := range (Vibe{}).ToolNames() {
+				if !vibeSelectsTool(e.Match, name) {
+					t.Errorf("the %s row's matcher does not fire on %s", e.Type, name)
+				}
+			}
+			if vibeSelectsTool(e.Match, "mcp__backsight__memory_search") {
+				t.Errorf("the %s row's matcher fires on Claude Code's name form", e.Type)
+			}
+		}
+	}
+	// Each ruled matcher on exactly its ruled rows — pinned against this
+	// test's own literals, not against Events(): the TOML is generated from
+	// Events(), so a row-by-row comparison there cannot catch a changed
+	// matcher (three rows on the memory tools' glob: the identity row and
+	// both post_tool rows).
+	counts := map[string]int{}
+	for _, e := range entries {
+		counts[e.Match]++
+	}
+	for match, want := range map[string]int{
+		"mcp_backsight.*":              3,
+		"main":                         2, // recall and the end-of-turn check
+		"*":                            2, // the subagent rows
+		"re:startup|resume|clear|fork": 1,
+		"re:exit|clear|other":          1,
+	} {
+		if counts[match] != want {
+			t.Errorf("matcher %q on %d rows, want %d", match, counts[match], want)
+		}
+		delete(counts, match)
+	}
+	if len(counts) != 1 {
+		t.Fatalf("unexpected matchers left: %v", counts)
+	}
+	for m := range counts {
+		// The question row's matcher, pinned exactly: dropping one of its
+		// alternation forms would still fire through another candidate
+		// name, so the behavior assertions above cannot catch it.
+		if m != `re:ui\.ask_user_question|ask_user_question|ui_ask_user_question` {
+			t.Errorf("the question row's matcher %q, want the ruled literal", m)
 		}
 	}
 	if !postTool {
@@ -129,6 +288,18 @@ func TestVibeHooksTOMLMatchers(t *testing.T) {
 	}
 	if !identity {
 		t.Error("no pre_tool identity row on mcp_backsight.*")
+	}
+	if !question {
+		t.Error("no pre_tool question-gate row")
+	}
+
+	// The dialect differences path.Match would get wrong: * crosses / and
+	// both sides are lowercased under the wheel's fnmatch.
+	if !vibeSelectsTool("mcp_backsight.*", "mcp_backsight.a/b") {
+		t.Error("fnmatch's * crosses /: mcp_backsight.* must fire on mcp_backsight.a/b")
+	}
+	if !vibeSelectsTool("mcp_backsight.*", "MCP_BACKSIGHT.MEMORY_SEARCH") {
+		t.Error("the wheel lowercases both sides: mcp_backsight.* must fire on the upper-case name")
 	}
 }
 

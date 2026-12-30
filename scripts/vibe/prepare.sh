@@ -4,16 +4,26 @@
 # Vibe pointed at it, then the given command. The backsight plugin is NOT
 # installed here: the chain's setup step installs it, as a user would.
 set -euo pipefail
-: "${BACKSIGHT_HOME:?}" "${VIBE_HOME:?}"
+: "${VIBE_HOME:?}"
 export PATH=$HOME/bin:$PATH
-mkdir -p "$HOME/bin" "$BACKSIGHT_HOME/config" "$VIBE_HOME" "$HOME/work" /out/model
+# DEFAULT_HOME=1: no BACKSIGHT_HOME — backsight's home is the XDG default
+# under HOME, where the server Vibe starts resolves it again from the
+# forwarded HOME (block 10, scripts/vibe/default_home.sh).
+if [ "${DEFAULT_HOME:-}" = 1 ]; then
+  unset BACKSIGHT_HOME
+  bs_config="$HOME/.config/backsight"
+else
+  : "${BACKSIGHT_HOME:?}"
+  bs_config="$BACKSIGHT_HOME/config"
+fi
+mkdir -p "$HOME/bin" "$bs_config" "$VIBE_HOME" "$HOME/work" /out/model
 fake_port=18080
 
 # backsight: a client of the scratch server (or of none: NO_SERVER).
 if [ -f /opt/in/backsight/config/secrets.toml ]; then
-  cp /opt/in/backsight/config/secrets.toml "$BACKSIGHT_HOME/config/"
+  cp /opt/in/backsight/config/secrets.toml "$bs_config/"
 fi
-cat > "$BACKSIGHT_HOME/config/config.toml" <<TOML
+cat > "$bs_config/config.toml" <<TOML
 schema_version = 1
 [server]
 url = "${BS_SERVER_URL:-http://127.0.0.1:9}"

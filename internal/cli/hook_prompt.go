@@ -827,6 +827,15 @@ var postToolUseLockWait = time.Second
 // turn (the gate's flags), adds returned ids to the seen set and stores to
 // the session, and journals shows and credits.
 func (h *hookEnv) postToolUse() {
+	// Vibe fires both post_tool rows on every matching call — its
+	// hooks.toml schema cannot filter on tool_status, so the handler
+	// filters on the payload (0104 D3, vibe_plugin.go's wiring note): a
+	// failed call is no show, store or credit and must not set the
+	// gate's searched flags. Claude Code and Codex fire a native event
+	// per outcome and their payloads carry no tool_status.
+	if h.in.ToolStatus != "" && h.in.ToolStatus != "success" {
+		return
+	}
 	if !memoryToolRE.MatchString(h.in.ToolName) {
 		return
 	}

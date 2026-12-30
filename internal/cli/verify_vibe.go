@@ -15,6 +15,7 @@ import (
 	"github.com/Barben360/backsight/internal/buildinfo"
 	"github.com/Barben360/backsight/internal/config"
 	"github.com/Barben360/backsight/internal/harness"
+	"github.com/Barben360/backsight/internal/instructions"
 	"github.com/Barben360/backsight/internal/paths"
 )
 
@@ -68,6 +69,40 @@ func vibeSyntheticInput(e harness.VibeEvent, sid, turn, dir string) []byte {
 	return b
 }
 
+// vibeQuestionInput is the question-gate row's payload: the same
+// synthetic session, a call to Vibe's question tool (ui.ask_user_question)
+// as the recorded payloads name it.
+func vibeQuestionInput(sid, dir string) []byte {
+	in := map[string]any{
+		"session_id":        sid,
+		"cwd":               dir,
+		"hook_event_name":   "pre_tool",
+		"transcript_path":   filepath.Join(dir, "logs", "session", sid),
+		"parent_session_id": nil,
+		"tool_name":         vibe.QuestionTool(),
+		"tool_call_id":      "backsight-verify-call-0",
+		"tool_input":        map[string]any{"questions": []any{map[string]any{"question": "backsight verify"}}},
+	}
+	b, _ := json.Marshal(in)
+	return b
+}
+
+// vibeGateAnswer checks the question-gate row's contract on this fresh
+// session (a counted prompt, no search): the answer denies once with the
+// gate's reason alone — no recall, nothing shown.
+func vibeGateAnswer() func([]byte) string {
+	return func(raw []byte) string {
+		var m map[string]any
+		if err := json.Unmarshal(raw, &m); err != nil {
+			return "the gate's answer does not decode: " + err.Error()
+		}
+		if m["decision"] != "deny" || m["reason"] != instructions.GateReason {
+			return fmt.Sprintf("the gate did not deny an unsearched question: %s", raw)
+		}
+		return ""
+	}
+}
+
 // verifyVibeChecks runs each of Mistral Vibe's hook events once through the
 // real supervisor — two rows sharing a backsight event run one handler, as
 // Codex's do — and its memory server in Vibe's mode.
@@ -86,6 +121,18 @@ func verifyVibeChecks(ctx context.Context, sd paths.Dirs, shim string, env []str
 			inspect = append(inspect, vibePreToolAnswer(sid))
 		}
 		add(runVerifyHook(ctx, sd, shim, env, vibe.HookArgs(e.Event), e.Name, e.Event, e.Timeout, vibeSyntheticInput(e, sid, turn, work), sid, work, inspect...))
+		if e.Event == harness.EventUserPromptSubmit {
+			// The question-gate row shares the pre-tool-use handler with
+			// the identity row (one backsight event, two Vibe rows, one
+			// handler that dispatches on the tool name): run it once more
+			// with a question-tool payload, which the memory payload
+			// cannot reach. Here the turn has its counted prompt and no
+			// search yet (no post_tool has run), so the gate denies with
+			// its reason, once — the row's own contract.
+			q := runVerifyHook(ctx, sd, shim, env, vibe.HookArgs(harness.EventPreToolUse), "pre_tool", harness.EventPreToolUse, 10, vibeQuestionInput(sid, work), sid, work, vibeGateAnswer())
+			q.ID = "hook pre-tool-use question"
+			add(q)
+		}
 	}
 	add(verifyVibeMCP(ctx, shim, env, work, cfg.Feedback.Enabled, sid))
 }

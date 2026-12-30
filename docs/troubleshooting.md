@@ -10,7 +10,7 @@ backsight doctor
 
 doctor checks the whole install and changes nothing: the server, the bank, Claude Code's wiring, the jobs, the queues, backups, updates, disk and recent usage. Each line is `ok`, `info`, `WARN` or `ERROR`, and every problem comes with a `fix:` line, usually a command to run. `backsight doctor --json` gives the same report as JSON.
 
-`backsight verify` goes further: it runs every hook and the memory tools as Claude Code does, then a store-and-recall round trip (`--no-round-trip` skips the round trip and its LLM call); `backsight verify --codex` does the same for Codex. `backsight verify --live` checks real use, read-only: this PC's latest settled session (30 minutes after its last turn) reached the server whole and its facts were consolidated, with an observation from it or, failing that, from one of this PC's 5 previous sessions. "pending" means not yet, with how long to wait; "fail" comes with a fix.
+`backsight verify` goes further: it runs every hook and the memory tools as Claude Code does, then a store-and-recall round trip (`--no-round-trip` skips the round trip and its LLM call); `backsight verify --codex` does the same for Codex, `backsight verify --vibe` for Mistral Vibe. `backsight verify --live` checks real use, read-only: this PC's latest settled session (30 minutes after its last turn) reached the server whole and its facts were consolidated, with an observation from it or, failing that, from one of this PC's 5 previous sessions. "pending" means not yet, with how long to wait; "fail" comes with a fix.
 
 ## Setup stopped
 
@@ -91,7 +91,7 @@ Setup pulls each image up to 3 times before it stops, and says what Docker's las
 
 Setup's `claude` check needs Claude Code 2.1.309 or newer, with `claude` on your PATH: `claude update`, or [install Claude Code](https://code.claude.com/docs/en/setup). A host that only serves the memory for your other PCs needs no Claude Code: run `backsight setup --role server` there, and setup does not look for `claude`.
 
-Setup's `codex` check runs when you wire Codex: it needs Codex 0.167.0 or newer, with `codex` on your PATH (`npm install -g @openai/codex@latest`). Setup wires Claude Code only when you pick it, and skips its `claude` check otherwise.
+Setup's `codex` check runs when you wire Codex: it needs Codex 0.167.0 or newer, with `codex` on your PATH (`npm install -g @openai/codex@latest`). Its `vibe` check runs when you wire Vibe: Mistral Vibe 3.2.9 or newer, with `vibe` on your PATH (`pip install mistral-vibe`), and refuses on Windows. Setup wires Claude Code only when you pick it, and skips its `claude` check otherwise.
 
 ## The server is down
 
@@ -307,7 +307,7 @@ Then run `backsight connect` again; a PC that joined sends what waited at its ne
 - **"on user@host: backsight … gave no answer backsight can read"**, **"… exited with code …"** or **"… answered something backsight here cannot read"** (exit 20): backsight on the host answered with something else than its JSON, or failed without one (its last stderr line is quoted). Check that `ssh user@host` runs a login shell that prints nothing extra, and that backsight there works (`backsight version` there).
 - **"release … has no archive for linux/…"** (exit 20): the release matching this PC carries no build for the host's machine; nothing was changed there. Install by hand there, or use `backsight server install --print-commands` once a release covers it.
 - **"… runs backsight x and this PC y"**: an install over ssh never replaces the backsight of an existing install (its updates migrate data). Run `backsight update apply` on the older one so both run the same release, then run the command again.
-- **"is set up as a PC that uses the memory"**: the host already uses the memory itself (with Claude Code, Codex or both). Open its server there instead (`backsight server expose --private <ip>`, then `backsight server token --out <file>`), carry the file here and run `backsight connect --token-file <file>`. **"is a client of another memory server"**: install the server on that server's host instead.
+- **"is set up as a PC that uses the memory"**: the host already uses the memory itself (with Claude Code, Codex, Vibe or any combination). Open its server there instead (`backsight server expose --private <ip>`, then `backsight server token --out <file>`), carry the file here and run `backsight connect --token-file <file>`. **"is a client of another memory server"**: install the server on that server's host instead.
 - **"the ssh connection reached … at …, which other PCs cannot use"** (exit 10): your ssh went through a loopback, a public address or a tunnel, so that address is no good for your other PCs. Rerun with `--private <ip>`, a LAN or tailnet address of the host (`tailscale ip -4` or `ip addr` there). **"is not a tailnet address"**: as for `backsight server expose`, a LAN address carries the API key in clear; rerun with `--answer cleartext_lan=yes` on a network you trust, or give a tailnet address.
 - **"this backsight is a development build"**: no release matches it, so there is nothing to copy. Run the command from a released backsight (`backsight server install --print-commands` refuses a development build too). **"the release source has no version"**: the release of this PC's version cannot be found; with `--source <dir>`, point it at a directory holding that release.
 - **"no terminal and nothing on stdin"**, or **"--non-interactive asks no key at a prompt"** (exit 10): the LLM key has nowhere to come from. Pass it with `--llm-key-from-file <file>` (first line), `--llm-key-from-env <var>` or piped on stdin (first line), never as an answer.
@@ -347,6 +347,24 @@ Codex runs each hook through your login shell (`$SHELL -lc`): a profile that pri
 
 It does not check that Codex trusts the hooks: doctor's `codex-hooks` check does ([Codex runs no backsight hook](#codex-runs-no-backsight-hook)).
 
+## Vibe runs no backsight hook
+
+Symptoms, in Mistral Vibe: no `🧠 backsight` line when the session opens, no memories added to prompts, while the memory tools answer. `backsight doctor`'s `vibe-hooks` and `vibe-plugin` checks say which case it is ([the Vibe checks](#other-doctor-warnings)). Vibe asks no trust review, so the causes are:
+
+1. **The plugin is missing.** `<vibe home>/plugins/backsight/` should hold backsight's generated files (`plugin.json`, `ai.mistral.vibe/hooks.toml`, `mcp.json`, the `backsight-shim` wrapper, `skills/`). If not, `backsight client install --vibe` generates them again.
+2. **A session opened before setup or an update** pinned the old plugin set, or none: restart Vibe (sessions pin the plugin set they started with).
+3. **Another Vibe home.** backsight wired the Vibe home it recorded at install. A Vibe started with another `VIBE_HOME` does not have its plugin: run Vibe with the home backsight wired, or wire the other one with `--vibe-home <dir>` ([Mistral Vibe](vibe.md#install)).
+4. **The wrapper lost its exec bit.** `mcp.json` runs the plugin's `./` wrapper as a program; a restore or a sync can drop the bit while the contents stay identical, and the server then never starts. doctor's `vibe-drift` check names it; `backsight client install --vibe` repairs it.
+
+## verify --vibe fails
+
+`backsight verify --vibe` (setup runs it when it wires Vibe) runs each of backsight's hooks as Vibe sends them, then its memory server, then a store-and-recall round trip. What a failure means:
+
+- **Exit 10, Vibe is not wired**: run `backsight client install --vibe` first.
+- **A hook fails**: the line names the event and what the hook printed. Run `backsight doctor`: its `vibe-drift` check says when the plugin files or the shim are not this binary's (`backsight client install --vibe` fixes it).
+- **The MCP check names `_backsight_session`**: the memory server did not read each call's session from the argument the pre-tool hook injects, or the hook's answer did not inject it, so pause, privacy and `memory_credit` would not work in Vibe. The shim most likely runs an older backsight: `backsight client install --vibe`, then `backsight verify --vibe` again.
+- **The round trip fails**: as for Claude Code's `verify` ([the server is down](#the-server-is-down), [extraction fails](#extraction-fails-or-costs-too-much)).
+
 ## A backsight command fails inside Codex
 
 A `backsight` command a skill ran in Codex fails with a permission error (writing under your home) or a network error (reaching the memory server): Codex's sandbox blocked it. The skills tell Codex to run that same command again with escalated permissions, which Codex asks you to approve; approve it, or run the command in a terminal of your own ([the sandbox](codex.md#the-sandbox)). The hooks and the memory tools are not affected.
@@ -371,13 +389,20 @@ After installing an older backsight by hand, every command stops on `config.toml
 
 The same goes for `projects.aliases`, which `backsight projects fold` writes: an older backsight names it as an unknown key under `projects`, and its hooks stop recording. Remove the `aliases = …` line (keep a copy) before installing the older version; what that version sends from a folded project's directories then goes under the old name again, until you put the line back after the next update.
 
+## Going back to an older backsight after wiring Vibe
+
+If you installed an older backsight by hand after wiring Mistral Vibe, two things of the newer version's remain, and the older binary refuses both:
+
+1. **A `[clients.vibe]` table in `config.toml`, if you added one.** This version accepts the table, empty (nothing writes it yet); the older binary names it as an unknown key under `clients` and stops on every command. Remove the whole table first — unlike `[clients.claude_code]`, there is no old name to rename it back to ([an older backsight refuses config.toml](#an-older-backsight-refuses-configtoml)).
+2. **The Vibe plugin and its approval keys.** `<vibe home>/plugins/backsight/` still runs the newer shim, and the older binary answers its memory-server command with `--harness: no coding tool "vibe"`, so Vibe's memory tools fail and its hooks record nothing. Remove the plugin directory and the four `[tools.backsight_*]` keys from Vibe's own `config.toml` by hand: the older binary knows neither the `--vibe` flag nor Vibe, so `backsight client uninstall --vibe` cannot do it. After the next update, `backsight client install --vibe` puts them back.
+
 ## Memories are not recalled
 
 1. Restart Claude Code, or run `/reload-plugins`: a session started before setup or an update has no plugin, or the old one.
 2. Run `backsight doctor`. A `client` warning ("Claude Code wiring drifted") means the plugin, the permission rule or the shim changed, or the plugin was disabled in Claude Code: run `backsight client install`, which also enables it again.
 3. Check that this project is not paused or excluded: `backsight resume` in the session, or `backsight resume --project` in its directory (see [privacy.md](privacy.md)).
 4. A new project has no memories yet: they appear after its first sessions are sent and processed.
-5. In Codex: see [Codex runs no backsight hook](#codex-runs-no-backsight-hook).
+5. In Codex: see [Codex runs no backsight hook](#codex-runs-no-backsight-hook). In Vibe: see [Vibe runs no backsight hook](#vibe-runs-no-backsight-hook).
 
 `backsight why` shows what the hooks injected in the latest session, and why.
 
