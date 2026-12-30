@@ -45,7 +45,10 @@ not).
   <hooks-variant> [policy]` (fresh scratch VIBE_HOME per run, the config
   template's `[[mcp_servers]]` tail stripped, stashes every artifact),
   `tap.sh` (the capture hook), `hooks-*.toml` (the hook variants: tap,
-  deny, huge, hugexl, hugen), `huge_context*.sh` (the huge additional_context
-  answers) and `fake_model.py` — the fake model **as extended for blocks 3
-  and 4** (adds the `callfull:<group>.<tool>[:<jsonargs>]` and `spawn`
-  scenarios; the top-level `fake_model.py` is the block-1 snapshot).
+  deny, huge, hugexl, and one `hugen-<n>.toml` per cap-ladder rung),
+  `huge_context*.sh` (the huge additional_context answers;
+  `huge_context_n.sh <tag> <lines>` is parameterized so every rung
+  reproduces — re-verified as the `b4-*-r2` runs) and `fake_model.py` — the
+  fake model **as extended for blocks 3 and 4** (adds the
+  `callfull:<group>.<tool>[:<jsonargs>]` and `spawn` scenarios; the
+  top-level `fake_model.py` is the block-1 snapshot).

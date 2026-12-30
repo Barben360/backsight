@@ -133,18 +133,23 @@ and the fixtures named below). Items that amend ruled text are marked
 
 - **The cap is measured** (the D3 open point above). 200 KB of
   `additional_context` lands verbatim in the user message, in the order
-  prompt → pre_agent context → session_start context (`b4-huge`); a ~1 MB user
-  message makes Core **auto-compact** before the first real request and the
-  injected text is summarized away (`b4-n9800`: a summarizer request reading a
-  `<conversation_transcript>` wrapper with the middle elided, then the real
-  request carrying only the compaction notice, the raw prompt and a lossy
-  `<compaction_summary>`; journal checkpoint `trigger: "automatic"`); at
-  ≥ 1,000,000 bytes of hook stdout `_read_capped` truncates the answer, the
-  JSON stops parsing and the hook fails open, dropping the text silently
-  (`b4-n9900`, `b4-n10000`, `b4-n10400`, `b4-hugexl`;
+  prompt → pre_agent context → session_start context (`b4-huge`: 404,037-char
+  user message, all 4,000 markers); a ~1 MB user message makes Core
+  **auto-compact** before the first real request and the injected text is
+  summarized away (`b4-n9800`, answer 999,650 bytes — the script's stdout is
+  102·N + 50: a summarizer request reading a `<conversation_transcript>`
+  wrapper with the middle elided, then the real request carrying only the
+  compaction notice, the raw prompt and a lossy `<compaction_summary>`;
+  journal checkpoint `trigger: "automatic"`); at ≥ 1,000,000 bytes of hook
+  stdout `_read_capped` truncates the answer, the JSON stops parsing and the
+  hook fails open, dropping the text silently (`b4-n9900` 1,009,850 bytes,
+  `b4-n10000` 1,020,050, `b4-n10400` 1,060,850, `b4-hugexl`;
   `_MAX_HOOK_OUTPUT_BYTES`, `_hook_process.py:20`). **VibeTextMax = 100,000
-  bytes** per injected text, cut at the last fitting line then `"\n…"`
-  (Codex's `fitCodex` pattern) — **pending author sign-off**.
+  bytes** per injected text, banner included, cut at the last fitting line
+  then `"\n…"` (Codex's `fitCodex` pattern) — **pending author sign-off**.
+  The committed parameterized scripts (`harness/b4/huge_context_n.sh <tag>
+  <lines>`, per-rung `hooks-hugen-<n>.toml`) re-ran as `b4-n9800-r2`,
+  `b4-n9900-r2`, `b4-huge-r2` and reproduced each rung.
 - **`post_agent` fires once per assistant text message**, not once per turn: a
   tool-call message fires none, and a turn extended by a steer fires again
   (`b4-sub`: two identical post_agent payloads, same `turn_id`). The stop row
@@ -209,8 +214,28 @@ and the fixtures named below). Items that amend ruled text are marked
 - **Pairing**: `PairsBySession` true (the hook records the live record under
   the payload's session id, where the server finds it from the call's injected
   identity, D4), `PairsByPID` false (no pid variable reaches a Vibe hook's
-  environment — the recorded hook env carries `VIBE_HOME` and
-  `VIBE_APP_SERVER_BIN` only).
+  environment — the recorded hook env carries `VIBE_HOME`,
+  `VIBE_APP_SERVER_BIN` and `VIBE_AUTH_MECHANISM` beside the scrubbed
+  environment).
+
+- **Known edges left for blocks 6/10** (review round 1; not changed in block 4
+  because they alter shared behavior or need the read path):
+  - `stop()` clears `TurnSearched` whenever a post_agent firing returns no
+    block; on Vibe an intermediate assistant text message can clear it
+    mid-turn (post_agent fires per message), narrowing the question gate's
+    "searched since the turn start" condition to `SearchedPromptID == n`.
+    Revisit with block 6/10.
+  - The gate's zero state: `GatedPrompt == n` reads "already_gated" at
+    `n == 0` (a session with no counted prompt — on Vibe a child's, whose
+    prompts are never counted), so a question before any prompt is allowed
+    without ever denying. Pre-existing on every harness, unpinned by tests,
+    unreachable on Vibe while the question tool is disabled; changing it
+    alters shared Claude/Codex behavior, so it needs author sign-off —
+    revisit when the gate is confirmed with the tool enabled (block 10).
+  - The AgentID-keyed mechanics spots for block 6's checklist (Vibe child
+    payloads never populate `AgentID`): `postToolUse`'s
+    `subagent := h.in.AgentID != ""` flag, `subagentStarted`/`subagentStopped`
+    (the `Subagents`/`SubagentFrom` maps), and the subagent telemetry fields.
 
 ## Out of scope
 - The `target` runtime (external `mistralai.vibe.harness`) and the ACP/desktop clients beyond what the CLI plugin model gives them.

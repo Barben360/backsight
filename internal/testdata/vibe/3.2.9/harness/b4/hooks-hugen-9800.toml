@@ -1,0 +1,4 @@
+[[hooks]]
+name = "b4-hugen-9800"
+type = "session_start"
+command = "/tmp/vibe-spike/b4/huge_context_n.sh N9800 9800"

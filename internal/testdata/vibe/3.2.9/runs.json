@@ -300,7 +300,7 @@
   "policy": "auto-approve",
   "scenario": "basic",
   "session_id": "bf3b6424-9635-e9dc-2398-ffc7199df0e9",
-  "note": "block-4 cap run: 404,037-char user message, all 4,000 markers verbatim, order prompt -> pre_agent -> session_start"
+  "note": "block-4 cap run: 404,037-char user message, all 4,000 markers verbatim, order prompt -> pre_agent -> session_start. Reproduced by b4-huge-r2 (404,040 chars; the 3-char delta is the run name in the prompt)"
  },
  "b4-hugexl": {
   "config_template": "config/config-base.toml",
@@ -312,23 +312,23 @@
  },
  "b4-n9800": {
   "config_template": "config/config-base.toml",
-  "hooks_variant": "hugen (b4: 999,649-byte answer, just under the cap)",
+  "hooks_variant": "hugen-9800 (b4: 999,650-byte answer, just under the cap)",
   "policy": "auto-approve",
   "scenario": "basic",
   "session_id": "79204bed-5793-8350-5558-14104d13f548",
-  "note": "block-4 cap run: hook layer accepts, then Core auto-compacts before the first real request (summarizer request 0, <conversation_transcript> 942,345 chars with a middle gap); the injected text is destroyed"
+  "note": "block-4 cap run: hook layer accepts, then Core auto-compacts before the first real request (summarizer request 0, <conversation_transcript> 942,345 chars with a middle gap); the injected text is destroyed. Reproduced by b4-n9800-r2 with the committed parameterized scripts"
  },
  "b4-n9900": {
   "config_template": "config/config-base.toml",
-  "hooks_variant": "hugen (b4: ~1.01 MB answer)",
+  "hooks_variant": "hugen-9900 (b4: 1,009,850-byte answer)",
   "policy": "auto-approve",
   "scenario": "basic",
   "session_id": "ef5b6d8b-bca6-0686-b9b1-df766e3094d9",
-  "note": "block-4 cap run: over the 1,000,000-byte hook-stdout cap, dropped silently"
+  "note": "block-4 cap run: over the 1,000,000-byte hook-stdout cap, dropped silently. Reproduced by b4-n9900-r2"
  },
  "b4-n10000": {
   "config_template": "config/config-base.toml",
-  "hooks_variant": "hugen (b4: ~1.02 MB answer)",
+  "hooks_variant": "hugen-10000 (b4: 1,020,050-byte answer)",
   "policy": "auto-approve",
   "scenario": "basic",
   "session_id": "442e8a76-50d4-d46d-042e-1a9f122107a6",
@@ -336,10 +336,34 @@
  },
  "b4-n10400": {
   "config_template": "config/config-base.toml",
-  "hooks_variant": "hugen (b4: ~1.06 MB answer)",
+  "hooks_variant": "hugen-10400 (b4: 1,060,850-byte answer)",
   "policy": "auto-approve",
   "scenario": "basic",
   "session_id": "833a09ed-5f74-63bc-fe3e-f52f7df581f1",
   "note": "block-4 cap run: over the cap, dropped silently"
+ },
+ "b4-n9800-r2": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "hugen-9800 (committed parameterized scripts)",
+  "policy": "auto-approve",
+  "scenario": "basic",
+  "session_id": "54ac6d35-9080-9750-aae5-b3d64a546e47",
+  "note": "block-4 review-round-1 verification re-run of b4-n9800 with the committed harness/b4 scripts: reproduced the auto-compaction (2 requests)"
+ },
+ "b4-n9900-r2": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "hugen-9900 (committed parameterized scripts)",
+  "policy": "auto-approve",
+  "scenario": "basic",
+  "session_id": "ea7b0f02-d59d-a898-fb9e-ac41968f9eac",
+  "note": "block-4 review-round-1 verification re-run of b4-n9900: reproduced the silent over-cap drop (1 request)"
+ },
+ "b4-huge-r2": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "huge (committed scripts)",
+  "policy": "auto-approve",
+  "scenario": "basic",
+  "session_id": "cc67a378-0eae-2452-fda4-f324e4900113",
+  "note": "block-4 review-round-1 verification re-run of b4-huge: reproduced the verbatim landing (404,040-char user message, all 4,000 markers)"
  }
 }

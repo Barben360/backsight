@@ -262,3 +262,8 @@ fixtures named above plus `model/hook-output-cap.txt`, which states the
 measured behavior and the cap it rules into `EncodeHook`. Unlike the block-1
 runs, these carry no MCP server (the config template's `[[mcp_servers]]` tail
 is stripped) — they measure the hook wire layer alone.
+
+The cap ladder's scripts are parameterized (`huge_context_n.sh <tag> <lines>`,
+one `hooks-hugen-<n>.toml` per rung) and were re-run after review round 1 as
+`b4-n9800-r2`, `b4-n9900-r2` and `b4-huge-r2`, reproducing each rung (see
+`model/hook-output-cap.txt`).

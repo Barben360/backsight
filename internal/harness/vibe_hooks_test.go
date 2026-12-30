@@ -104,8 +104,10 @@ func TestVibeDecodesEveryRecordedPayload(t *testing.T) {
 		// The result text: tool_output_text when present (tool_output is
 		// null on an MCP call), else the structured tool_output.
 		if text := str(want, "tool_output_text"); text != "" {
-			if string(in.ToolResponse) != text {
-				t.Errorf("%s: tool response %q, recorded text %q", name, in.ToolResponse, text)
+			// ToolResponse carries the text rendering as a JSON string.
+			var back string
+			if json.Unmarshal(in.ToolResponse, &back) != nil || back != text {
+				t.Errorf("%s: tool response %s, recorded text %q", name, in.ToolResponse, text)
 			}
 		} else if out, ok := want["tool_output"]; ok && out != nil {
 			var back any
@@ -193,6 +195,17 @@ func TestVibeEncodeHookShapes(t *testing.T) {
 	if got := withBanner["hook_specific_output"].(map[string]any)["additional_context"]; got != "c" {
 		t.Errorf("context with banner: %v", got)
 	}
+	// A Block or Deny wins over Context and Banner (HookOutput's contract,
+	// as Claude's EncodeHook reads it): the answer is the decision alone.
+	for _, out := range []HookOutput{
+		{Event: EventStop, Context: "c", Banner: "b", Block: "blk"},
+		{Event: EventPreToolUse, Context: "c", Banner: "b", Deny: "dny"},
+	} {
+		got := encoded(out)
+		if len(got) != 2 || got["decision"] != "deny" {
+			t.Errorf("%+v: decision did not win: %v", out, got)
+		}
+	}
 	// Nothing to say prints nothing, which passes.
 	if raw := (Vibe{}).EncodeHook(HookOutput{Event: EventStop}); raw != nil {
 		t.Errorf("empty answer printed %q", raw)
@@ -234,6 +247,14 @@ func TestVibeEncodeHookCapsInjectedTexts(t *testing.T) {
 	ctx := m["hook_specific_output"].(map[string]any)["additional_context"].(string)
 	if len(ctx) > VibeTextMax {
 		t.Errorf("encoded context is %d bytes", len(ctx))
+	}
+	// The banner is capped too.
+	raw = (Vibe{}).EncodeHook(HookOutput{Event: EventSessionStart, Banner: long})
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatalf("encoded banner: %v", err)
+	}
+	if banner := m["system_message"].(string); len(banner) > VibeTextMax {
+		t.Errorf("encoded banner is %d bytes", len(banner))
 	}
 }
 

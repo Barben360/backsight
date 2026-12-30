@@ -128,7 +128,11 @@ func (Vibe) DecodeHook(_ string, raw []byte) (HookInput, error) {
 	}
 	response := in.ToolOutput
 	if in.ToolOutputText != "" {
-		response = json.RawMessage(in.ToolOutputText)
+		// The result's text rendering as a JSON string, so ToolResponse is
+		// valid JSON like every other harness stores (responseText reads
+		// the string back).
+		b, _ := json.Marshal(in.ToolOutputText)
+		response = b
 	}
 	errText := ""
 	if in.ToolError != nil {
@@ -178,24 +182,28 @@ const vibeCut = "\n…"
 // and decision deny with a reason — which pre_tool reads as refusing the
 // call and post_agent as rejecting the completion, injecting the reason
 // as a user message and continuing the turn (C15 §3, the recorded
-// messages-post-agent-deny.json). Every injected text is cut to
-// VibeTextMax bytes. The pre_tool tool_input rewrite (0104 D4) is block
+// messages-post-agent-deny.json). Like Claude's, a Block or Deny wins
+// over Context and Banner (HookOutput's contract): the answer is the
+// decision alone. Every injected text is cut to VibeTextMax bytes,
+// banner included. The pre_tool tool_input rewrite (0104 D4) is block
 // 5's injector's shape, hook_specific_output.tool_input; nothing here
 // emits it yet. An empty answer prints nothing, which passes.
 func (Vibe) EncodeHook(out HookOutput) []byte {
-	out.Context, out.Block, out.Deny = fitVibe(out.Context), fitVibe(out.Block), fitVibe(out.Deny)
+	out.Context, out.Block, out.Deny, out.Banner = fitVibe(out.Context), fitVibe(out.Block), fitVibe(out.Deny), fitVibe(out.Banner)
+	switch {
+	case out.Block != "":
+		raw, _ := json.Marshal(map[string]string{"decision": "deny", "reason": out.Block})
+		return raw
+	case out.Deny != "":
+		raw, _ := json.Marshal(map[string]string{"decision": "deny", "reason": out.Deny})
+		return raw
+	}
 	obj := map[string]any{}
 	if out.Context != "" {
 		obj["hook_specific_output"] = map[string]string{"additional_context": out.Context}
 	}
 	if out.Banner != "" {
 		obj["system_message"] = out.Banner
-	}
-	switch {
-	case out.Block != "":
-		obj["decision"], obj["reason"] = "deny", out.Block
-	case out.Deny != "":
-		obj["decision"], obj["reason"] = "deny", out.Deny
 	}
 	if len(obj) == 0 {
 		return nil

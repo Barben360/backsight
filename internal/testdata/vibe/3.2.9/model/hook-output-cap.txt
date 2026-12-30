@@ -10,7 +10,9 @@ What Vibe does with an oversized hook answer, measured bottom-up:
    pre_agent context -> session_start context. No cut, no spill to a file,
    no compaction. (Codex, for contrast, spills past ~10,000 bytes.)
 
-2. b4-n9800: one hook answering 999,649 bytes of stdout JSON, just under
+2. b4-n9800: one hook answering 999,650 bytes of stdout JSON (the script's
+   stdout is 102*N + 50 bytes: 100-char lines, newlines escaped to \n in
+   the JSON, plus the 52-byte answer wrapper), just under
    Vibe's 1,000,000-byte hook-stdout cap (_MAX_HOOK_OUTPUT_BYTES,
    mistralai_vibe_local_harness/vibe/_hook_process.py:20;
    vibe/app_server/_hook_process.py:24). The hook layer accepts the answer,
@@ -27,7 +29,8 @@ What Vibe does with an oversized hook answer, measured bottom-up:
    (_CHARS_PER_TOKEN=4, _TRANSCRIPT_SHARE=0.75, threshold from the model's
    auto_compact_threshold / context_window, decided Core-side).
 
-3. b4-n9900, b4-n10000, b4-n10400, b4-hugexl (1.2 MB): at or over
+3. b4-n9900 (1,009,850 bytes), b4-n10000 (1,020,050), b4-n10400
+   (1,060,850), b4-hugexl (1.2 MB): at or over
    1,000,000 bytes of hook stdout, _read_capped (_hook_process.py:83-93)
    TRUNCATES the answer, the JSON stops parsing, the hook fails and Vibe
    fails open: the additional_context is dropped silently (user message =
@@ -67,3 +70,13 @@ Also measured in the same runs:
   runtime by default (C15 §7), so the gate may never fire. The qualified
   name ui.ask_user_question is _provided_tools.py's USER_QUESTION
   (USER_QUESTION_GROUP = "ui").
+
+Reproduction (review round 1, finding 1): the committed scripts are
+parameterized — huge_context_n.sh <tag> <lines> with the per-rung variants
+hooks-hugen-9800/9900/10000/10400.toml — and were re-run as b4-n9800-r2,
+b4-n9900-r2 and b4-huge-r2 (runs.json): n9800-r2 reproduced the
+auto-compaction (2 requests, the real one carrying only the compaction
+notice), n9900-r2 the silent over-cap drop (1 request), and huge-r2 the
+verbatim landing (404,040-char user message — the 3-char delta from the
+original 404,037 is the run name inside the prompt — with all 4,000
+markers, first PA 000000, last SS 001999).
