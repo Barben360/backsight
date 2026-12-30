@@ -23,6 +23,7 @@ import (
 
 	"github.com/Barben360/backsight/internal/claudecfg"
 	"github.com/Barben360/backsight/internal/config"
+	"github.com/Barben360/backsight/internal/harnessid"
 	"github.com/Barben360/backsight/internal/hindsight"
 	"github.com/Barben360/backsight/internal/machines"
 	"github.com/Barben360/backsight/internal/metricsfile"
@@ -762,5 +763,122 @@ func TestUninstallDeletesShareOneBudget(t *testing.T) {
 	// must then not start (two budgets would let two requests through).
 	if n := reached.Load(); n != 1 {
 		t.Errorf("%d delete requests reached the server, want exactly 1", n)
+	}
+}
+
+// The full uninstall unwires Mistral Vibe too (review round 1, BLOCKER 1:
+// it left the plugin directory, the approval keys and the state entry
+// behind, so doctor kept asking to reinstall what was just removed).
+// A Vibe home whose plugin directory is not backsight's generated one
+// (the user's own plugin lives there) is left alone: the client uninstall
+// says what unblocks — removing the directory by hand — instead of
+// offering a rerun no rerun can finish (review round 1, MINOR 2).
+func TestClientUninstallVibeForeignPluginDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the Vibe plugin's Windows form is not ruled yet")
+	}
+	m := installMachine(t)
+	withVibeRunner(t, "3.2.9")
+	if code, out, errOut := run(t, "client", "install", "--vibe"); code != output.OK {
+		t.Fatalf("client install --vibe: exit %d\n%s%s", code, out, errOut)
+	}
+	pluginDir := filepath.Join(m.home, ".vibe", "plugins", "backsight")
+	// The directory now holds a plugin backsight did not generate.
+	if err := os.WriteFile(filepath.Join(pluginDir, "plugin.json"), []byte(`{"name":"mine","author":{"name":"me"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := run(t, "client", "uninstall", "--vibe")
+	if code != output.Partial || !strings.Contains(out+errOut, "remove that directory by hand") || strings.Contains(out+errOut, "rerun to finish") {
+		t.Errorf("exit %d %s%s", code, out, errOut)
+	}
+	// Nothing was removed: the directory, the approval keys, the state
+	// entry — the hand removal and a rerun finish them.
+	if !onDisk(filepath.Join(pluginDir, "plugin.json")) {
+		t.Error("the foreign plugin directory was removed")
+	}
+	if raw, err := os.ReadFile(filepath.Join(m.home, ".vibe", "config.toml")); err != nil || !strings.Contains(string(raw), "backsight") {
+		t.Errorf("the approval keys were removed before the hand removal: %v %s", err, raw)
+	}
+	if st, _ := state.Load(pathsOf(m.home).StateFile()); st.ClientOf(harnessid.Vibe) == nil {
+		t.Error("the state entry was cleared before the hand removal")
+	}
+	// Once the directory is gone by hand, the rerun finishes.
+	if err := os.RemoveAll(pluginDir); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errOut := run(t, "client", "uninstall", "--vibe"); code != output.OK {
+		t.Errorf("rerun after the hand removal: exit %d %s%s", code, out, errOut)
+	}
+}
+
+// The full uninstall words the same foreign directory the same way: what
+// unblocks, not a rerun offer.
+func TestUninstallForeignVibePluginDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the Vibe plugin's Windows form is not ruled yet")
+	}
+	m := installMachine(t)
+	withVibeRunner(t, "3.2.9")
+	if code, out, errOut := run(t, "client", "install", "--vibe"); code != output.OK {
+		t.Fatalf("client install --vibe: exit %d\n%s%s", code, out, errOut)
+	}
+	pluginDir := filepath.Join(m.home, ".vibe", "plugins", "backsight")
+	if err := os.WriteFile(filepath.Join(pluginDir, "plugin.json"), []byte(`{"name":"mine","author":{"name":"me"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, _, out := uninstall(t)
+	if code != output.Partial || !strings.Contains(out, "remove that directory by hand") || strings.Contains(out, "rerun to finish") {
+		t.Errorf("exit %d %s", code, out)
+	}
+	if !onDisk(filepath.Join(pluginDir, "plugin.json")) {
+		t.Error("the foreign plugin directory was removed")
+	}
+}
+
+func TestUninstallUnwiresVibe(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the Vibe plugin's Windows form is not ruled yet")
+	}
+	m := installMachine(t)
+	withVibeRunner(t, "3.2.9")
+	if code, out, errOut := run(t, "client", "install", "--vibe"); code != output.OK {
+		t.Fatalf("client install --vibe: exit %d\n%s%s", code, out, errOut)
+	}
+	d := pathsOf(m.home)
+	vibeHome := filepath.Join(m.home, ".vibe")
+	pluginDir := filepath.Join(vibeHome, "plugins", "backsight")
+	if !onDisk(filepath.Join(pluginDir, "plugin.json")) {
+		t.Fatal("the fixture has no Vibe plugin")
+	}
+	code, env, out := uninstall(t)
+	if code != output.OK {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	// The plugin directory and the approval keys are gone.
+	if onDisk(pluginDir) {
+		t.Errorf("the plugin directory is left: %s", pluginDir)
+	}
+	// The config editor deletes a file that becomes empty, so the file is
+	// gone or the keys are.
+	if raw, err := os.ReadFile(filepath.Join(vibeHome, "config.toml")); err == nil && strings.Contains(string(raw), "backsight") {
+		t.Errorf("the approval keys are left:\n%s", raw)
+	}
+	// The state entry is gone, so nothing reads this home's conversations
+	// and doctor runs no vibe check.
+	if st, _ := state.Load(d.StateFile()); st.ClientOf(harnessid.Vibe) != nil {
+		t.Errorf("the state entry is left: %+v", st.ClientOf(harnessid.Vibe))
+	}
+	// The step and the restart hint are there.
+	if a := stepNamed(env.Data, "vibe "); a == nil || a.Status != "done" {
+		t.Errorf("no done vibe step: %+v", env.Data.Steps)
+	}
+	if !slices.ContainsFunc(env.Data.NextSteps, func(s string) bool { return strings.Contains(s, "restart Mistral Vibe") }) {
+		t.Errorf("no Mistral Vibe restart hint: %q", env.Data.NextSteps)
+	}
+	// A rerun finds nothing of Vibe left to do.
+	if code, env, _ := uninstall(t); code != output.OK {
+		t.Fatalf("rerun: exit %d", code)
+	} else if a := stepNamed(env.Data, "vibe "); a != nil && a.Status == "done" {
+		t.Errorf("the rerun removed Vibe again: %+v", a)
 	}
 }

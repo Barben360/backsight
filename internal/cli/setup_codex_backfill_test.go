@@ -76,7 +76,7 @@ func TestSetupBackfillStepQueuesEachTool(t *testing.T) {
 		verify            []string
 	}{
 		{"codex", "retain backfill --queue --tools codex", "queue past Codex sessions for jobs tick", []string{"verify --codex"}},
-		{"both", "retain backfill --queue --tools both --projects-dir ", "queue past sessions of Claude Code and Codex for jobs tick", []string{"verify", "verify --codex --no-round-trip"}},
+		{"both", "retain backfill --queue --tools claude-code,codex --projects-dir ", "queue past sessions of Claude Code and Codex for jobs tick", []string{"verify", "verify --codex --no-round-trip"}},
 	} {
 		t.Run(c.tools, func(t *testing.T) {
 			home, steps := setupMachine(t)

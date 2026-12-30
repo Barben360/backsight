@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -206,7 +205,7 @@ func newRetainBackfillCmd(e *env) *cobra.Command {
 	cmd.Flags().Int64Var(&fl.maxTokens, "max-tokens", 0, "token cap, for models without a price")
 	cmd.Flags().BoolVar(&fl.allowSubscription, "allow-subscription", false, "accept backfill on the Claude subscription lane")
 	cmd.Flags().StringVar(&fl.dir, "projects-dir", "", "read transcripts from another Claude Code profile's projects directory")
-	cmd.Flags().StringVar(&fl.tools, "tools", "", "the coding tools whose past sessions to send: claude-code, codex or both (default: every tool wired; claude-code alone with --projects-dir)")
+	cmd.Flags().StringVar(&fl.tools, "tools", "", "the coding tools whose past sessions to send: claude-code, codex, vibe, comma-separated for several (default: every tool wired; claude-code alone with --projects-dir)")
 	cmd.Flags().BoolVar(&fl.status, "status", false, "show the progress of the queued backfill, sending nothing (no server needed)")
 	cmd.Flags().BoolVar(&fl.queue, "queue", false, "queue the backfill for jobs tick and return")
 	_ = cmd.Flags().MarkHidden("queue")
@@ -228,12 +227,12 @@ func backfillFiles(home string, fl backfillFlags) ([]string, error) {
 		}
 		return allConversations(home), nil
 	}
-	if !slices.Contains([]string{setup.ToolsClaude, setup.ToolsCodex, setup.ToolsBoth}, fl.tools) {
-		return nil, &output.Error{Code: output.Usage, Message: "--tools takes " + setup.ToolsClaude + ", " + setup.ToolsCodex + " or " + setup.ToolsBoth}
+	if err := setup.ToolsAnswer(fl.tools); err != nil {
+		return nil, &output.Error{Code: output.Usage, Message: "--tools " + strings.TrimPrefix(err.Error(), "tools=")}
 	}
-	claude, withCodex := setup.Tools(map[string]string{"tools": fl.tools})
+	claude, withCodex, withVibe := setup.Tools(map[string]string{"tools": fl.tools})
 	if fl.dir != "" && !claude {
-		return nil, &output.Error{Code: output.Usage, Message: "--projects-dir is Claude Code's: it goes with --tools " + setup.ToolsClaude + " or " + setup.ToolsBoth}
+		return nil, &output.Error{Code: output.Usage, Message: "--projects-dir is Claude Code's: it goes with --tools " + setup.ToolsClaude + " or a list naming it"}
 	}
 	var files []string
 	switch {
@@ -248,6 +247,13 @@ func backfillFiles(home string, fl backfillFlags) ([]string, error) {
 				Actions: []output.Action{{Kind: "run_as_user", Cmd: "backsight client install --codex", Why: "wires Codex; its past sessions can be sent after"}}}
 		}
 		files = append(files, conversations(home, codex)...)
+	}
+	if withVibe {
+		if !toolWired(vibe) {
+			return nil, &output.Error{Code: output.NeedsUser, Message: "--tools " + fl.tools + ": Mistral Vibe is not wired on this machine, so none of its sessions is read",
+				Actions: []output.Action{{Kind: "run_as_user", Cmd: "backsight client install --vibe", Why: "wires Mistral Vibe; its past sessions can be sent after"}}}
+		}
+		files = append(files, conversations(home, vibe)...)
 	}
 	return files, nil
 }

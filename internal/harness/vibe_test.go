@@ -162,7 +162,8 @@ func TestVibeIdentityAndTools(t *testing.T) {
 
 // The command lines are the contracts of vibe.go: the event is the hook
 // command's last word, after the harness; the server names its harness and
-// gets BACKSIGHT_HOME as a literal (0104 D2: no env_vars forwarding).
+// gets BACKSIGHT_HOME as a literal of the home root the install resolved
+// (0104 D2), none for the default home.
 func TestVibeCommandLines(t *testing.T) {
 	v := Vibe{}
 	for _, e := range v.Events() {
@@ -174,8 +175,11 @@ func TestVibeCommandLines(t *testing.T) {
 	if got := v.MCPArgs(); !slices.Equal(got, []string{"mcp", "--harness", "vibe"}) {
 		t.Errorf("mcp args %v", got)
 	}
-	if got := v.MCPEnv("/data/backsight"); !reflect.DeepEqual(got, map[string]string{"BACKSIGHT_HOME": "/data/backsight"}) {
+	if got := v.MCPEnv("/d"); !reflect.DeepEqual(got, map[string]string{"BACKSIGHT_HOME": "/d"}) {
 		t.Errorf("mcp env %v", got)
+	}
+	if got := v.MCPEnv(""); len(got) != 0 {
+		t.Errorf("mcp env of the default home %v, want none", got)
 	}
 }
 

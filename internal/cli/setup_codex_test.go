@@ -57,7 +57,7 @@ func TestSetupWithCodexAsksWhichTools(t *testing.T) {
 	for _, q := range env.Data.Questions {
 		switch q.ID {
 		case "tools":
-			if q.Default != setup.ToolsBoth {
+			if q.Default != setup.ToolsClaude+","+setup.ToolsCodex {
 				t.Errorf("tools default %q", q.Default)
 			}
 		case "codex_memories":

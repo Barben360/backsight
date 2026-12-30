@@ -30,6 +30,8 @@ backsight's Vibe integration is a **native plugin** `backsight` (manifest `plugi
 
 Rejected, with the spike's evidence: editing the user's `~/.vibe/hooks.toml` (0085 D5's lesson — a file the user owns, its undo and drift; Vibe gives no trust hashes to compensate); an adapted Claude-Code-format plugin (hooks import partially — event map `PreToolUse`/`PostToolUse`/`Stop` only — and imported hooks do not run yet, reported as config issues, C15 §2 with the exact citations). Notes: Vibe has no per-hook trust review, so nothing to trust on the user's side; sessions pin the plugin set by content digest, so an update takes effect on new sessions; enablement via the manifest's `defaultEnabled` / `enabled_plugins` config; install, update, drift and uninstall are file copies plus config-editor keys (D5), never edits behind Vibe's back. **Verified in block 3** (fixtures `internal/testdata/vibe/3.2.9/plugin-path/`, runs `b3-*` in `runs.json`): a plugin-provided `mcp.json` server **does** take the group name `mcp_backsight` from its `mcpServers` key — the hook `tool_name` is `mcp_backsight.<tool>`, `search_tool_functions` lists `mcp_backsight.*`, and the source-derived alias group (`plugin_<blake2s-digest>_<source>`, which renames the server at config level only) is undefined for calls. Also verified there: plugin hooks run from the session's pinned read-only copy (`PLUGIN_ROOT` under `logs/session/plugins/packages/<digest>/`, `PLUGIN_DATA` under `plugin-data/<install-key>/`); the plugin's MCP server starts once at Vibe startup (catalog discovery) plus per session from the pinned copy; and `mcp.json`'s `command` cannot be an absolute path — a bare executable (PATH) or a `./` wrapper inside the plugin root both work, the wrapper's exec bit surviving pinning. **Implementation note (block 3, pending author sign-off)**: the generated plugin ships a small `./` wrapper script inside the plugin root that execs the shim `<data>/bin/backsight` with `mcp --harness vibe`, so the server does not depend on the launching environment's PATH; the plugin tree is already machine-specific (the `BACKSIGHT_HOME` literal and the shim path embedded in the hooks, the wrapper and the skills). **Windows (block 3, after the independent review)**: the wrapper is an sh script and the hook commands are sh-quoted, and which shell backend a Windows Vibe runs hooks through (Git Bash or PowerShell) is unverified — so generation **refuses on Windows** rather than install a plugin that may not run and that no check would flag (the Codex precedent: its generator refuses a form it cannot produce). The Windows form stays to confirm; block 9 must not offer Vibe wiring on Windows until it is ruled.
 
+**Implementation note (block 9, the CI chain, pending author sign-off)**: the chain (scripts/vibe/chain.sh, a real Vibe 3.2.9 in a container) found D2's `env` literal unstartable as first implemented: it held the **data directory**, and paths.Resolve rebuilds every directory from BACKSIGHT_HOME, so the server looked for its config in `<data>/config` and exited ("no config at …: run backsight setup"; Vibe reports "MCP server 'backsight' could not be connected"). The literal is now the **home root** the install resolved (the BACKSIGHT_HOME value; `Integration.Home`), which the chain proves end to end. Two consequences, both observed in the chain's container (the server's environment dumped from inside the wrapper): **Vibe does forward HOME, PATH and TERM to a stdio server** (the MCP SDK's inherited set; C15 §5's "no forwarding" holds for BACKSIGHT_HOME itself, which is not in that set), so **with the default home no literal is written** and the server resolves from the forwarded HOME — this bends D2's letter ("`env` holding BACKSIGHT_HOME as a literal") for the default-home case and needs the author's sign-off; and `paths.Default` no longer asks for a home directory when BACKSIGHT_HOME is set (its contract already was "BACKSIGHT_HOME puts everything under one absolute directory"). Known limit, not ruled: a home moved by XDG variables (XDG_DATA_HOME & co.) is neither forwarded nor written, so such an install's server resolves the default XDG directories — to rule if it ever matters. The same holds for BACKSIGHT_STATE_DIR: the install writes only the home root into the server's env (Vibe's MCPEnv), so a state directory moved by BACKSIGHT_STATE_DIR does not reach the Vibe-started server either.
+
 ### D3 — The event map
 Matchers are written as the TOML strings they will be (observed grammar, C15 §3, fixture `matcher/results.json`: fnmatch glob — case-insensitive per source only, `LH/vibe/_hook_matcher.py:14,128-129`, the fixtures exercise lowercase names; `re:` full-match regex with plain `|` alternation and escaped dots; a non-match is skipped silently):
 
@@ -636,6 +638,141 @@ ahead of a later block are marked **pending author sign-off**.
   marked pending sign-off above; `TestVibeToolsCheck`/`TestVibeShimCheck`
   assert the fix texts on their fault paths; `checkVibeName` names every
   clashing server, not just the last (multi-clash test added).
+
+## Block 9 implementation notes (2026-12-30, issue #511)
+
+Setup, verify, update, connect and the CI chain — every command that
+names a tool names Vibe too. Items that touch ruled text or a shared
+text are marked **pending author sign-off**.
+
+- **`client install --vibe` / `client uninstall --vibe`**
+  (`internal/cli/client_vibe.go`): the file-copy install D2 rules (the
+  whole plugin directory is backsight's; a foreign directory or extra
+  files are refused, never overwritten), the home resolved flag →
+  recorded → shell and recorded in the state entry, `refuseVibeMove`
+  (a moved home is refused, not silently re-pointed), `vibeNameClash`
+  (a user `[[mcp_servers]]` name normalizing to `backsight` is
+  refused, as block 8's doctor check reads it). **Pending author
+  sign-off**: the extra-files Conflict answers exit 10 (NeedsUser)
+  with a `rm -- <quoted files>` action — a new action pattern, where
+  Codex's conflicts stay Blocked.
+- **`verify --vibe`** (`internal/cli/verify_vibe.go`): every hook row
+  as Vibe sends it (subagent rows need both the `child-` prefix and a
+  parent session id), the memory server as `mcp --harness vibe` with
+  one call naming its session in `_backsight_session` (noted) and one
+  naming none (refused), then the store-and-recall round trip. **Known
+  gap, follow-up candidate**: verify drives the server with its own
+  environment, not the plugin's `mcp.json` env — the chain (below)
+  found the env literal bug verify could not see.
+- **Setup's three-way tools answer** (`questions.go`, `setup_vibe.go`):
+  `claude-code`, `codex`, `vibe` or any combination, comma-separated,
+  canonical order, the legacy `both` alias expanded; the default is
+  all tools found, the options are the found ones; asked when Codex or
+  Vibe is found; each tool's steps skipped when not picked;
+  `--vibe-home`; the preflight gains a `vibe` check (pip install
+  strings); backfill covers each wired tool and names them.
+  **Pending author sign-off**: the comma-list answer format and the
+  `both` alias, the found-based default and options, and
+  `backfillStepArgs` emitting the canonical form instead of `both`.
+- **`update apply`** regenerates Vibe's integration when wired and
+  rolls it back on failure. **Pending author sign-off**: the
+  refused-rule — a child exit 10/2 wrote nothing, so the vibe wiring
+  is left untouched and no rollback re-run happens.
+- **`connect` / `server install --ssh`** take `--vibe-home`; the
+  restart hints name the tools wired (`openSessionStep` list-based,
+  the existing strings byte-identical). **Pending author sign-off**:
+  `verifyToolPrefix` names Claude Code too when several tools ran
+  (it was unnamed before).
+- **The CI chain** (`scripts/vibe/`, job `vibe-chain`): a real Vibe
+  3.2.9 in a container against a scripted fake model and the scratch
+  server, ten checked steps — setup, verify, a `-p` turn storing a
+  memory with no approval prompt, recall, credit and the stop hook's
+  hold, flush, the cross-tool recall, update, undo, uninstall. Green
+  locally; re-introducing the mcp.json env bug fails it cleanly at
+  the session step. Findings recorded in D2's note above (the env
+  literal is the home root; Vibe forwards HOME/PATH/TERM but not
+  BACKSIGHT_HOME; no headless entrypoint is persisted, so `-p`
+  sessions are checked and flushed like interactive ones). **Shape
+  decision**: the cross-tool check drives the other two tools' own
+  `backsight mcp --harness <tool>` servers with their session
+  identities (Codex's `_meta.sessionId`, Claude Code's
+  `CLAUDE_CODE_SESSION_ID`) — their CLIs are not in the image — plus
+  the reverse direction (a Codex-harness store recalled in a real
+  Vibe turn).
+- **Tests that bite** — mutation-checked per slice, each mutation
+  making its test fail: verify 10/10, setup 17/17, update apply 8/8,
+  connect 10/10, the env fix 4/4, the review round 1 fixes 10/10
+  (below), plus the chain's own bite (the env bug re-introduced fails
+  the session step with the server's connection error as evidence).
+- **Enforced conventions satisfied**: the publictext scan passes over
+  every new literal; the docs-commands scan over the new flags;
+  `scripts/workflows_test.go` conventions hold for the `vibe-chain`
+  job (pinned actions, go 1.27.5, docs-only gate listed, stack-job
+  disk check extended to `vibe/run`).
+
+### Review round 1 (independent reviewer, 2026-12-30) and its resolutions
+
+The independent reviewer found 2 blockers, 1 major, 4 minors and 5
+nits; every one is addressed in ee520028, each fix mutation-checked
+(10/10 mutations make their test fail) and the chain re-run green
+end to end with the new coverage:
+
+- **BLOCKER — the full uninstall left every Vibe trace behind**:
+  `runUninstall` gains section 3c (mirroring Codex's 3b): each wired
+  Vibe home is unwired through `removeVibe` and the new
+  `forgetVibeHome` (the state entry, its queued backfill sessions,
+  the setup record), with the Mistral Vibe restart hint.
+  `TestUninstallUnwiresVibe` pins it, and the chain now re-wires Vibe
+  (`client install --vibe`) before the full uninstall, asserting the
+  uninstall's own done `vibe <dir>` step and the state entry gone —
+  the section runs end to end against a real Vibe.
+- **BLOCKER (stale diff)**: the reviewer's patch predated d4b364c7 and
+  omitted the doctor's `Recorded.Home` wiring; that fix was already
+  committed. The round also exposed that d4b364c7 had broken
+  `TestDoctorOnAVibeInstall` — its `wireVibe` fixture installed
+  without the home root the drift check now rebuilds with; the
+  fixture now names it.
+- **MAJOR — a POSIX literal in the paths test**: now a tempdir root
+  with every home variable cleared, OS-native.
+- **MINOR — dead `ConfigRuns` loop** in `forgetVibeInRecord`: removed
+  (no flow records a `client install --vibe` run there).
+- **MINOR — an unfinishable rerun offer on a foreign plugin
+  directory**: a typed `harness.ForeignPluginError`; both uninstalls
+  say "remove that directory by hand, then rerun" instead, with tests
+  (including that the rerun after the hand removal finishes).
+- **MINOR — verify did not assert the pre_tool injection itself**:
+  `runVerifyHook` takes an optional answer inspector and `verify
+  --vibe` decodes the pre_tool answer, asserting
+  `hook_specific_output.tool_input._backsight_session` names the
+  payload's session and the call's own arguments survive; a
+  blind-hook test (the shim running the supervisor in Claude Code's
+  mode, which injects nothing) proves the check fails without it.
+- **MINOR — BACKSIGHT_STATE_DIR** reaches no Vibe server env either:
+  noted in D2's known-limit note above.
+- **NITS — the chain's silent `set -e` exits and `grep -q` SIGPIPE
+  pipes** (guarded extractions, herestrings), **`mcp_call.py`'s
+  deadline-less readline** (a pump thread, 60 s per answer),
+  **`prepare.sh` not waiting for the fake model** (a `/v1/models`
+  loop), **an empty tools answer** (`,,` refused: a non-empty answer
+  whose canonical form is empty names no tool), **the `rm --` action
+  offered in a `--plan`** (gated on `!plan`; a plan offers no action).
+- **Reviewer risk suggestions, not implemented**: a mutation proving
+  update rollback still runs when a post-write step exits 10/2, and
+  one chain run without BACKSIGHT_HOME (the default-home no-literal
+  path end to end) — the reviewer accepted both as block-10
+  conformance-review candidates, neither required for convergence.
+
+### Review round 2 (2026-12-30): CONVERGED
+
+The reviewer verified all twelve round-1 findings resolved in the
+code at ef17fde8, confirmed the round-1 BLOCKER 2 was a stale-diff
+artifact, found no new blocker or major in the fixes, and returned
+**CONVERGED**. Its one residual NIT — `setup --undo`'s blanket
+Resume on a foreign plugin directory, the same unfinishable-rerun
+wording as round 1's MINOR 2 in the third `removeVibe` path — is
+fixed in 37f76008 (the same hand-removal wording, no Resume;
+`TestSetupUndoForeignVibePluginDir`, mutation-checked), and the two
+risk suggestions stand as block-10 candidates per its own verdict.
 
 ## Out of scope
 - The `target` runtime (external `mistralai.vibe.harness`) and the ACP/desktop clients beyond what the CLI plugin model gives them.

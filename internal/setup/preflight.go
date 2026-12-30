@@ -60,10 +60,13 @@ type Probes struct {
 	MinClaude string
 	// NoClaude: Claude Code is not among the tools setup wires (the tools
 	// answer); its checks and lines are skipped. Codex, when set, is the
-	// codex version for Codex's check, against MinCodex.
+	// codex version for Codex's check, against MinCodex. Vibe, when set,
+	// is the vibe version for Mistral Vibe's check, against MinVibe.
 	NoClaude   bool
 	Codex      func(ctx context.Context) (string, error)
 	MinCodex   string
+	Vibe       func(ctx context.Context) (string, error)
+	MinVibe    string
 	AtLeast    func(v, minimum string) bool
 	APIPort    int
 	UIPort     int
@@ -160,6 +163,9 @@ func Preflight(ctx context.Context, p Probes) []Check {
 	}
 	if !p.ServerOnly && p.Codex != nil {
 		add(codexCheck(ctx, p))
+	}
+	if !p.ServerOnly && p.Vibe != nil {
+		add(vibeCheck(ctx, p))
 	}
 	// On native, the systemd check above reaches the same user manager.
 	if p.UserScheduler != nil && !p.SchedulerOff && !native {
@@ -307,6 +313,25 @@ func codexCheck(ctx context.Context, p Probes) Check {
 		c.Action = &output.Action{Kind: "install", Cmd: "npm install -g @openai/codex@latest", Why: "backsight needs a recent Codex"}
 	default:
 		c.Status, c.Summary = OK, "Codex "+v
+	}
+	return c
+}
+
+// vibeCheck: a vibe at least MinVibe (0104 D8).
+func vibeCheck(ctx context.Context, p Probes) Check {
+	c := Check{ID: "vibe"}
+	v, err := p.Vibe(ctx)
+	switch {
+	case err != nil:
+		c.Status, c.Class, c.Summary = Fail, "needs_user", "the vibe command is missing or failed: "+err.Error()
+		c.Fix = "pip install mistral-vibe"
+		c.Action = &output.Action{Kind: "install", Cmd: "pip install mistral-vibe", Why: "backsight wires itself into Mistral Vibe through its plugin"}
+	case !p.AtLeast(v, p.MinVibe):
+		c.Status, c.Class, c.Summary = Fail, "needs_user", fmt.Sprintf("Mistral Vibe %s is older than %s, the oldest version backsight was verified on", v, p.MinVibe)
+		c.Fix = "pip install --upgrade mistral-vibe"
+		c.Action = &output.Action{Kind: "install", Cmd: "pip install --upgrade mistral-vibe", Why: "backsight needs a recent Mistral Vibe"}
+	default:
+		c.Status, c.Summary = OK, "Mistral Vibe "+v
 	}
 	return c
 }

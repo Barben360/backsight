@@ -73,6 +73,17 @@ func newVibeFix(t *testing.T) *vibeFix {
 	f := &vibeFix{fixture: newFixture(t), cli: &fakeVibeCLI{}}
 	f.vibeHome = filepath.Join(f.home, ".vibe")
 	data := f.env.Dirs.Data
+	// The fixture's layout is a BACKSIGHT_HOME home (Data <root>/data,
+	// Config <root>/config, …): name its root so the install writes the
+	// mcp.json env literal and the drift check rebuilds with it, as
+	// production does (block 9's env fix).
+	root := filepath.Dir(data)
+	f.env.Getenv = func(k string) string {
+		if k == "BACKSIGHT_HOME" {
+			return root
+		}
+		return ""
+	}
 	f.target = filepath.Join(data, "bin", "1.0.0", plugin.ShimName(runtime.GOOS))
 	put(t, f.target, "the binary", 0o755)
 	f.shim = filepath.Join(data, "bin", plugin.ShimName(runtime.GOOS))
@@ -80,7 +91,7 @@ func newVibeFix(t *testing.T) *vibeFix {
 		t.Fatal(err)
 	}
 	henv := harness.Env{Home: f.home, Run: f.cli.run}
-	res, err := harness.Vibe{}.Install(context.Background(), henv, harness.Integration{Data: data, Shim: f.shim, BinaryVersion: buildinfo.Version}, false)
+	res, err := harness.Vibe{}.Install(context.Background(), henv, harness.Integration{Data: data, Home: root, Shim: f.shim, BinaryVersion: buildinfo.Version}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

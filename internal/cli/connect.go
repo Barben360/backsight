@@ -56,6 +56,7 @@ type connectFlags struct {
 	nonInteractive   bool
 	configDir        string
 	codexHome        string // --codex-home: Codex's home, for setup's Codex steps
+	vibeHome         string // --vibe-home: Mistral Vibe's home, for setup's Vibe step
 	// Not flags: server install --ssh brought the token back over ssh
 	// (preread: not read again) and resumes with its own command line.
 	preread *token.Token
@@ -136,6 +137,7 @@ func newConnectCmd(e *env) *cobra.Command {
 	cmd.Flags().BoolVar(&f.nonInteractive, "non-interactive", false, "never prompt: exit 10 when the consent or another answer is missing")
 	cmd.Flags().StringVar(&f.configDir, "config-dir", "", claudeCode.Texts().ProfileFlag)
 	cmd.Flags().StringVar(&f.codexHome, "codex-home", "", codexHomeFlag)
+	cmd.Flags().StringVar(&f.vibeHome, "vibe-home", "", vibe.Texts().ProfileFlag)
 	return cmd
 }
 
@@ -187,45 +189,51 @@ func publicAddress(tok token.Token) error {
 }
 
 // openSessionStep is what a session open across connect (or connect
-// --undo) does until its tool restarts: hooks read the config on each run,
-// the memory server only at its start. claude and codex are the tools to
-// restart (wiredTools).
-func openSessionStep(claude, codex bool) string {
-	restart := "restart Claude Code (or run /reload-plugins)"
-	switch {
-	case claude && codex:
-		restart = "restart Claude Code (or run /reload-plugins) and Codex"
-	case codex:
-		restart = "restart Codex"
+// --undo) does until its tools restart: hooks read the config on each run,
+// the memory server only at its start. The tools to restart are those
+// wiredTools names.
+func openSessionStep(claude, codex, vibe bool) string {
+	var tools []string
+	if claude {
+		tools = append(tools, "Claude Code (or run /reload-plugins)")
 	}
+	if codex {
+		tools = append(tools, "Codex")
+	}
+	if vibe {
+		tools = append(tools, "Mistral Vibe")
+	}
+	restart := "restart " + joinedToolNames(tools)
 	return restart + ": until then an open session's memory tools keep the old server (they write nothing to it); " +
 		"its prompt recall already uses the new one, and when the session ends it is sent whole to the new one"
 }
 
 // wiredTools are the tools client install wired on this PC: a PC may run
-// Claude Code, Codex or both. With neither recorded (state unreadable, a
-// setup that stopped before its client steps) it is Claude Code, as
-// before Codex.
-func wiredTools(d paths.Dirs, home string) (claude, codex bool) {
+// Claude Code, Codex, Mistral Vibe or several. With none recorded (state
+// unreadable, a setup that stopped before its client steps) it is Claude
+// Code, as before Codex.
+func wiredTools(d paths.Dirs, home string) (claude, codex, vibe bool) {
 	st, err := state.Load(d.StateFile())
 	if err != nil {
-		return true, false
+		return true, false, false
 	}
 	_, codex = codexWired(home, st)
+	_, vibe = vibeWired(home, st)
 	claude = st.PluginVersion != ""
-	return claude || !codex, codex
+	return claude || (!codex && !vibe), codex, vibe
 }
 
 // openSessionSteps is openSessionStep for the tools wired here, but those
 // whose restart setup already asked for (next: setup's next steps).
 func openSessionSteps(d paths.Dirs, home string, next []string) []string {
-	claude, codexOn := wiredTools(d, home)
+	claude, codexOn, vibeOn := wiredTools(d, home)
 	claude = claude && !slices.Contains(next, claudeRestartStep)
 	codexOn = codexOn && !slices.Contains(next, codexRestartStep)
-	if !claude && !codexOn {
+	vibeOn = vibeOn && !slices.Contains(next, vibeRestartStep)
+	if !claude && !codexOn && !vibeOn {
 		return nil
 	}
-	return []string{openSessionStep(claude, codexOn)}
+	return []string{openSessionStep(claude, codexOn, vibeOn)}
 }
 
 // probe is what connect learnt from the server, read-only.
@@ -776,7 +784,7 @@ func runConnect(ctx context.Context, e *env, f connectFlags) (connectResult, err
 	res := connectResult{Plan: f.plan, Steps: []step{}}
 	// A token in any other value would be quoted by an error, or kept in
 	// setup's saved answers.
-	values := []string{f.answersFile, f.configDir, f.codexHome}
+	values := []string{f.answersFile, f.configDir, f.codexHome, f.vibeHome}
 	for _, a := range f.answers {
 		_, v, _ := strings.Cut(a, "=")
 		values = append(values, a, v)
@@ -981,7 +989,7 @@ func runConnect(ctx context.Context, e *env, f connectFlags) (connectResult, err
 	if answers["ack_subscription"] == "yes" && !slices.ContainsFunc(setupAnswers, func(a string) bool { k, _, _ := strings.Cut(a, "="); return strings.TrimSpace(k) == "ack_subscription" }) {
 		setupAnswers = append(setupAnswers, "ack_subscription=yes") // given at the prompt
 	}
-	sr, err := runSetup(ctx, e, setupFlags{answers: append(setupAnswers, "consent=yes"), answersFile: f.answersFile, nonInteractive: f.nonInteractive, configDir: f.configDir, codexHome: f.codexHome})
+	sr, err := runSetup(ctx, e, setupFlags{answers: append(setupAnswers, "consent=yes"), answersFile: f.answersFile, nonInteractive: f.nonInteractive, configDir: f.configDir, codexHome: f.codexHome, vibeHome: f.vibeHome})
 	res.Setup = &sr
 	if res.RestartRequired { // but for a tool setup already asks to restart
 		res.NextSteps = append(res.NextSteps, openSessionSteps(d, home, sr.NextSteps)...)

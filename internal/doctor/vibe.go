@@ -63,7 +63,7 @@ func vibeChecks(ctx context.Context, env Env, now time.Time) []Check {
 	// Everything else reads files, not the vibe command: a missing command
 	// does not hide them (unlike Codex's, which ask the command).
 	out = append(out, checkVibePlugin(ctx, vibe, henv))
-	out = append(out, checkVibeDrift(vibe, henv, entry, st.ShimTarget, env.Dirs.Data, shim))
+	out = append(out, checkVibeDrift(vibe, henv, entry, st.ShimTarget, env.Dirs.Data, env.Getenv("BACKSIGHT_HOME"), shim))
 	run, ran := state.LastHookRun(env.Dirs, harnessid.Vibe)
 	out = append(out, checkVibeHooks(vibe, henv, entry.WiredAt, run, ran, now))
 	if env.VibeTools != nil {
@@ -137,14 +137,18 @@ func checkVibePlugin(ctx context.Context, vibe harness.Vibe, env harness.Env) Ch
 // approval keys are what client install generated for this binary (0104
 // D2, D5; SPEC §5 drift). Vibe has no hook trust lines to filter out,
 // unlike Codex's.
-func checkVibeDrift(vibe harness.Vibe, env harness.Env, entry *state.Client, shimTarget, data, shim string) Check {
+func checkVibeDrift(vibe harness.Vibe, env harness.Env, entry *state.Client, shimTarget, data, home, shim string) Check {
 	c := Check{ID: "vibe-drift"}
 	if _, err := os.Stat(shim); err != nil {
 		c.Status, c.Summary = Error, "the shim "+shim+" is missing: Mistral Vibe's hooks and memory server cannot start"
 		c.Fix = "backsight client install --vibe"
 		return c
 	}
-	rec := harness.Recorded{Version: entry.PluginVersion, ShimTarget: shimTarget, Data: data, BinaryVersion: buildinfo.Version}
+	// Home is the BACKSIGHT_HOME value this run resolved ("" for the
+	// default home): Drift rebuilds the plugin tree with it, so the
+	// mcp.json env literal is compared like every other generated file
+	// (block 9's env fix — without it a wired home drifted falsely).
+	rec := harness.Recorded{Version: entry.PluginVersion, ShimTarget: shimTarget, Data: data, Home: home, BinaryVersion: buildinfo.Version}
 	if drift := vibe.Drift(env, rec, nil); len(drift) > 0 {
 		c.Status, c.Summary, c.Detail = Warn, "Mistral Vibe wiring drifted", strings.Join(drift, "; ")
 		c.Fix = "backsight client install --vibe"

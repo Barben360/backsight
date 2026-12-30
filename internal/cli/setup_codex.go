@@ -17,19 +17,41 @@ import (
 // Setup's Codex part (block 3, https://github.com/Barben360/backsight/issues/278;
 // decision 0085 D1, D5, D10): it detects Codex, wires each coding tool
 // the tools answer picks, and turns Codex's own memories off when
-// answered, after the import step.
+// answered, after the import step. Mistral Vibe's part is setup_vibe.go's;
+// the helpers below are shared by every tool the tools answer names.
 
 // claudeSteps are the steps that wire Claude Code alone: skipped when the
 // tools answer leaves it out. verify and backfill cover each tool wired.
 var claudeSteps = []string{"client", "retention", "reference"}
 
-// verifyToolPrefix names Codex before a failed check of its verify when
-// Claude Code's ran too: both name their checks alike.
-func verifyToolPrefix(vr verifyResult, both bool) string {
-	if both && vr.Client == harnessid.Codex {
-		return "Codex "
+// verifyToolPrefix names the tool before a failed check of its verify when
+// several tools' verifies ran: their checks name alike.
+func verifyToolPrefix(vr verifyResult, several bool) string {
+	if !several {
+		return ""
 	}
-	return ""
+	switch vr.Client {
+	case harnessid.Codex:
+		return "Codex "
+	case harnessid.Vibe:
+		return "Mistral Vibe "
+	default:
+		return "Claude Code "
+	}
+}
+
+// joinedToolNames joins tool names as a list: "A", "A and B", "A, B and C".
+func joinedToolNames(names []string) string {
+	switch len(names) {
+	case 0:
+		return ""
+	case 1:
+		return names[0]
+	case 2:
+		return names[0] + " and " + names[1]
+	default:
+		return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+	}
 }
 
 // detectCodex finds Codex in the home setup acts on (--codex-home, the
@@ -52,8 +74,6 @@ func (s *setupEnv) detectCodex(ctx context.Context) error {
 		return nil
 	}
 	s.codexDir = dir
-	_, err = claudeCode.Detect(ctx, harnessEnv(claudeCode, s.home, s.loc.Dir))
-	s.claudeFound = err == nil
 	s.codexMemories, _ = codex.MemoriesOn(ctx, env)
 	return nil
 }
@@ -68,10 +88,10 @@ func (s *setupEnv) codexArgs(args ...string) []string {
 }
 
 // withTools fits steps to the tools answer: Claude Code's steps skipped
-// when it is not picked, and with Codex, its step after Claude Code's
-// retention and its memories step after the import.
+// when it is not picked, and with Codex or Mistral Vibe, its install step
+// after Claude Code's retention (Codex's memories steps after the import).
 func (s *setupEnv) withTools(steps []setupStep, answers map[string]string, withRuns func(*setup.Record, func() subResult) subResult) []setupStep {
-	claude, codexOn := setup.Tools(answers)
+	claude, codexOn, vibeOn := setup.Tools(answers)
 	if !claude {
 		for i, st := range steps {
 			if slices.Contains(claudeSteps, st.name) {
@@ -80,28 +100,41 @@ func (s *setupEnv) withTools(steps []setupStep, answers map[string]string, withR
 			}
 		}
 	}
+	if !codexOn && !vibeOn {
+		return steps
+	}
+	var installs []setupStep
+	if codexOn {
+		installs = append(installs, setupStep{"codex", 10, func(ctx context.Context, r *setup.Record) (setup.Step, error) {
+			env := harnessEnv(codex, s.home, codexProfile(s.home, s.codexDir))
+			// Undo removes the plugins only from a home they were not in before.
+			if there, err := codex.Installed(ctx, env); err != nil || !there {
+				r.Undo.CodexHomes = appendNew(r.Undo.CodexHomes, s.codexDir)
+				s.persist(r)
+			}
+			out := subcommand(ctx, s.codexArgs("client", "install", "--codex")...)
+			if out.Err != nil {
+				return setup.Step{}, out.Err
+			}
+			var cr clientInstallResult
+			_ = json.Unmarshal(out.Data, &cr)
+			s.codexTrust = cr.Trust
+			for _, st := range cr.Steps {
+				s.codexAdded = s.codexAdded || (st.Name == "codex" && st.Status == "done" && strings.HasPrefix(st.Detail, "plugin "))
+			}
+			return setup.Step{Name: "codex", Status: "done", Detail: "plugins backsight@backsight and backsight-hooks@backsight in " + cr.Profile}, nil
+		}})
+	}
+	if vibeOn {
+		installs = append(installs, s.vibeInstallStep())
+	}
+	at := func(name string) int {
+		return slices.IndexFunc(steps, func(st setupStep) bool { return st.name == name }) + 1
+	}
+	steps = slices.Insert(steps, at("retention"), installs...)
 	if !codexOn {
 		return steps
 	}
-	install := setupStep{"codex", 10, func(ctx context.Context, r *setup.Record) (setup.Step, error) {
-		env := harnessEnv(codex, s.home, codexProfile(s.home, s.codexDir))
-		// Undo removes the plugins only from a home they were not in before.
-		if there, err := codex.Installed(ctx, env); err != nil || !there {
-			r.Undo.CodexHomes = appendNew(r.Undo.CodexHomes, s.codexDir)
-			s.persist(r)
-		}
-		out := subcommand(ctx, s.codexArgs("client", "install", "--codex")...)
-		if out.Err != nil {
-			return setup.Step{}, out.Err
-		}
-		var cr clientInstallResult
-		_ = json.Unmarshal(out.Data, &cr)
-		s.codexTrust = cr.Trust
-		for _, st := range cr.Steps {
-			s.codexAdded = s.codexAdded || (st.Name == "codex" && st.Status == "done" && strings.HasPrefix(st.Detail, "plugin "))
-		}
-		return setup.Step{Name: "codex", Status: "done", Detail: "plugins backsight@backsight and backsight-hooks@backsight in " + cr.Profile}, nil
-	}}
 	imp := setupStep{"codex_import", 2, func(ctx context.Context, r *setup.Record) (setup.Step, error) {
 		if answers["codex_import"] != "yes" {
 			return setup.Step{Name: "codex_import", Status: "skipped", Detail: codexImportSkipped(answers)}, nil
@@ -145,18 +178,8 @@ func (s *setupEnv) withTools(steps []setupStep, answers map[string]string, withR
 		}
 		return setup.Step{Name: "codex_memories", Status: "done", Detail: detail}, nil
 	}}
-	return insertSteps(steps, install, imp, memories)
-}
-
-// insertSteps puts install after the retention step, then the import of
-// Codex's memories and the memories step after the import step (the
-// imports come first, so Codex's memory files are queued before they are
-// turned off).
-func insertSteps(steps []setupStep, install, imp, memories setupStep) []setupStep {
-	at := func(name string) int {
-		return slices.IndexFunc(steps, func(st setupStep) bool { return st.name == name }) + 1
-	}
-	steps = slices.Insert(steps, at("retention"), install)
+	// The imports come first, so Codex's memory files are queued before
+	// they are turned off.
 	return slices.Insert(steps, at("import"), imp, memories)
 }
 
@@ -223,7 +246,7 @@ func notPickedStep(name string) setup.Step {
 
 // planTools fits the planned steps to the tools answer, as withTools does.
 func (s *setupEnv) planTools(steps []setup.Step, a map[string]string) []setup.Step {
-	claude, codexOn := setup.Tools(a)
+	claude, codexOn, vibeOn := setup.Tools(a)
 	if !claude {
 		for i, st := range steps {
 			if slices.Contains(claudeSteps, st.Name) {
@@ -231,17 +254,48 @@ func (s *setupEnv) planTools(steps []setup.Step, a map[string]string) []setup.St
 			}
 		}
 	}
-	if !codexOn {
+	if !codexOn && !vibeOn {
 		return steps
 	}
 	for i, st := range steps {
 		if st.Name == "verify" && st.Status == "planned" {
+			// Each tool wired runs its verify, one round trip between them.
+			type vrun struct{ cmd, tool string }
+			var runs []vrun
 			if claude {
-				steps[i].Detail += "; then backsight verify --codex --no-round-trip: every Codex hook and its MCP server"
-			} else {
-				steps[i].Detail = "backsight verify --codex: every Codex hook, its MCP handshake and per-call session, a round trip in a scratch bank"
+				runs = append(runs, vrun{"backsight verify", "Claude Code"})
+			}
+			if codexOn {
+				runs = append(runs, vrun{"backsight verify --codex", "Codex"})
+			}
+			if vibeOn {
+				runs = append(runs, vrun{"backsight verify --vibe", "Mistral Vibe"})
+			}
+			if len(runs) > 0 {
+				d := runs[0].cmd + ": every " + runs[0].tool + " hook, its MCP handshake and per-call session, a round trip in a scratch bank"
+				if runs[0].tool == "Claude Code" {
+					d = st.Detail // the base detail, unchanged
+				}
+				for _, r := range runs[1:] {
+					d += "; then " + r.cmd + " --no-round-trip: every " + r.tool + " hook and its MCP server"
+				}
+				steps[i].Detail = d
 			}
 		}
+	}
+	var installs []setup.Step
+	if codexOn {
+		installs = append(installs, setup.Step{Name: "codex", Status: "planned", Detail: "backsight client install --codex: plugins backsight@backsight and backsight-hooks@backsight in " + s.codexDir + "; then trust the hooks in Codex"})
+	}
+	if vibeOn {
+		installs = append(installs, setup.Step{Name: "vibe", Status: "planned", Detail: "backsight client install --vibe: plugin backsight in " + s.vibeDir})
+	}
+	at := func(name string) int {
+		return slices.IndexFunc(steps, func(st setup.Step) bool { return st.Name == name }) + 1
+	}
+	steps = slices.Insert(steps, at("retention"), installs...)
+	if !codexOn {
+		return steps
 	}
 	imp := setup.Step{Name: "codex_import", Status: "skipped", Detail: codexImportSkipped(a)}
 	if a["codex_import"] == "yes" {
@@ -257,11 +311,8 @@ func (s *setupEnv) planTools(steps []setup.Step, a map[string]string) []setup.St
 	case "keep":
 		memories.Detail = "kept on, as answered"
 	}
-	install := setup.Step{Name: "codex", Status: "planned", Detail: "backsight client install --codex: plugins backsight@backsight and backsight-hooks@backsight in " + s.codexDir + "; then trust the hooks in Codex"}
-	at := func(name string) int {
-		return slices.IndexFunc(steps, func(st setup.Step) bool { return st.Name == name }) + 1
-	}
-	steps = slices.Insert(steps, at("retention"), install)
+	// The imports come first, so Codex's memory files are queued before
+	// they are turned off.
 	return slices.Insert(steps, at("import"), imp, memories)
 }
 

@@ -48,6 +48,9 @@ type Undo struct {
 	// CodexHomes: the Codex homes (absolute) where setup added backsight's
 	// plugins, which were not there before.
 	CodexHomes []string `json:"codex_homes,omitempty"`
+	// VibeHomes: the Mistral Vibe homes (absolute) where setup added
+	// backsight's plugin, which was not there before.
+	VibeHomes []string `json:"vibe_homes,omitempty"`
 	// Scheduler: the scheduler entries were not installed before setup.
 	Scheduler bool `json:"scheduler,omitempty"`
 	// ServerStarted: the server was not answering before setup.
@@ -61,7 +64,7 @@ type Undo struct {
 
 // Empty reports whether there is nothing to undo.
 func (u Undo) Empty() bool {
-	return len(u.ConfigRuns) == 0 && len(u.ClientProfiles) == 0 && len(u.CodexHomes) == 0 && !u.Scheduler && !u.ServerStarted && len(u.Timers) == 0
+	return len(u.ConfigRuns) == 0 && len(u.ClientProfiles) == 0 && len(u.CodexHomes) == 0 && len(u.VibeHomes) == 0 && !u.Scheduler && !u.ServerStarted && len(u.Timers) == 0
 }
 
 // RecordVersion of setup.json.

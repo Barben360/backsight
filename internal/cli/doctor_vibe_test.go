@@ -56,7 +56,11 @@ func wireVibe(t *testing.T, home string) {
 		t.Fatal(err)
 	}
 	henv := harness.Env{Home: home, Run: fakeVibeRunner{version: "3.2.9"}.Run}
-	res, err := harness.Vibe{}.Install(context.Background(), henv, harness.Integration{Data: d.Data, Shim: shim, BinaryVersion: buildinfo.Version}, false)
+	// The test home is a BACKSIGHT_HOME home (isolate sets it): name its
+	// root so the install writes the mcp.json env literal and the drift
+	// check rebuilds with it, as production does (block 9's env fix,
+	// d4b364c7) — without it the fixture drifts falsely.
+	res, err := harness.Vibe{}.Install(context.Background(), henv, harness.Integration{Data: d.Data, Home: os.Getenv("BACKSIGHT_HOME"), Shim: shim, BinaryVersion: buildinfo.Version}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

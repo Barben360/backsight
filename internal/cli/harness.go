@@ -49,7 +49,10 @@ func harnessEnv(a harness.Adapter, home, profile string) harness.Env {
 // records, never a shell's (0085 D1).
 func wiredRecord(a harness.Adapter, home, data string, st state.State) (harness.Env, harness.Recorded) {
 	env := harness.Env{Home: home}
-	rec := harness.Recorded{ShimTarget: st.ShimTarget, Data: data, BinaryVersion: buildinfo.Version}
+	// Home is the BACKSIGHT_HOME value the current run resolved, read the
+	// same way paths.Default does: Vibe's Drift rebuilds the plugin tree
+	// with it (harness.Recorded.Home), as Data is rebuilt from the param.
+	rec := harness.Recorded{ShimTarget: st.ShimTarget, Data: data, Home: os.Getenv("BACKSIGHT_HOME"), BinaryVersion: buildinfo.Version}
 	if a.ID() == harness.ClaudeCode {
 		env.Profile, rec.Version = os.Getenv(a.ProfileVar()), st.PluginVersion
 		return env, rec

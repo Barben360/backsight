@@ -92,19 +92,23 @@ func vibeManifest(version string) map[string]any {
 
 // vibeMCPJSON is mcp.json: the memory server, stdio, named backsight
 // (VibeServer), the wrapper as command (an absolute path is refused),
-// MCPArgs as args, and MCPEnv(data) as env — BACKSIGHT_HOME a literal
-// written at install time (0104 D2; Vibe forwards no environment to a
-// stdio server, C15 §5). The server's cwd defaults to the plugin root.
-func vibeMCPJSON(data string) map[string]any {
+// MCPArgs as args, and MCPEnv(home) as env — BACKSIGHT_HOME a literal
+// written at install time with the home root (0104 D2), omitted for the
+// default home (the server resolves from the HOME its host forwards).
+// The server's cwd defaults to the plugin root.
+func vibeMCPJSON(home string) map[string]any {
+	srv := map[string]any{
+		"type":    "stdio",
+		"command": "./" + vibeWrapper,
+		"args":    Vibe{}.MCPArgs(),
+	}
+	if env := (Vibe{}).MCPEnv(home); len(env) > 0 {
+		srv["env"] = env
+	}
 	return map[string]any{
 		"$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
 		"mcpServers": map[string]any{
-			VibeServer: map[string]any{
-				"type":    "stdio",
-				"command": "./" + vibeWrapper,
-				"args":    Vibe{}.MCPArgs(),
-				"env":     Vibe{}.MCPEnv(data),
-			},
+			VibeServer: srv,
 		},
 	}
 }
@@ -162,9 +166,11 @@ func vibeHooksTOML(shim string) ([]byte, error) {
 	return []byte(b.String()), nil
 }
 
-// vibeTree is the generated plugin for shim, binary and data, by path
+// vibeTree is the generated plugin for shim, binary and home, by path
 // relative to the plugin's root, slash-separated: the manifest, mcp.json,
-// the wrapper, the hooks and the skills.
+// the wrapper, the hooks and the skills. home is the BACKSIGHT_HOME value
+// the install resolved ("" for the default home), written into mcp.json's
+// env (vibeMCPJSON).
 //
 // Windows is refused outright: the wrapper is an sh script and the hook
 // commands are sh-quoted, and which shell backend a Windows Vibe runs
@@ -172,7 +178,7 @@ func vibeHooksTOML(shim string) ([]byte, error) {
 // the Windows story as to confirm. Rather than install a plugin that may
 // not run and that no check would ever flag, generation refuses, as
 // Codex's generator refuses a form it cannot produce (codexHooksJSON).
-func vibeTree(shim, binary, data string, skills map[string][]byte) (map[string][]byte, error) {
+func vibeTree(shim, binary, home string, skills map[string][]byte) (map[string][]byte, error) {
 	if vibeGOOS == "windows" {
 		return nil, errors.New("the Vibe plugin's Windows form is not ruled yet (0104 D2: the wrapper and the hook shell backend are to confirm): refusing to generate a plugin that may not run")
 	}
@@ -184,7 +190,7 @@ func vibeTree(shim, binary, data string, skills map[string][]byte) (map[string][
 	if err != nil {
 		return nil, err
 	}
-	mcp, err := marshalDoc(vibeMCPJSON(data))
+	mcp, err := marshalDoc(vibeMCPJSON(home))
 	if err != nil {
 		return nil, err
 	}

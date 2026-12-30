@@ -35,40 +35,57 @@ type clientUninstallResult struct {
 	NextSteps []string     `json:"next_steps,omitempty"`
 }
 
-// clientUninstallClaude is the refusal of client uninstall without --codex.
-const clientUninstallClaude = "client uninstall unwires Codex alone (--codex), keeping Claude Code; " +
-	"to remove backsight from Claude Code, run backsight uninstall (it removes backsight from this machine, Codex's wiring too)"
+// clientUninstallClaude is the refusal of client uninstall without a tool
+// flag.
+const clientUninstallClaude = "client uninstall unwires one tool alone (--codex, --vibe), keeping the others; " +
+	"to remove backsight from Claude Code, run backsight uninstall (it removes backsight from this machine, every tool's wiring too)"
 
 func newClientUninstallCmd(e *env, configDir *string) *cobra.Command {
-	var plan, codexOn, nonInteractive bool
-	var codexHome string
+	var plan, codexOn, vibeOn, nonInteractive bool
+	var codexHome, vibeHome string
 	cmd := &cobra.Command{
-		Use:   "uninstall --codex",
-		Short: "Unwire Codex alone (--codex): its two plugins, their hook trust, and its recorded home; Claude Code and the server stay",
-		Long: "Removes backsight's two plugins and their marketplace from Codex with the codex command, the hook trust Codex leaves in config.toml " +
+		Use:   "uninstall --codex|--vibe",
+		Short: "Unwire one tool alone (--codex, --vibe): its plugins and recorded home; the other tools and the server stay",
+		Long: "Removes backsight's wiring from one coding tool, keeping the others. --codex removes Codex's two plugins and their marketplace with the codex command, the hook trust Codex leaves in config.toml " +
 			"(a copy kept first), turns Codex's own memories on again when backsight turned them off, and forgets the Codex home: " +
-			"no Codex conversation is read after it. Claude Code's wiring, the server and the memory stay. " +
-			"backsight client install --codex wires Codex again.",
+			"no Codex conversation is read after it. --vibe removes Mistral Vibe's plugin and the [tools.backsight_*] approval keys from its config.toml " +
+			"(a copy kept first), and forgets the Vibe home: no Vibe conversation is read after it. Claude Code's wiring, the other tools, the server and the memory stay. " +
+			"backsight client install --codex / --vibe wires the tool again.",
 		Args: usageArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			_ = nonInteractive // nothing is asked
-			if !codexOn {
+			if codexOn && vibeOn {
+				return &output.Error{Code: output.Usage, Message: "--codex and --vibe do not go together: unwire one tool per command"}
+			}
+			if !codexOn && !vibeOn {
 				if codexHome != "" {
 					return &output.Error{Code: output.Usage, Message: "--codex-home goes with --codex"}
+				}
+				if vibeHome != "" {
+					return &output.Error{Code: output.Usage, Message: "--vibe-home goes with --vibe"}
 				}
 				return &output.Error{Code: output.Usage, Message: clientUninstallClaude,
 					Actions: []output.Action{{Kind: "run_as_user", Cmd: "backsight uninstall --plan", Why: "lists what backsight uninstall removes and keeps"}}}
 			}
 			if *configDir != "" {
+				if vibeOn {
+					return &output.Error{Code: output.Usage, Message: "--config-dir is Claude Code's directory: give Mistral Vibe's with --vibe-home"}
+				}
 				return &output.Error{Code: output.Usage, Message: "--config-dir is Claude Code's directory: give Codex's with --codex-home"}
+			}
+			if vibeOn {
+				res, err := clientUninstallVibe(cmd.Context(), vibeHome, plan)
+				return e.report("client uninstall", res, func() string { return clientUninstallText(termstyle.StyleOf(e.stdout), res) }, err)
 			}
 			res, err := clientUninstallCodex(cmd.Context(), codexHome, plan)
 			return e.report("client uninstall", res, func() string { return clientUninstallText(termstyle.StyleOf(e.stdout), res) }, err)
 		},
 	}
 	cmd.Flags().BoolVar(&plan, "plan", false, "show what would be removed without doing it")
-	cmd.Flags().BoolVar(&codexOn, "codex", false, "unwire Codex, keeping Claude Code")
+	cmd.Flags().BoolVar(&codexOn, "codex", false, "unwire Codex, keeping the other tools")
 	cmd.Flags().StringVar(&codexHome, "codex-home", "", "Codex's home to unwire (default: the one recorded when Codex was wired)")
+	cmd.Flags().BoolVar(&vibeOn, "vibe", false, "unwire Mistral Vibe, keeping the other tools")
+	cmd.Flags().StringVar(&vibeHome, "vibe-home", "", "Mistral Vibe's home to unwire (default: the one recorded when Vibe was wired)")
 	cmd.Flags().BoolVar(&nonInteractive, "non-interactive", false, "never prompt (this command asks nothing)")
 	return cmd
 }
