@@ -15,6 +15,7 @@ import (
 	"github.com/Barben360/backsight/internal/buildinfo"
 	"github.com/Barben360/backsight/internal/feedback"
 	"github.com/Barben360/backsight/internal/harness"
+	"github.com/Barben360/backsight/internal/harnessid"
 	"github.com/Barben360/backsight/internal/hindsight"
 	"github.com/Barben360/backsight/internal/instructions"
 	"github.com/Barben360/backsight/internal/recall"
@@ -607,6 +608,24 @@ func (h *hookEnv) compactPage(st session.State) (briefingPage, bool) {
 // Every subagent, skipped or not, is recorded as running until its
 // SubagentStop: its memory calls reach the session's memory server too.
 func (h *hookEnv) subagentStart() []byte {
+	if h.adapter.ID() == harnessid.Vibe && h.in.ParentSessionID == "" {
+		// Not a subagent's event. Vibe wires the child's pre_agent with a
+		// * matcher, which fires on the main session's turns too (0104
+		// D3): only a payload that names a parent session is a child's.
+		// Claude Code and Codex fire SubagentStart for a subagent only.
+		return nil
+	}
+	// Vibe: the * row fires on every child pre_agent, and only the first
+	// is the start signal (0104 D3). The mark lives in the child's own
+	// state, which the child's payloads name; Claude Code and Codex fire
+	// SubagentStart once per subagent and never set it.
+	vibeChild := h.in.ParentSessionID != ""
+	if vibeChild {
+		st, _ := h.store.Load(h.in.SessionID)
+		if st.SubagentGuided {
+			return nil
+		}
+	}
 	h.subagentStarted()
 	if slices.Contains(h.cfg.Hooks.SubagentSkip, h.in.AgentType) {
 		return nil
@@ -633,6 +652,9 @@ func (h *hookEnv) subagentStart() []byte {
 			shown = append(shown, in)
 		}
 		h.journalShows("briefing", itemsFromInjections(shown))
+	}
+	if vibeChild {
+		h.updateSession(func(s *session.State) error { s.SubagentGuided = true; return nil })
 	}
 	return h.answer(harness.EventSubagentStart, text, "")
 }

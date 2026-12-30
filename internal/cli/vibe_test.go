@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/Barben360/backsight/internal/harness"
@@ -34,10 +36,12 @@ func TestVibeCommandLinesReachVibe(t *testing.T) {
 }
 
 // A Vibe hook, through the real supervisor and child, reads a recorded
-// Vibe payload and answers nothing yet (block 4's stubs): exit 0, no
-// output, no session recorded. The same payload to Claude Code's hook is
-// answered by Claude Code's.
-func TestAVibeHookDoesNothingYet(t *testing.T) {
+// Vibe payload and answers in Vibe's shapes (block 4): the session-start
+// guide as hook_specific_output.additional_context and the banner as
+// system_message, with the live session recorded under the payload's id
+// (PairsBySession: no pid reaches a Vibe hook's environment). The same
+// payload to Claude Code's hook is answered in Claude Code's shapes.
+func TestAVibeHookAnswersInVibesShapes(t *testing.T) {
 	home := hookHome(t)
 	childFromTestBinary(t, "")
 	raw, err := os.ReadFile(filepath.Join("..", "..", "internal", "testdata", "vibe", "3.2.9", "hooks", "session_start.startup.json"))
@@ -45,15 +49,29 @@ func TestAVibeHookDoesNothingYet(t *testing.T) {
 		t.Fatal(err)
 	}
 	args := harness.Vibe{}.HookArgs(harness.EventSessionStart)
-	if code, out := runHookCmd(t, string(raw), args[1:]...); code != 0 || out != "" {
-		t.Errorf("exit %d, printed %q", code, out)
+	code, out := runHookCmd(t, string(raw), args[1:]...)
+	if code != 0 {
+		t.Fatalf("exit %d, printed %q", code, out)
 	}
-	// The payload's session id is the recorded run's; nothing may record it.
-	if _, ok := session.ReadLiveSession(pathsOf(home).SessionsDir(), "bcd64888-1c5b-4b27-ad73-82d228501201"); ok {
-		t.Error("a Vibe hook recorded a session")
+	var answer struct {
+		SystemMessage string `json:"system_message"`
+		Specific      struct {
+			Context string `json:"additional_context"`
+		} `json:"hook_specific_output"`
 	}
-	// The same input as Claude Code's is answered.
-	if code, out := runHookCmd(t, string(raw), harness.EventSessionStart); code != 0 || out == "" {
+	if err := json.Unmarshal([]byte(out), &answer); err != nil {
+		t.Fatalf("invalid JSON: %s", out)
+	}
+	if answer.Specific.Context == "" || answer.SystemMessage == "" {
+		t.Errorf("answer %q: no additional_context or system_message", out)
+	}
+	// The payload's session id is the recorded run's; the hook records it
+	// under that id.
+	if _, ok := session.ReadLiveSession(pathsOf(home).SessionsDir(), "bcd64888-1c5b-4b27-ad73-82d228501201"); !ok {
+		t.Error("a Vibe hook recorded no session")
+	}
+	// The same input as Claude Code's is answered in Claude Code's shapes.
+	if code, out := runHookCmd(t, string(raw), harness.EventSessionStart); code != 0 || !strings.Contains(out, "hookSpecificOutput") {
 		t.Errorf("Claude Code's hook: exit %d, printed %q", code, out)
 	}
 }
