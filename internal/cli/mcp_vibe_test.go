@@ -405,6 +405,13 @@ func TestVibePreToolInjectsTheSession(t *testing.T) {
 			t.Errorf("tool_input %v got an injection: %s", input, out)
 		}
 	}
+	// The round-trip preserves numbers byte-exact (UseNumber): an integer
+	// past 2^53 is not rounded into another value.
+	payload["tool_input"] = map[string]any{"big": json.Number("9007199254740993")}
+	out = vibeFire(t, harness.EventPreToolUse, payload)
+	if !strings.Contains(string(out), "9007199254740993") {
+		t.Errorf("a large integer was altered by the round-trip: %s", out)
+	}
 	// Another harness injects nothing: it names the call's session itself
 	// (Codex's _meta, Claude Code's environment).
 	raw, _ := json.Marshal(map[string]any{"conversation": "fk1", "folder": filepath.Join(home, "billing"),

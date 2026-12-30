@@ -281,8 +281,15 @@ that touch ruled text are marked **pending author sign-off**.
   plus one field, so a pathological ~1 MB argument object would push the
   answer past the 1,000,000-byte hook-stdout cap (block 4's measurement)
   and the runtime would drop it fail-open — the call then reaches the
-  server without the field and is **refused** where the session matters.
-  `fitVibe` does not cut `ToolInput`: cutting JSON would corrupt it.
+  server without the **injected** field and is **refused** where the
+  session matters (a model-supplied value of its own would stand, per the
+  threat model above). `fitVibe` does not cut `ToolInput`: cutting JSON
+  would corrupt it.
+- **For blocks 8/9's checklist** (the scoping note's §3 deferral): the
+  injector's prefix match covers any `mcp_backsight.*` tool — a user's own
+  MCP server named `backsight` included — so the name-clash check (setup
+  refuses, doctor warns) must cover the injection surface too, not only
+  the server name.
 - **Tests that bite** (new): `internal/harness/vibe_mcp_test.go` (the
   ledger move, valid/absent/invalid argument, meta and environment never
   read even when they name valid sessions); `internal/cli/mcp_vibe_test.go`

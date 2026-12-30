@@ -215,7 +215,13 @@ func (Vibe) EncodeHook(out HookOutput) []byte {
 	if len(obj) == 0 {
 		return nil
 	}
-	raw, _ := json.Marshal(obj)
+	raw, err := json.Marshal(obj)
+	if err != nil {
+		// A ToolInput holding invalid JSON cannot be printed: answer
+		// nothing, which passes. Unreachable today — injectSession only
+		// emits json.Marshal output — but deliberate, not ignored.
+		return nil
+	}
 	return raw
 }
 
