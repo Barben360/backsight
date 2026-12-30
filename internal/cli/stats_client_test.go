@@ -107,3 +107,57 @@ func TestStatsViewsByClient(t *testing.T) {
 		t.Errorf("an unknown tool: exit %d", code)
 	}
 }
+
+// threeToolTelemetry writes Claude Code's, Codex's and Mistral Vibe's
+// sessions, a minute before the views read them.
+func threeToolTelemetry(t *testing.T, home string) {
+	t.Helper()
+	clientTelemetry(t, home) // Claude Code's two, Codex's one
+	d := pathsOf(home)
+	at := now().Add(-time.Minute)
+	clock := func() time.Time { return at }
+	tw := telemetry.New(d.State, telemetry.Common{Session: "vi-1", Client: harnessid.Vibe}).WithClock(clock)
+	tw.Emit(telemetry.Prompt{N: 1, Decision: "recall", Plen: 80, Injected: 1})
+	tw.Emit(telemetry.Credit{Verdict: "used", IDs: 1, OK: true})
+}
+
+// stats [days] with three tools active: the By tool line names all three,
+// Mistral Vibe among them; --client vibe counts its activity alone and
+// says so; the overview's split lists the three tools.
+func TestStatsByClientThreeTools(t *testing.T) {
+	home := devInstall(t, true)
+	pointAt(t, home, fakeHindsight(t))
+	threeToolTelemetry(t, home)
+	code, out, _ := run(t, "stats", "1")
+	if code != output.OK || !strings.Contains(out, "Mistral Vibe 1 session, 1 recalls (100% injected something), 1 used") {
+		t.Fatalf("combined: exit %d\n%s", code, out)
+	}
+	code, out, _ = run(t, "stats", "1", "--client", "vibe")
+	if code != output.OK || !strings.Contains(out, "Coding tool  Mistral Vibe only") || !strings.Contains(out, "1 typed") || strings.Contains(out, "By tool") {
+		t.Errorf("--client vibe: exit %d\n%s", code, out)
+	}
+	code, out, _ = run(t, "stats", "overview", "--days", "1", "--json")
+	if code != output.OK {
+		t.Fatalf("overview: exit %d\n%s", code, out)
+	}
+	var r metrics.Result
+	jsonData(t, out, &r)
+	if len(r.Tables.ByClient) != 3 || r.Tables.ByClient[2].Client != "vibe" || r.Tables.ByClient[2].Sessions != 1 {
+		t.Errorf("split %+v", r.Tables.ByClient)
+	}
+	if r = view3(t, "--client", "vibe"); r.Scope.Client != "vibe" || r.Tables.ByClient != nil {
+		t.Errorf("filtered: scope %+v split %v", r.Scope, r.Tables.ByClient)
+	}
+}
+
+// view3 runs stats overview --json with args.
+func view3(t *testing.T, args ...string) metrics.Result {
+	t.Helper()
+	code, out, errOut := run(t, append([]string{"stats", "overview", "--days", "1", "--json"}, args...)...)
+	if code != output.OK {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+	var r metrics.Result
+	jsonData(t, out, &r)
+	return r
+}

@@ -38,6 +38,12 @@ type Spec struct {
 	// line before, Claude Code's). The random draws are the same either way,
 	// so the history is otherwise unchanged.
 	Codex bool
+	// Vibe, when set, gives one session in four to Mistral Vibe, on the
+	// numbers Codex's never are (2 mod 4 against 0 mod 4), so the two sets
+	// are disjoint: its telemetry and journal lines carry client vibe. The
+	// random draws are the same either way, so the history is otherwise
+	// unchanged.
+	Vibe bool
 }
 
 // codexEvery: with Spec.Codex, the sessions whose number is a multiple of
@@ -48,6 +54,9 @@ const codexEvery = 4
 func (x *gen) clientOf(m map[string]any, n int) {
 	if x.g.Codex && n%codexEvery == 0 {
 		m["client"] = "codex"
+	}
+	if x.g.Vibe && n%codexEvery == 2 {
+		m["client"] = "vibe"
 	}
 }
 

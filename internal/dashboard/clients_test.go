@@ -1,8 +1,12 @@
 package dashboard
 
 import (
+	"context"
 	"strings"
 	"testing"
+
+	"github.com/Barben360/backsight/internal/metrics"
+	"github.com/Barben360/backsight/internal/views"
 )
 
 // clientHarness is a data harness whose history gives some sessions to
@@ -82,5 +86,90 @@ func TestSystemUpdateSkillPerClient(t *testing.T) {
 		if !hasCode(card, c.want) || hasCode(card, c.not) {
 			t.Errorf("client %q: the update command is not %s", c.client, c.want)
 		}
+	}
+}
+
+// threeToolHarness is a data harness whose history gives sessions to all
+// three tools, and its session cookie.
+func threeToolHarness(t *testing.T) (*harness, []string) {
+	t.Helper()
+	old := dataSpec
+	dataSpec.Codex, dataSpec.Vibe = true, true
+	t.Cleanup(func() { dataSpec = old })
+	h := dataHarness(t)
+	dataSpec = old
+	return h, cookieHdr(h.login())
+}
+
+// overviewResult is the overview's result for p, which must be ready.
+func overviewResult(t *testing.T, h *harness, p views.Params) metrics.Result {
+	t.Helper()
+	r, st, err := h.s.data.result(context.Background(), "overview", p, "")
+	if err != nil || st != stateReady {
+		t.Fatalf("overview %+v: state %d, %v", p, st, err)
+	}
+	return r
+}
+
+// On a PC where three tools were active, the Overview splits the window by
+// tool with Mistral Vibe's row among them, the scope line offers all three,
+// and client=vibe filters. The combined figures are the three filtered
+// figures' sum: adding a tool moves rows between clients, it neither adds
+// activity nor changes the combined count.
+func TestThreeToolsSplitOnTheOverview(t *testing.T) {
+	h, ck := threeToolHarness(t)
+	get := func(path string, want int) string {
+		t.Helper()
+		resp := h.do("GET", path, ck...)
+		b := body(t, resp)
+		if resp.StatusCode != want {
+			t.Fatalf("GET %s: %d, want %d\n%s", path, resp.StatusCode, want, b)
+		}
+		return b
+	}
+	page := get("/?days=90&dev=0", 200)
+	for _, want := range []string{`href="/?days=90&amp;dev=0&amp;client=vibe" data-client="Mistral Vibe">Mistral Vibe</a>`,
+		`href="/?days=90&amp;dev=0&amp;client=codex" data-client="Codex">Codex</a>`, "Which coding tool used memory?",
+		`>Mistral Vibe</a></td>`, `>Codex</a></td>`, `>Claude Code</a></td>`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("combined overview lacks %q", want)
+		}
+	}
+	page = get("/?days=90&dev=0&client=vibe", 200)
+	for _, want := range []string{`data-client="Mistral Vibe" aria-current="true">Mistral Vibe</a>`,
+		`<input type="hidden" name="client" value="vibe">`, "--client vibe"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("vibe overview lacks %q", want)
+		}
+	}
+	if strings.Contains(page, "Which coding tool used memory?") {
+		t.Error("the filtered overview splits by tool")
+	}
+	get("/quality?client=cursor", 400)
+
+	// The combined figures are the three filtered figures' sum.
+	p := views.Params{Days: 90, DaysSet: true, Limit: 50}
+	combined := overviewResult(t, h, p)
+	var num, den int64
+	for _, c := range []string{"claude-code", "codex", "vibe"} {
+		q := p
+		q.Client = c
+		f := overviewResult(t, h, q)
+		if f.Tables.ByClient != nil {
+			t.Errorf("client %s: the filtered overview splits", c)
+		}
+		m := f.Metrics["recall.hit_rate"]
+		if m.Num == nil || m.Den == nil {
+			t.Fatalf("client %s: recall %+v", c, m)
+		}
+		num += *m.Num
+		den += *m.Den
+	}
+	cm := combined.Metrics["recall.hit_rate"]
+	if cm.Num == nil || cm.Den == nil || *cm.Num != num || *cm.Den != den {
+		t.Errorf("combined recall %v/%v, the three tools' sum %d/%d", cm.Num, cm.Den, num, den)
+	}
+	if len(combined.Tables.ByClient) != 3 {
+		t.Errorf("split has %d rows, want 3", len(combined.Tables.ByClient))
 	}
 }
