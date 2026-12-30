@@ -1,0 +1,138 @@
+# 0104 — Mistral Vibe support: the same memory in Mistral Vibe as in Claude Code and Codex, on one server
+
+- **Date**: 2026-12-29
+- **Status**: proposed (the agent's, after the block-1 spike; the author's acceptance of the whole decision pending his PR review; D7 ruled by the author 2026-12-29; amended after two independent review rounds of 2026-12-29 — fixture blockers B1/B2/M1/M2 fixed in round 1; round 2: the D4 nonce amendment dropped and the threat model restated (M-A), the D3 subagent rows rewritten as an explicit SPEC §6.2 deviation list (M-B), the approvals evidence completed (M-C), citations corrected (M-D/M-E, minors); round 3: converged, no blockers or unfixed majors; **the D3 subagent deviation list, the D4 restated threat model and the D5 conditionality were ruled by the author 2026-12-29**)
+- **Decided by**: the agent, from spike C15 (`docs/spec/research/C15-vibe-spike.md`) and its fixtures (`internal/testdata/vibe/3.2.9/`); every fact cited there is marked observed or source. Epic: https://github.com/Barben360/backsight/issues/502; blocks: issues #503–#512.
+- **Amends**: SPEC §4 (the `harness:` tag comes from the client: `harness:vibe` beside `harness:claude-code` and `harness:codex`), §5 (the integration becomes one client of three), §6.2 (the Vibe event map, D3), §7 (the server's session per call, hook-injected for Vibe, D4), as 0085 did for Codex.
+
+## Context
+
+The spike ran a real Mistral Vibe CLI 3.2.9 (latest stable on PyPI) from a clean venv against a fake model and a probe MCP server. The facts that drive the design, all in C15:
+
+- The runtime is the bundled Rust `vibe-rs` with the local harness as default; a headless session's static tools are the harness's, and **MCP tools are not in that list**: the model discovers them via `search_tool_functions` as `mcp_<server>.<tool>` and calls them via `run_typescript` (exposure `programmatic`).
+- Hooks are `hooks.toml` `[[hooks]]` entries (nine events), JSON on stdin, JSON answers on stdout; **native plugins can carry hooks** (`ai.mistral.vibe/hooks.toml`), adapted Claude-format plugins cannot (partial map, and they do not run yet); **no Codex-style trust hashes exist**.
+- `additional_context` works on `session_start` and `pre_agent` (both land in the user message — observed); `pre_tool` deny blocks a call and rewrites `tool_input` (hook rewrites strictly re-validated against the tool's schema — but model-originated arguments are not, observed); `post_agent` deny rejects the completion and injects the reason as a new user message (the Stop-block equivalent); `post_tool` carries `tool_status` success/failure (failure pitfalls exist, unlike Codex).
+- **A stdio `tools/call` carries no `_meta` and no session environment variable exists**; the server process starts in the session workspace with a 4-variable allowlist env. The working identity channel is the `pre_tool` hook's `tool_input` rewrite (observed end-to-end). Model-originated arguments bypass strict schema validation (only hook rewrites are re-validated) — observed, so the server validates session-scoped decisions itself.
+- MCP annotations (`readOnlyHint` & co.) are **not honored** for approval; headless denies any `ask`; `[tools.<server>_<tool>] permission = "always"` makes the call run headless (observed both ways).
+- The session store is the unified layout (journal + generations + chunks + meta.json); resume continues the same folder (observed); **no headless/entrypoint field is persisted**.
+
+## Decision
+
+### D1 — The client layer
+One adapter per client, Vibe third. `internal/harnessid` gains `Vibe = "vibe"` (the `harness:vibe` tag, the statistics `client` field); `internal/harness/vibe*.go` implements the `Adapter` interfaces beside `Claude{}` and `Codex{}`, registered in `known` first, moving to `adapters` once install (block 3) and conversations (block 6) land — the Codex path. `[clients.vibe]` beside `[clients.codex]`; per-client state, stats and dashboard split tolerate three tools. No behaviour change for the existing two.
+**Home and profile** (added after the independent review; C15 §9): the Vibe home is `$VIBE_HOME` when set and non-empty, else `~/.vibe` (source: `vibe/utils/vibe_home.py:8-16`), resolved once at setup or client install and **recorded per client** (the `HomeRecorder` pattern Codex uses), never re-read from the shell; a `--vibe-home` flag overrides. User config `$VIBE_HOME/config.toml`, user hooks `$VIBE_HOME/hooks.toml`, user plugins `~/.vibe/plugins/<name>/`.
+
+### D2 — Delivery: a native Vibe plugin, not a hooks.toml edit
+backsight's Vibe integration is a **native plugin** `backsight` (manifest `plugin.json`, "Agent Plugins 1.0" + the `ai.mistral.vibe` extension) generated from the same source as the Claude Code plugin and Codex's plugins, installed in the user scope `~/.vibe/plugins/backsight/` (a copy, as Codex's marketplace cache is), carrying:
+- `ai.mistral.vibe/hooks.toml` — the hooks (D3);
+- `mcp.json` — the memory server, stdio, the shim with `mcp --harness vibe`, `env` holding `BACKSIGHT_HOME` as a **literal** (stdio `env` is a literal dict; no environment-variable forwarding exists for stdio servers, C15 §5);
+- `skills/` — the six skills.
+
+Rejected, with the spike's evidence: editing the user's `~/.vibe/hooks.toml` (0085 D5's lesson — a file the user owns, its undo and drift; Vibe gives no trust hashes to compensate); an adapted Claude-Code-format plugin (hooks import partially — event map `PreToolUse`/`PostToolUse`/`Stop` only — and imported hooks do not run yet, reported as config issues, C15 §2 with the exact citations). Notes: Vibe has no per-hook trust review, so nothing to trust on the user's side; sessions pin the plugin set by content digest, so an update takes effect on new sessions; enablement via the manifest's `defaultEnabled` / `enabled_plugins` config; install, update, drift and uninstall are file copies plus config-editor keys (D5), never edits behind Vibe's back. Whether a plugin-provided `mcp.json` server takes the group name `mcp_backsight` from its `mcpServers` key is to be verified in block 3 (the config-file path was observed; the plugin path is source-only).
+
+### D3 — The event map
+Matchers are written as the TOML strings they will be (observed grammar, C15 §3, fixture `matcher/results.json`: fnmatch glob — case-insensitive per source only, `LH/vibe/_hook_matcher.py:14,128-129`, the fixtures exercise lowercase names; `re:` full-match regex with plain `|` alternation and escaped dots; a non-match is skipped silently):
+
+| backsight event | Vibe event | match | Notes (evidence in C15) |
+|---|---|---|---|
+| `session-start` | `session_start` | `session_start` sources (code below) | Guide + briefing via `additional_context` (observed landing in the user message, after the `pre_agent` context — observed order). Fires at the first message (source: SKILL.md; not separately fixtured). Never for subagents. |
+| `user-prompt-submit` | `pre_agent` | `"main"` | Recall via `additional_context`; `main` excludes subagent tasks (their start already gave the guide, rows below). |
+| `pre-tool-use` (question gate) | `pre_tool` | question tool (code below) | Wired, but the tool is **disabled by default** in the local runtime (`disabled_tools`, observed) — the gate may never fire; to confirm with it enabled (C15 §7). |
+| `pre-tool-use` (**identity**, added after the independent review — D4 depends on it) | `pre_tool` | `"mcp_backsight.*"` | Injects `_backsight_session` into `tool_input` before the call reaches the server (observed end-to-end, C15 §5). Without this row the map omits the handler D4 relies on. |
+| `post-tool-use` | `post_tool` | `"mcp_backsight.*"` | Journaling shows and credits; `tool_call_id` is the composite `typescript:…` id; payload has `session_id` but no `turn_id`. |
+| `post-tool-use-failure` | `post_tool` | `"mcp_backsight.*"` + `tool_status = "failure"` | **Wired on Vibe** (unlike Codex): `post_tool` carries `tool_status`/`tool_error` (observed failure payload, `hooks/post_tool.failure.json`), so the pitfalls hook has its signal. |
+| `stop` (end-of-turn credit check) | `post_agent` | `"main"` | `decision: deny` + the credit reason, **once per turn** (deny-once guard): the deny **rejects the completion** — the rejected answer is neither printed nor re-sent — and injects the reason as a new user message; the turn continues and the model answers again (observed, C15 §3). `post_llm`/`post_agent` share a per-turn budget of 3 retries (source: `LH/vibe/_local_actions.py:500,1845-1891`), which bounds the hold. |
+| `session-end` | `session_end` | `session_end` reasons (code below) | Background, output ignored: the detached `retain flush` unchanged. |
+| `subagent-start` | no direct event | child agent name, guarded by `parent_session_id` | **Amended after review round 2, ruled by the author 2026-12-29 — see the SPEC §6.2 deviation list below.** Short guide via `pre_agent` on the child's first turn: `parent_session_id` is set and `agent_name` is the child's type (source, C15 §4); a `main` match never fires for subagents, so the guide hook matches the child's agent name (or `*`) and checks `parent_session_id` is non-null. No fixture yet — block 4 records it. |
+| `subagent-stop` (report + end-of-turn check) | `post_agent` on the child session | child agent name, guarded by `parent_session_id` | **Amended after review round 2, ruled by the author 2026-12-29 — see the deviation list below.** The report gate (SPEC §6.2 SubagentStop) reads `response_text`; the subagent's end-of-turn credit check runs here too — the `main` row above never fires for children, so without this row subagents get no credit check. Show journaling and the report document id follow the deviation list (the child `session_id` replaces `agent_id`). No fixture yet — block 4 records it. |
+| — | `pre_llm`, `post_llm`, `notification` | — | Not wired (too fine-grained / background-only); `notification` `approval_requested` stays observable for doctor (observed payload). |
+
+**SPEC §6.2 subagent semantics — the explicit deviation list on Vibe** (added after review round 2, M-B; **ruled by the author 2026-12-29**). SPEC §6.2 (SubagentStart/SubagentStop rows) defines, for Claude Code and Codex: (a) every subagent recorded running in the session state (`subagents`) until its stop, 12 h prune, with the feedback journal position (`subagent_from`); (b) skip-listed types get a short guide + top 2 briefing items ≤ 600 chars; (c) internal helper agents leave the state at once, real subagents only after their end-of-turn check, a blocked subagent stays listed and its next stop is checked from its start; (d) skipped for a headless parent; (e) the report gate (≥ `hooks.subagent_report_min_chars` chars, default 400, or a URL/issue/PR/commit reference) queues the report as document `subagent:<session>:<agent_id>` (strategy `subagent`, tags project + `source:subagent` + `agent:<type>`); (f) the end-of-turn check runs by `agent_id` from `subagent_from`; (g) PostToolUse journal lines carry `agent_id` and shows are filtered per turn + agent. On Vibe each element maps as follows:
+
+- **(a) recording + prune + `subagent_from` — kept, re-triggered.** Vibe has no SubagentStart/SubagentStop events; the child's first `pre_agent` (with `parent_session_id` set) is the start signal and the child's `post_agent` the stop signal (source, C15 §4). The session-state recording, the 12 h prune and the `subagent_from` journal position are backsight-side mechanics, unchanged; only the trigger events differ.
+- **(b) skip-listed types — amended.** The skip list (`Explore`, `statusline-setup`, `claude-code-guide`) is Claude-Code-specific; Vibe's agent types are enumerated from `checkpoint_capabilities` in block 4 and the skip list re-based on them. The short-guide + top-2-items ≤ 600 chars rule is kept.
+- **(c) helper/blocked semantics — kept.** Backsight-side; the end-of-turn check runs on the child's `post_agent`, whose deny rejects the completion and injects the reason (C15 §3) — the Vibe equivalent of the Stop block. SPEC's real-subagent test (transcript existence) maps to the child's own store folder on Vibe (C15 §4: subagents are distinct sessions with their own store folder); Vibe payloads carry no `agent_transcript_path`.
+- **(d) headless-parent skip — not applicable under D7.** No headless signal exists on Vibe 3.2.9 (all sessions recorded as interactive); if #513 lands a signal, this skip is re-applied.
+- **(e) report gate + document id — gate kept, id amended.** Vibe payloads carry no `agent_id` field; the child's `session_id` identifies the subagent (one session per subagent, C15 §4), so the document id becomes `subagent:<parent-session>:<child-session>` and the `agent:<type>` tag comes from the payload's `agent_name`. (The persisted `listing-summary.json` metadata also carries `parent_session_id`/`subagent_spawn_key`, observed — a possible cross-check for block 6.)
+- **(f) end-of-turn check — amended to by child `session_id`.** The check reads the child session's journal from its `subagent_from` position.
+- **(g) show journaling — amended, and explicitly not "no special case".** SPEC §6.2 has PostToolUse lines carry `agent_id` with shows filtered per turn + agent; on Vibe a child's `post_tool` payload carries the child's `session_id` (no `agent_id`, no `turn_id`), so subagent shows are journaled under the child session and `memory_credit` checks against the child's journal: per-child-session filtering replaces per-agent filtering, and the journal line's agent identity is the child session id.
+
+All of (a)–(g) are source-only on Vibe (no fixture yet) — block 4 records the payloads and confirms each mapping.
+
+The exact `match` strings, as TOML (observed grammar, C15 §3, fixture `matcher/results.json`: fnmatch glob — case-insensitive per source only; `re:` full-match regex with plain `|` alternation and escaped dots; a non-match is skipped silently):
+
+```toml
+# session_start sources
+match = "re:startup|resume|clear|fork"
+# session_end reasons
+match = "re:exit|clear|other"
+# question gate (tool disabled by default in the local runtime — see the row above)
+match = "re:ui\.ask_user_question|ask_user_question|ui_ask_user_question"
+# memory tools (identity injection, journaling, failure pitfalls)
+match = "mcp_backsight.*"
+# main-session-only rows (recall, credit hold)
+match = "main"
+```
+
+Every injected text stays under a per-handler byte cap to be measured in block 4 (Codex's is 9 000 bytes; Vibe's spill/cut behavior was not measured — C15 open point).
+
+### D4 — MCP identity: the hook injects the session into the call
+The memory server cannot read a session from `_meta` or its environment on Vibe 3.2.9 (C15 §5). The channel that works, observed end-to-end with the payload's real session id (fixtures `mcp/tools-call.hook-injected-session.json` + `hooks/pre_tool.inject-real.json` — the payload the injector read — + `runs.json`; injector `hooks/answers/inject_session.py`): backsight's `pre_tool` hook on `mcp_backsight.*` (D3 row) answers `hook_specific_output.tool_input` with the call's arguments **plus `_backsight_session: <the payload's session_id>`**; the four tools' input schemas declare `_backsight_session` as an optional string (the runtime re-validates **hook rewrites** strictly — an undeclared field is refused, observed fixture `model/tool-result-strict-validation.txt`); the server reads the session from the arguments and **fails closed when the field is absent** (hooks not trusted ⇒ no identity ⇒ `memory_credit` refused, short ids unresolved, `memory_store` refused, as Codex's ruling). Consequences recorded: the memory tools **require the hooks to run** on Vibe (unlike Codex, where `_meta` carried identity independently); `backsight pause` from inside a Vibe shell has no session variable to read — `--session <id>` only, the id surfaced by `backsight why`/doctor (block 7 UX point; a shell command can detect it runs inside Vibe via the constant `VIBE_SESSION=1` marker, C15 §5, but that marker carries no session id).
+
+**Threat model, restated after review round 2 (M-A) — ruled by the author 2026-12-29; the round-1 nonce-attestation amendment is dropped.** The field is declared in the tool schema, so the *model* can supply it, and model-originated arguments are **not** schema-validated (only hook rewrites are — observed, C15 §3, fixture `model/messages-model-extra-args.json`), so the server cannot rely on validation to strip model-supplied fields. When hooks run, the hook overwrites any model-supplied value; when hooks do not run, a model-supplied value is indistinguishable from a hook-injected one, and fail-closed-on-absence does not cover it. The honest statement: **on Vibe, session identity is best-effort attribution, not a security boundary against a deliberately malicious model.** The model's static toolset includes `bash`/`read_file`/`write_file`/`edit` (observed, `model/tools-offered.json`), so a malicious model can read the backsight state directory, replay values, or spawn its own server instance — on any platform, Codex included, whose model also has shell. The round-1 amendment (a per-call nonce with a nonce→session attestation record in the state directory) is **dropped**: it adds a state-directory write and a replay surface without closing the shell-equipped-model hole — the model can read the attestation store too — and it left the hook's own `BACKSIGHT_HOME` source unspecified. What the mechanism does prevent: **accidental** cross-session attribution — fail-closed-on-absence (no hooks ⇒ no identity ⇒ session-scoped operations refused) and the hook's overwrite of casual model-supplied values when hooks run. The clean fix remains upstream: a session `_meta` on stdio calls (Codex's mechanism) — follow-up #513 task 4; D4 is the interim mechanism, and block 5 re-visits it if upstream lands.
+
+### D5 — Approvals: per-tool config keys, required
+Setup writes `[tools.backsight_memory_search]`, `[tools.backsight_memory_read]`, `[tools.backsight_memory_store]`, `[tools.backsight_memory_credit]` each with `permission = "always"` into the user `config.toml` through the config editor (pre-image, journal, undo) — **required on Vibe under the default policy**, not a fallback: annotations are not honored and headless denies any `ask` (C15 §6). The mechanism is isolated by the observed 2×2 matrix (`approvals/matrix.json`; the four cells' effective configs `config/effective-*.json` and mutated configs `config/run-*.toml`; command record `harness/matrix.sh`): under `accept-edits` the keys decide (denied without, allowed with); under `auto-approve` the call runs regardless. Uninstall and `setup --undo` remove exactly these keys. The key uses the server name (`backsight_memory_search`), not the group name (`mcp_backsight`) — observed in the effective configs. **Conditionality added after the independent review (M4), ruled by the author 2026-12-29**: the keys were observed on the config-file server path; D2 delivers the server through the plugin's `mcp.json`, whose group/key naming is source-only until block 3 verifies it — if the plugin path names keys differently, D5 follows the verified naming.
+
+### D6 — Conversations
+Vibe sessions are read from the unified store under the recorded Vibe home, only once Vibe is wired (the Codex recording-consent ruling). Resume continues the same document (observed), a fork is a new document, a subagent's folder is its report (source). **The read path is block 6's to settle with fixtures**: parsing the journal + chunks + projection states, vs the `--output-dir` export, vs an app-server client — C15 §8 lists the layouts; the store format is versioned (`mistral.vibe.unified-session-store/v1`) and the reader must refuse unknown minors rather than misread.
+
+### D7 — Headless filtering: record as interactive, follow-up issue for a signal
+No headless/entrypoint field is persisted in the store (C15 §8); the connection-level `entrypoint` and session-create `headless` flag are transient. **Ruled by the author (2026-12-29)**: Vibe sessions are **always recorded as if interactive**; `privacy.skip_entrypoints` gains no Vibe pattern yet (nothing reliable to match); the fragile system-prompt-wording detector is not built. Follow-up issue **#513** tracks finding a reliable signal — upstream request for a persisted entrypoint field, approval settlements recorded `by="headless"`, store minors — and defining the skip pattern and its migration when one exists. Block 6 records everything in the meantime.
+**The trade-off, named** (added after the independent review, m8): until #513 lands, headless runs (`vibe -p`, CI, SDK-driven sessions) **will be recorded, briefed and recalled into**, where `privacy.skip_entrypoints` would have excluded them (0085 set exactly such defaults for Codex). Interim mitigations that still apply: recording consent (Vibe sessions are read only for a wired Vibe home, D6), `privacy.exclude_paths` and per-project pause (they filter by scope, not by entrypoint), and the author can unwired Vibe on machines where headless recording is unacceptable.
+
+### D8 — Minimum version and detection
+**3.2.9** (latest stable on PyPI on 2026-12-29): every observed fact was recorded on it; older releases were not run. Detection command: `vibe --version`, which prints `vibe 3.2.9` (observed, fixture `model/version.txt`) — setup and doctor refuse an older `vibe` (added after the independent review: the Done-when for block 2 requires the detection command and its output format).
+
+### D9 — Texts and skills
+Skills invoked `/backsight:<name>` (plugin-namespaced, Vibe's `/plugin:skill` syntax); retro targets `AGENTS.md` (user and project rule files exist, C15 §9); the instruction set gains a version in block 7; user-visible texts name Mistral Vibe, never "harness".
+
+## Tests that must bite
+- **Generator** (block 3): the plugin's `ai.mistral.vibe/hooks.toml` passes Vibe's strict plugin validation; every handler's command ends with `hook --harness vibe <event>`; the post-tool matcher is `mcp_backsight.*` and matches `mcp_backsight.memory_search`, not `mcp__backsight__memory_search`; the identity row's `pre_tool` handler on `mcp_backsight.*` is present (added after the independent review, M3).
+- **Hook input** (block 4): each fixture of `internal/testdata/vibe/3.2.9/hooks/` decodes; `pre_tool`/`post_tool` leave `TurnID` zero; the `session_start` fixture pair shares one session id with `source` startup/resume; a payload with `parent_session_id` set gets no prompt recall (fixture to be recorded in block 4 — source-only today, C15 §4).
+- **Identity** (block 5): a call without the injected field is refused where the session matters; the hook's rewrite reaches the server with the payload's real session id (fixtures `mcp/tools-call.hook-injected-session.json` + `hooks/pre_tool.inject-real.json` + `runs.json`; injector `hooks/answers/inject_session.py`); a model-supplied `_backsight_session` is overwritten by the hook when hooks run, and when hooks do not run the server cannot distinguish it — accepted residual risk, stated in D4 (best-effort attribution, not a security boundary); model-originated arguments bypass strict schema validation, so the server validates session-scoped decisions itself (fixture `model/messages-model-extra-args.json`); an undeclared field in a **hook rewrite** is refused by the runtime (fixture `model/tool-result-strict-validation.txt`).
+- **Approvals** (blocks 3, 5): the effective config carries the four `[tools.backsight_*]` keys; the 2×2 matrix holds — under `accept-edits`, denied without the keys and allowed with them (fixture `approvals/matrix.json`); under `auto-approve`, allowed either way.
+- **Context and stop** (block 4): the `session_start` + `pre_agent` `additional_context` answers land in the user message, in the observed order (fixture `model/messages-context.json`); a `post_agent` deny rejects the completion — the rejected answer is neither printed nor re-sent — injects its reason as a user message and the turn continues (fixtures `model/messages-post-agent-deny.json`, full untruncated list, and `model/post-agent-deny-stdout.txt`).
+- **Matchers** (blocks 3, 4): the generator's `match` strings behave as the observed grammar — glob fires, `re:` with plain `|` alternation fires, escaped dot fires, non-match skipped (fixture `matcher/results.json`).
+- **Conversations** (block 6): the shipped session folder (`session/`, whole) parses; the resume pair is one document (fixtures `hooks/session_start.startup.json` / `.resume.json`, same id); an unknown store minor is refused, never misread.
+
+## Blocks
+
+| Block | Issue | Decided here |
+|---|---|---|
+| 1 spike, fixtures, this decision | [#503](https://github.com/Barben360/backsight/issues/503) | D1–D9 (this document), C15 |
+| 2 client layer | [#504](https://github.com/Barben360/backsight/issues/504) | D1 (incl. home rule), D8 (detection) |
+| 3 install, plugin delivery, approvals keys | [#505](https://github.com/Barben360/backsight/issues/505) | D2, D5 (incl. the plugin-path naming verification) |
+| 4 hooks | [#506](https://github.com/Barben360/backsight/issues/506) | D3 (incl. the subagent deviation list and their fixtures) |
+| 5 MCP identity | [#507](https://github.com/Barben360/backsight/issues/507) | D4 (restated threat model), upstream request (#513 task 4) |
+| 6 conversations | [#508](https://github.com/Barben360/backsight/issues/508) | D6 (read path), D7 (ruled: record everything) |
+| 7 skills and texts | [#509](https://github.com/Barben360/backsight/issues/509) | D9, D4's pause UX point |
+| 8 doctor, report, dashboard | [#510](https://github.com/Barben360/backsight/issues/510) | D3's doctor-observable rows |
+| 9 setup and CLI wiring, several PCs | [#511](https://github.com/Barben360/backsight/issues/511) | D1, D2, D5, D8 |
+| 10 close: docs, review, live proof, release | [#512](https://github.com/Barben360/backsight/issues/512) | all; the to-confirm list below |
+| follow-up: headless signal | [#513](https://github.com/Barben360/backsight/issues/513) | D7, D4's upstream request |
+
+Block 2 can start once the author accepts this decision; blocks 3–6 run in parallel once it merges. The D3 subagent deviation list, the D4 restated threat model and the D5 conditionality were **ruled by the author 2026-12-29** — blocks 4/5 implement them as written.
+
+## Out of scope
+- The `target` runtime (external `mistralai.vibe.harness`) and the ACP/desktop clients beyond what the CLI plugin model gives them.
+- Remote/registry plugins and account-scoped features.
+- Any Vibe-side memory feature: none was found in 3.2.9 (no equivalent of Codex's own memories); if one appears, an import block follows #287's model.
+- Keeping backsight in step with such a feature after an import.
+
+## To confirm with a real model (the author, block 10)
+- A real model discovers and calls `mcp_backsight.memory_search` via `search_tool_functions` + `run_typescript` as the guide asks, and answers the post_agent credit nudge with `memory_credit`.
+- The question gate with `ask_user_question` enabled.
+- Subagents end-to-end (spawn, hook payloads, report) — source-only so far.
+- The per-handler injected-text cap on Vibe.
+- Tokens per session, for the live-proof budget.

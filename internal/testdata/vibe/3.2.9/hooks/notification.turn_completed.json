@@ -1,0 +1,1 @@
+{"hook_event_name": "notification", "session_id": "4f1639c4-34c4-29e7-7dce-def39587c8eb", "transcript_path": "/tmp/vibe-spike/home/logs/session/unified/4f1639c4-34c4-29e7-7dce-def39587c8eb", "cwd": "/tmp/vibe-spike/project", "parent_session_id": null, "notification_type": "turn_completed", "message": "Vibe finished its turn", "agent_name": "default"}

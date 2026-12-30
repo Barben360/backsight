@@ -1,0 +1,42 @@
+{
+ "active_model": "fake",
+ "default_approval_policy": "auto-approve",
+ "disabled_tools": [
+  "ask_user_question",
+  "cron"
+ ],
+ "enable_mcp": true,
+ "experimental_local_runtime_session_api": true,
+ "mcp_servers": [
+  {
+   "args": [
+    "<redacted>"
+   ],
+   "command": "python3",
+   "cwd": null,
+   "disabled": false,
+   "disabled_tools": [],
+   "env": {},
+   "name": "backsight",
+   "prompt": null,
+   "sampling_enabled": false,
+   "startup_timeout_sec": 10.0,
+   "tool_timeout_sec": 60.0,
+   "transport": "stdio"
+  }
+ ],
+ "tools": {
+  "backsight_memory_credit": {
+   "permission": "always"
+  },
+  "backsight_memory_read": {
+   "permission": "always"
+  },
+  "backsight_memory_search": {
+   "permission": "always"
+  },
+  "backsight_memory_store": {
+   "permission": "always"
+  }
+ }
+}

@@ -1,0 +1,5 @@
+MCP stdio server start is demand-driven (observed):
+- basic run (descriptor cache cold, model never calls a tool): the server still started for descriptor discovery at session start — process-env + initialize + tools/list captured in its probe log (the log itself is not shipped; the shipped process-env.json capture is from the call-search run, see fixture-index.json).
+- call-* runs (model calls a tool via run_typescript): one server process per CLI run, started on first use — see process-env.json and process-pids.json (two separate CLI runs, two pids; this does not exercise cross-session sharing within one app server).
+- an earlier run with a warm descriptor cache and no tool use started no server (observed during the spike, not re-fixtured; marked accordingly in C15).
+Source: MCPStdioPool / descriptor cache, LH/vibe/_mcp_pool.py, logs/mcp-descriptors/. 

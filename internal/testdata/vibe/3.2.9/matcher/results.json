@@ -1,0 +1,25 @@
+{
+ "hooks": [
+  {
+   "fired": true,
+   "match": "mcp_backsight.*",
+   "name": "tap-glob"
+  },
+  {
+   "fired": true,
+   "match": "re:memory_search|memory_read",
+   "name": "tap-regex-alt"
+  },
+  {
+   "fired": true,
+   "match": "re:mcp_backsight\\.memory_search",
+   "name": "tap-regex-qualified"
+  },
+  {
+   "fired": false,
+   "match": "nomatch",
+   "name": "tap-nomatch"
+  }
+ ],
+ "run": "matcher (call:memory_search via run_typescript)"
+}

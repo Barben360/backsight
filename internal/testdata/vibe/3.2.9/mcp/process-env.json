@@ -1,0 +1,11 @@
+{
+ "direction": "process-env",
+ "env": {
+  "HOME": "/tmp/vibe-spike/home-dir",
+  "LC_CTYPE": "C.UTF-8",
+  "PATH": "/usr/local/bin:/usr/bin:/bin",
+  "TERM": "dumb"
+ },
+ "getcwd": "/tmp/vibe-spike/project",
+ "pid": 496053
+}

@@ -1,0 +1,17 @@
+Model-facing system prompt: 21102 chars, section headers in order:
+
+## Autonomy and initiative
+## Using tool functions via run_typescript
+## Background processes
+## Agents
+## Available Skills
+## Current time
+## Use-case instructions
+## Instruction hierarchy
+## Overridable defaults
+## Skill catalog
+## Available plugins
+## Searchable connector groups
+
+Note: the "## Use-case instructions" section embeds the host-composed instructions
+recorded in the store as checkpoint_system_instructions (see session/journal/).
