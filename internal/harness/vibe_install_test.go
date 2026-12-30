@@ -119,6 +119,44 @@ func TestVibeInstall(t *testing.T) {
 	if raw, _ := os.ReadFile(filepath.Join(fdir, "notes.txt")); string(raw) != "mine" {
 		t.Error("the foreign directory was overwritten")
 	}
+
+	// A file inside backsight's own directory that this generation did
+	// not produce is refused and named, never deleted. The tree on disk
+	// is 1.1.0's at this point.
+	in111 := vibeIntegration(data, "1.1.0")
+	extra := filepath.Join(dir, "notes.txt")
+	if err := os.WriteFile(extra, []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := v.Install(context.Background(), env, in111, false); err == nil || !strings.Contains(err.Error(), "notes.txt") {
+		t.Errorf("an extra file: %v", err)
+	} else if !errorsAsInstallError(err, Conflict) {
+		t.Errorf("an extra file is not a Conflict: %v", err)
+	}
+	if raw, _ := os.ReadFile(extra); string(raw) != "mine" {
+		t.Error("the extra file was deleted")
+	}
+	if err := os.Remove(extra); err != nil {
+		t.Fatal(err)
+	}
+
+	// A lost exec bit with unchanged contents is repaired by a re-install,
+	// and the step says it changed something.
+	wrapper := filepath.Join(dir, vibeWrapper)
+	if err := os.Chmod(wrapper, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err = v.Install(context.Background(), env, in111, false)
+	if err != nil || !hasStep(res, "plugin") {
+		t.Errorf("bit repair: %+v %v", res, err)
+	}
+	if fi, _ := os.Stat(wrapper); fi.Mode()&0o100 == 0 {
+		t.Error("the exec bit was not repaired")
+	}
+	// And a further install over the repaired tree changes nothing.
+	if res, err = v.Install(context.Background(), env, in111, false); err != nil || hasStep(res, "plugin") {
+		t.Errorf("after the repair: %+v %v", res, err)
+	}
 }
 
 // errorsAsInstallError reports err is an *InstallError at stage.
@@ -321,6 +359,32 @@ func TestVibeDrift(t *testing.T) {
 	if d := v.Drift(env, Recorded{}, nil); d != nil {
 		t.Errorf("never installed: %v", d)
 	}
+	// A lost exec bit with unchanged contents is reported, and restoring
+	// it clears the claim.
+	wrapper := filepath.Join(VibePluginDir(vibeHome), vibeWrapper)
+	if err := os.Chmod(wrapper, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if d := v.Drift(env, rec, nil); len(d) != 1 || !strings.Contains(d[0], "not executable") {
+		t.Errorf("lost exec bit: %v", d)
+	}
+	if err := os.Chmod(wrapper, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if d := v.Drift(env, rec, nil); d != nil {
+		t.Errorf("bit restored: %v", d)
+	}
+	// A file this generation did not produce is named in the claim.
+	extra := filepath.Join(VibePluginDir(vibeHome), "notes.txt")
+	if err := os.WriteFile(extra, []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if d := v.Drift(env, rec, nil); len(d) != 1 || !strings.Contains(d[0], "notes.txt") {
+		t.Errorf("extra file: %v", d)
+	}
+	if err := os.Remove(extra); err != nil {
+		t.Fatal(err)
+	}
 	newer := rec
 	newer.BinaryVersion = "1.1.0"
 	if d := v.Drift(env, newer, nil); len(d) != 1 || !strings.Contains(d[0], "not this binary's") {
@@ -365,5 +429,28 @@ func TestVibeApprovalKeysMatchTheTools(t *testing.T) {
 		if !want[k] {
 			t.Errorf("key %q names no memory tool", k)
 		}
+	}
+}
+
+// Windows is refused outright until 0104 D2 rules the form (the wrapper
+// and the hook shell backend are to confirm): generation and Install fail
+// loudly rather than install a plugin that may not run and that no check
+// would flag — the Codex precedent (codexHooksJSON refuses a form it
+// cannot produce).
+func TestVibeWindowsRefused(t *testing.T) {
+	defer func(old string) { vibeGOOS = old }(vibeGOOS)
+	vibeGOOS = "windows"
+	if _, err := vibeTree("/d/bin/current", "1.0.0", "/d/data", nil); err == nil || !strings.Contains(err.Error(), "Windows") {
+		t.Errorf("vibeTree on windows: %v", err)
+	}
+	home := t.TempDir()
+	_, err := (Vibe{}).Install(context.Background(), Env{Home: home}, vibeIntegration(filepath.Join(home, "data"), "1.0.0"), false)
+	if err == nil || !strings.Contains(err.Error(), "Windows") {
+		t.Errorf("Install on windows: %v", err)
+	} else if !errorsAsInstallError(err, Prepared) {
+		t.Errorf("the windows refusal is not a Prepared InstallError: %v", err)
+	}
+	if _, err := os.Stat(VibePluginDir(filepath.Join(home, ".vibe"))); !os.IsNotExist(err) {
+		t.Errorf("the windows install wrote something: %v", err)
 	}
 }

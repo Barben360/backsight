@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 
 	"github.com/Barben360/backsight/internal/config"
@@ -96,7 +97,9 @@ func (Vibe) Locate(env Env) Location {
 // the config editor (vibecfg.SetApprovalKeys), as Codex's config edits are.
 // A plugin directory that is not backsight's generated one is the user's:
 // refused (Conflict), never overwritten — writeTree replaces the whole
-// directory.
+// directory. So is a file inside backsight's own directory that this
+// generation did not produce (a user's file, or one an older generation
+// left): refused and named, never deleted silently.
 func (Vibe) Install(ctx context.Context, env Env, in Integration, plan bool) (InstallResult, error) {
 	var res InstallResult
 	dir := VibePluginDir(Vibe{}.Locate(env).Dir)
@@ -112,19 +115,46 @@ func (Vibe) Install(ctx context.Context, env Env, in Integration, plan bool) (In
 	if err != nil {
 		return res, &InstallError{Stage: Prepared, Err: err}
 	}
+	if extra := vibeExtra(have, want); len(extra) > 0 {
+		return res, &InstallError{Stage: Conflict, Err: fmt.Errorf("%s holds files this generation did not produce (%s): move them away, or remove them if an older backsight left them", dir, strings.Join(extra, ", "))}
+	}
+	// The wrapper runs as a program (mcp.json's command): its exec bit is
+	// part of the install, and a restore or a sync can drop it while the
+	// contents stay identical — the byte compare cannot see that, so the
+	// bit is checked and kept separately.
+	wrapperPath := filepath.Join(dir, vibeWrapper)
+	bitOK := false
+	if fi, err := os.Stat(wrapperPath); err == nil {
+		bitOK = fi.Mode()&0o100 != 0
+	}
 	changed := vibeChanged(have, want)
-	if !plan && changed {
-		if err := writeTree(dir, want); err != nil {
-			return res, &InstallError{Stage: Prepared, Err: err}
+	if !plan {
+		if changed {
+			if err := writeTree(dir, want); err != nil {
+				return res, &InstallError{Stage: Prepared, Err: err}
+			}
 		}
-		// The wrapper runs as a program (mcp.json's command): writeTree
-		// writes 0644, the wrapper needs its exec bit.
-		if err := os.Chmod(filepath.Join(dir, vibeWrapper), 0o755); err != nil {
+		// Always chmod, not only when the contents changed: writeTree
+		// writes 0644, and a re-install repairs a lost exec bit.
+		if err := os.Chmod(wrapperPath, 0o755); err != nil {
 			return res, &InstallError{Stage: Generated, Err: err}
 		}
 	}
-	res.Steps = append(res.Steps, Step{Name: "plugin", Detail: dir + " (version " + res.Version + ")", Changed: changed})
+	res.Steps = append(res.Steps, Step{Name: "plugin", Detail: dir + " (version " + res.Version + ")", Changed: changed || !bitOK})
 	return res, nil
+}
+
+// vibeExtra are the paths have holds that want does not, sorted: files a
+// generation did not produce.
+func vibeExtra(have, want map[string][]byte) []string {
+	var out []string
+	for p := range have {
+		if _, ok := want[p]; !ok {
+			out = append(out, p)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // Uninstall removes the plugin directory when it is backsight's generated
@@ -150,10 +180,13 @@ func (Vibe) Installed(ctx context.Context, env Env) (bool, error) {
 }
 
 // Drift lists what no longer matches the install (0104 D2, D5): the plugin
-// version for this binary, the generated files, the shim's target, and the
-// [tools.backsight_*] approval keys Vibe's config.toml no longer holds.
-// cfg is backsight's own config, whose switches wire nothing for Vibe yet
-// (as for Codex). Cheap: a few small files and a link.
+// version for this binary, the generated files (extra ones named), the
+// wrapper's exec bit, the shim's target, and the [tools.backsight_*]
+// approval keys Vibe's config.toml no longer holds. The shim is
+// reconstructed as rec.Data/bin/ShimName, the Integration contract every
+// caller satisfies (as Codex's Drift does). cfg is backsight's own config,
+// whose switches wire nothing for Vibe yet (as for Codex). Cheap: a few
+// small files and a link.
 func (Vibe) Drift(env Env, rec Recorded, cfg *config.Config) []string {
 	if rec.Version == "" {
 		return nil // never installed: nothing to compare
@@ -167,7 +200,16 @@ func (Vibe) Drift(env Env, rec Recorded, cfg *config.Config) []string {
 	} else if want, err := vibeTree(shim, rec.BinaryVersion, rec.Data, Vibe{}.Skills(shim)); err == nil {
 		have, _ := vibeReadTree(dir)
 		if vibeChanged(have, want) {
-			out = append(out, "the Vibe plugin files in "+dir+" are not this binary's")
+			msg := "the Vibe plugin files in " + dir + " are not this binary's"
+			if extra := vibeExtra(have, want); len(extra) > 0 {
+				msg += " (not produced by this generation: " + strings.Join(extra, ", ") + ")"
+			}
+			out = append(out, msg)
+		}
+		// The exec bit is invisible to the byte compare: a wrapper that
+		// lost it fails to start with no other signal.
+		if fi, err := os.Stat(filepath.Join(dir, vibeWrapper)); err == nil && fi.Mode()&0o100 == 0 {
+			out = append(out, "the Vibe plugin's wrapper "+filepath.Join(dir, vibeWrapper)+" is not executable")
 		}
 	}
 	switch target, err := filepath.EvalSymlinks(shim); {
@@ -234,7 +276,10 @@ func (Vibe) ShellHome(home, flag string, getenv func(string) string) (string, er
 
 // RecordHome records vibeHome in s's Vibe entry,
 // s.ClientFor(harnessid.Vibe).Profile: "" for ~/.vibe, any other must be
-// absolute (the caller resolved it with ShellHome).
+// absolute (the caller resolved it with ShellHome). The caller translates
+// the default home to "" (via IsDefaultProfile) before recording:
+// ShellHome returns the absolute ~/.vibe, and recording it as-is would
+// pin a path that a moved home directory invalidates.
 func (Vibe) RecordHome(s *state.State, vibeHome string) error {
 	if vibeHome != "" && !filepath.IsAbs(vibeHome) {
 		return fmt.Errorf("the Vibe home %q is not absolute", vibeHome)

@@ -134,6 +134,14 @@ func tomlBasic(s string) string {
 // with hook --harness vibe <event> (0104's generator rule), the matcher is
 // the ruled TOML string, and the timeout is seconds written as a float
 // (the schema types it float; Vibe's default, 60 s, is never left).
+//
+// The row filters the strict schema cannot express — VibeEvent's
+// ParentSession and ToolStatus guards — are not written here: the rows
+// they guard fire on every matching turn and the HANDLER filters on the
+// payload (block 4), so the two post_tool rows on mcp_backsight.* and the
+// "*" subagent rows are distinguished only by their command's last word.
+// The windows argument is hardcoded false because vibeTree refuses to
+// generate on Windows at all (below), so no Windows form is ever written.
 func vibeHooksTOML(shim string) ([]byte, error) {
 	c := Vibe{}
 	var b strings.Builder
@@ -157,7 +165,17 @@ func vibeHooksTOML(shim string) ([]byte, error) {
 // vibeTree is the generated plugin for shim, binary and data, by path
 // relative to the plugin's root, slash-separated: the manifest, mcp.json,
 // the wrapper, the hooks and the skills.
+//
+// Windows is refused outright: the wrapper is an sh script and the hook
+// commands are sh-quoted, and which shell backend a Windows Vibe runs
+// hooks through (Git Bash or PowerShell) is unverified — 0104 D2 records
+// the Windows story as to confirm. Rather than install a plugin that may
+// not run and that no check would ever flag, generation refuses, as
+// Codex's generator refuses a form it cannot produce (codexHooksJSON).
 func vibeTree(shim, binary, data string, skills map[string][]byte) (map[string][]byte, error) {
+	if vibeGOOS == "windows" {
+		return nil, errors.New("the Vibe plugin's Windows form is not ruled yet (0104 D2: the wrapper and the hook shell backend are to confirm): refusing to generate a plugin that may not run")
+	}
 	hooks, err := vibeHooksTOML(shim)
 	if err != nil {
 		return nil, err

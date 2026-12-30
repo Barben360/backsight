@@ -192,7 +192,10 @@ func TestVibeTreeFiles(t *testing.T) {
 // Two generations over the same inputs are byte-identical; a new binary
 // moves only the manifest's version, a moved data directory only mcp.json,
 // a moved shim the manifest, the wrapper and the hooks (mcp.json names the
-// wrapper, not the shim), a changed skill only that skill.
+// wrapper, not the shim), a changed skill only that skill. The skills
+// here are stubs: in production they embed the shim too, so a moved shim
+// moves them as well — the test pins the generator's attribution, not the
+// production file count.
 func TestVibeTreeChangesOnlyWithItsInputs(t *testing.T) {
 	skills := map[string][]byte{"skills/pause/SKILL.md": []byte("one")}
 	base := genVibeTree(t, "/d/bin/current", "1.0.0", "/d/data", skills)

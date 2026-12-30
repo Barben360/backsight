@@ -62,7 +62,11 @@ func SetApprovalKeys(doc []byte) ([]byte, []claudecfg.Change, error) {
 
 // RemoveApprovalKeys removes exactly the four [tools.<key>] tables, each
 // whole, and nothing else: another tool's [tools.*] tables and the
-// [tools] table itself stay.
+// [tools] table itself stay. Like the Codex precedent (RemoveTrust), it
+// matches table headers: a hand-written dotted key
+// (tools.backsight_memory_search.permission = "always") is not a header
+// and survives — Drift still reads it as present, so nothing false is
+// claimed, only residue.
 func RemoveApprovalKeys(doc []byte) ([]byte, []claudecfg.Change, error) {
 	return codexcfg.RemoveTables(doc, isApprovalTable)
 }

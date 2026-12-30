@@ -1,17 +1,1 @@
-FAKE_API_KEY=dummy
-HOME=/tmp/vibe-spike/home-dir
-LANG=C.UTF-8
-MISTRAL_API_KEY=dummy
-NO_COLOR=1
-PATH=/usr/local/bin:/usr/bin:/bin
-PLUGIN_DATA=/tmp/vibe-spike/b3/home/plugin-data/0050d8a96f03/backsight
-PLUGIN_ROOT=/tmp/vibe-spike/b3/home/logs/session/plugins/packages/7e/7e662c5e8aae486256ac2538917b81a0a1c2d402c918760b281937581fdeca50
-PWD=/tmp/vibe-spike/b3/home/logs/session/plugins/packages/7e/7e662c5e8aae486256ac2538917b81a0a1c2d402c918760b281937581fdeca50
-PYDANTIC_ERRORS_INCLUDE_URL=0
-SHLVL=1
-TERM=dumb
-VIBE_APP_SERVER_BIN=/tmp/vibe-clean/bin/vibe-app-server
-VIBE_AUTH_MECHANISM=api_key
-VIBE_HOME=/tmp/vibe-spike/b3/home
-VIBE_TEST_DISABLE_KEYRING=1
-_=/usr/bin/env
+{"session_id": "b5d8e80f-aa12-ac92-d1b9-b8e005da67d8", "transcript_path": "/tmp/vibe-spike/b3/home/logs/session/unified/b5d8e80f-aa12-ac92-d1b9-b8e005da67d8", "cwd": "/tmp/vibe-spike/project", "parent_session_id": null, "hook_event_name": "pre_tool", "tool_name": "mcp_backsight.memory_search", "tool_call_id": "typescript:3:call_fake_ts:0:tool:0", "tool_input": {"query": "spike"}}
