@@ -116,7 +116,11 @@ func (Vibe) Install(ctx context.Context, env Env, in Integration, plan bool) (In
 		return res, &InstallError{Stage: Prepared, Err: err}
 	}
 	if extra := vibeExtra(have, want); len(extra) > 0 {
-		return res, &InstallError{Stage: Conflict, Err: fmt.Errorf("%s holds files this generation did not produce (%s): move them away, or remove them if an older backsight left them", dir, strings.Join(extra, ", "))}
+		abs := make([]string, 0, len(extra))
+		for _, p := range extra {
+			abs = append(abs, filepath.Join(dir, filepath.FromSlash(p)))
+		}
+		return res, &InstallError{Stage: Conflict, Files: abs, Err: fmt.Errorf("%s holds files this generation did not produce (%s): move them away, or remove them if an older backsight left them", dir, strings.Join(extra, ", "))}
 	}
 	// The wrapper runs as a program (mcp.json's command): its exec bit is
 	// part of the install, and a restore or a sync can drop it while the

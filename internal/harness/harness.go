@@ -203,6 +203,10 @@ type Step struct {
 type InstallError struct {
 	Stage Stage
 	Err   error
+	// Files are the absolute paths a Conflict names (files the profile
+	// holds that this generation did not produce), so the caller can offer
+	// to remove exactly those. Nil for a Conflict that names none.
+	Files []string
 }
 
 func (e *InstallError) Error() string { return e.Err.Error() }

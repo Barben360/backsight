@@ -629,6 +629,7 @@ type applyRun struct {
 	clientArgs  []string
 	clientWired bool
 	codexWired  bool
+	vibeWired   bool
 	marker      state.UpdateMarker
 	rb          *updateRollback
 	fl          updateApplyFlags
@@ -649,12 +650,22 @@ func newApplyRun(d paths.Dirs, cfg config.Config, st state.State, shim, previous
 	if codexWired {
 		wayBack += " and " + previous + " " + strings.Join(codexClientArgs, " ")
 	}
-	return &applyRun{d: d, cfg: cfg, shim: shim, target: target, clientArgs: clientArgs, clientWired: st.PluginVersion != "", codexWired: codexWired, res: res, add: add,
+	// Mistral Vibe, when wired: the new binary's client install --vibe
+	// acts on the Vibe home recorded (0104 D1).
+	v := st.ClientOf(harnessid.Vibe)
+	vibeWired := v != nil && v.PluginVersion != ""
+	if vibeWired {
+		wayBack += " and " + previous + " " + strings.Join(vibeClientArgs, " ")
+	}
+	return &applyRun{d: d, cfg: cfg, shim: shim, target: target, clientArgs: clientArgs, clientWired: st.PluginVersion != "", codexWired: codexWired, vibeWired: vibeWired, res: res, add: add,
 		rb: &updateRollback{d: d, shim: shim, previous: previous, target: target, clientArgs: clientArgs, wayBack: wayBack, add: add, res: res}}
 }
 
 // codexClientArgs wire Codex again, in the Codex home recorded.
 var codexClientArgs = []string{"client", "install", "--codex"}
+
+// vibeClientArgs wire Mistral Vibe again, in the Vibe home recorded.
+var vibeClientArgs = []string{"client", "install", "--vibe"}
 
 // plan asks the staged binary what it would do; nothing changes.
 func (a *applyRun) plan(ctx context.Context, staged string) error {
@@ -680,6 +691,9 @@ func (a *applyRun) plan(ctx context.Context, staged string) error {
 	}
 	if a.codexWired {
 		add("codex", "planned", "would run the new binary's "+strings.Join(codexClientArgs, " ")+" (plugins regenerated, codex plugin add for those that changed)")
+	}
+	if a.vibeWired {
+		add("vibe", "planned", "would run the new binary's "+strings.Join(vibeClientArgs, " ")+" (plugin regenerated in the Vibe home recorded)")
 	}
 	a.refreshScheduler(ctx, staged, true)
 	a.planIndex(ctx, staged)
@@ -830,6 +844,26 @@ func (a *applyRun) steps(ctx context.Context) error {
 			}
 		}
 
+		// 5c. Mistral Vibe's plugin: regenerated in the home recorded. A
+		// refusal (exit 10 or 2) wrote nothing — the plugin directory is
+		// refused before anything is written — so the rollback has nothing
+		// of Vibe's to put back; any other outcome may have written it.
+		if a.vibeWired {
+			_, err := runChild(ctx, target, vibeClientArgs...)
+			var ce *childError
+			refused := errors.As(err, &ce) && (ce.code == output.NeedsUser || ce.code == output.Usage)
+			if !refused {
+				a.rb.vibeTouched = true
+			}
+			if err != nil {
+				return failed("vibe", err)
+			}
+			add("vibe", "done", "the new binary's "+strings.Join(vibeClientArgs, " ")+": plugin regenerated")
+			if err := ctx.Err(); err != nil {
+				return failed("vibe", err)
+			}
+		}
+
 		// 6. The server, when the new binary pins another version than the
 		// one deployed: the new binary owns its pin, so it runs the upgrade
 		// (and its own rollback to the version deployed before).
@@ -870,9 +904,17 @@ func (a *applyRun) steps(ctx context.Context) error {
 }
 
 // restartHint is what loads the new plugins: Claude Code's reload, unless
-// Codex alone is wired (block 7, 0085 D1).
+// other tools are wired too (block 7, 0085 D1; block 9 for Vibe).
 func (a *applyRun) restartHint() string {
 	switch {
+	case a.vibeWired && a.codexWired && a.clientWired:
+		return "restart Claude Code (or /reload-plugins), Codex and Mistral Vibe to load their plugins"
+	case a.vibeWired && a.clientWired:
+		return "restart Claude Code (or /reload-plugins) and Mistral Vibe to load their plugins"
+	case a.vibeWired && a.codexWired:
+		return "restart Codex and Mistral Vibe to load their plugins"
+	case a.vibeWired:
+		return "restart Mistral Vibe to load its plugin"
 	case a.codexWired && a.clientWired:
 		return "restart Claude Code (or /reload-plugins) and Codex to load their plugins"
 	case a.codexWired:
@@ -1610,6 +1652,7 @@ type updateRollback struct {
 	wayBack          string   // the previous binary's client install, by hand
 	pluginTouched    bool
 	codexTouched     bool              // the new binary's client install --codex ran
+	vibeTouched      bool              // the new binary's client install --vibe may have written the plugin
 	serverTouched    bool              // the new binary's server upgrade ran
 	committed        bool              // past the commit point: never rolled back
 	saved            map[string][]byte // state.json and config.toml before the update (nil: absent)
@@ -1692,6 +1735,14 @@ func (r *updateRollback) run(ctx context.Context, cause error) error {
 		cancel()
 		if err != nil {
 			errs = append(errs, "the previous Codex plugins: "+err.Error())
+		}
+	}
+	if r.vibeTouched {
+		cctx, cancel := context.WithTimeout(base, 5*time.Minute)
+		_, err := runChild(cctx, r.previous, vibeClientArgs...)
+		cancel()
+		if err != nil {
+			errs = append(errs, "the previous Mistral Vibe plugin: "+err.Error())
 		}
 	}
 	if len(errs) > 0 {

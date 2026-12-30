@@ -216,7 +216,7 @@ func clientInstallVibe(ctx context.Context, flag string, plan bool) (clientInsta
 		add(s.Name, did(s.Changed), s.Detail)
 	}
 	if err != nil {
-		return res, installError(err, plan)
+		return res, vibeInstallError(err, plan)
 	}
 
 	// 5. The four approval keys, through the config editor (0104 D5).
@@ -260,6 +260,26 @@ func clientInstallVibe(ctx context.Context, flag string, plan bool) (clientInsta
 	schedulerStep(ctx, false, add)
 	bankStep(ctx, false, add)
 	return res, nil
+}
+
+// vibeInstallError maps a Vibe install failure to its exit code, as
+// installError does, but a Conflict that names the files the plugin
+// directory holds offers to remove exactly those (10, with the action):
+// nothing was written, and the user chooses. A Conflict that names none
+// (a foreign plugin directory) stays blocked, its text saying how.
+func vibeInstallError(err error, plan bool) error {
+	var ie *harness.InstallError
+	if errors.As(err, &ie) && ie.Stage == harness.Conflict && len(ie.Files) > 0 {
+		quoted := make([]string, 0, len(ie.Files))
+		for _, f := range ie.Files {
+			quoted = append(quoted, resumeQuote(f))
+		}
+		return &output.Error{Code: output.NeedsUser, Message: ie.Error(),
+			Actions: []output.Action{{Kind: "run_as_user", Cmd: "rm -- " + strings.Join(quoted, " "),
+				Why: "removes exactly the files named above, nothing else; then rerun backsight client install --vibe"}},
+			Resume: "backsight client install --vibe"}
+	}
+	return installError(err, plan)
 }
 
 // removeVibe removes backsight from the Vibe home dir: the plugin directory
