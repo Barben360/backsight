@@ -360,7 +360,7 @@ func forgetVibeHome(d paths.Dirs, home, dir, command string, rec *setup.Record) 
 	}); err != nil {
 		return err
 	}
-	if rec != nil && forgetVibeInRecord(d, rec, dir) {
+	if rec != nil && forgetVibeInRecord(rec, dir) {
 		return rec.Save(d.SetupFile())
 	}
 	return nil
@@ -382,7 +382,7 @@ func forgetVibe(d paths.Dirs, home, dir, command string) error {
 // surgically, and no flow records a "client install --vibe" run in
 // Undo.ConfigRuns (setup's vibe step does not wrap its subcommand in
 // withRuns — review round 1, MINOR 1).
-func forgetVibeInRecord(d paths.Dirs, rec *setup.Record, dir string) bool {
+func forgetVibeInRecord(rec *setup.Record, dir string) bool {
 	changed := false
 	var homes []string
 	for _, h := range rec.Undo.VibeHomes {
