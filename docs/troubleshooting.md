@@ -351,7 +351,7 @@ It does not check that Codex trusts the hooks: doctor's `codex-hooks` check does
 
 Symptoms, in Mistral Vibe: no `🧠 backsight` line when the session opens, no memories added to prompts, while the memory tools answer. `backsight doctor`'s `vibe-hooks` and `vibe-plugin` checks say which case it is ([the Vibe checks](#other-doctor-warnings)). Vibe asks no trust review, so the causes are:
 
-1. **The plugin is missing.** `<vibe home>/plugins/backsight/` should hold backsight's generated files (`plugin.json`, `hooks.toml`, `mcp.json`, the wrapper, `skills/`). If not, `backsight client install --vibe` generates them again.
+1. **The plugin is missing.** `<vibe home>/plugins/backsight/` should hold backsight's generated files (`plugin.json`, `ai.mistral.vibe/hooks.toml`, `mcp.json`, the `backsight-shim` wrapper, `skills/`). If not, `backsight client install --vibe` generates them again.
 2. **A session opened before setup or an update** pinned the old plugin set, or none: restart Vibe (sessions pin the plugin set they started with).
 3. **Another Vibe home.** backsight wired the Vibe home it recorded at install. A Vibe started with another `VIBE_HOME` does not have its plugin: run Vibe with the home backsight wired, or wire the other one with `--vibe-home <dir>` ([Mistral Vibe](vibe.md#install)).
 4. **The wrapper lost its exec bit.** `mcp.json` runs the plugin's `./` wrapper as a program; a restore or a sync can drop the bit while the contents stay identical, and the server then never starts. doctor's `vibe-drift` check names it; `backsight client install --vibe` repairs it.

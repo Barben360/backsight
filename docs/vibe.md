@@ -9,9 +9,9 @@ Setup generates one plugin in the Vibe home it wired, at `<vibe home>/plugins/ba
 | File | Holds |
 |---|---|
 | `plugin.json` | The manifest: backsight's name and author, and the `ai.mistral.vibe` extension Vibe loads. |
-| `hooks.toml` | The hooks (session start, each prompt, the tool calls, the subagents, the end of the turn, the session end). |
+| `ai.mistral.vibe/hooks.toml` | The hooks (session start, each prompt, the tool calls, the subagents, the end of the turn, the session end). |
 | `mcp.json` | The memory server, named `backsight`, with the four memory tools. |
-| the `./` wrapper | The script `mcp.json` runs: it execs backsight's shim, so the server does not depend on the launching environment's PATH. |
+| `backsight-shim` | The `./` wrapper `mcp.json` runs (`command`: `./backsight-shim`): it execs backsight's shim, so the server does not depend on the launching environment's PATH. |
 | `skills/` | The six skills ([below](#skills)). |
 
 With it, a Vibe session works as a Claude Code one ([daily use](daily-use.md)):
