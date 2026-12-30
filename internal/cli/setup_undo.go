@@ -259,10 +259,14 @@ func runSetupUndo(ctx context.Context, f setupFlags, force bool) (undoResult, er
 				return fail(name, err)
 			}
 			res.Kept = append(res.Kept, warnings...) // what is left for the user to remove by hand
-			if err := forgetVibe(d, home, dir, "setup --undo"); err != nil {
+			// The state entry, its queued past sessions and the setup record
+			// go too: nothing of this home is read now. forgetVibeHome, not
+			// forgetVibe alone, which left this home's queued backfill
+			// sessions for the tick to read and send (deep-review finding 1;
+			// client uninstall --vibe and uninstall already purge them).
+			if err := forgetVibeHome(d, home, dir, "setup --undo", rec); err != nil {
 				return fail(name, err)
 			}
-			rec.Undo.VibeHomes = without(rec.Undo.VibeHomes, dir)
 			save()
 			add(undoAction{Name: name, Status: "done", Detail: vibeRemovedDetail(detail)})
 			continue

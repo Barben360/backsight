@@ -428,9 +428,9 @@ func runBackfill(ctx context.Context, f *retain.Flusher, d paths.Dirs, cfg confi
 			res.Finished = true
 			return res, nil
 		}
-		if codexUnheld(home, st, b.Sessions[0]) {
-			// Codex unwired since it was queued (client uninstall --codex,
-			// or a run under way when it ran): never read, dropped.
+		if unheldQueued(home, st, b.Sessions[0]) {
+			// Codex or Vibe unwired since it was queued (client uninstall,
+			// setup --undo, or a run under way when it ran): never read, dropped.
 			path := b.Sessions[0]
 			if err := backfillUpdate(d, f, func(s *state.State) {
 				if s.Backfill != nil && len(s.Backfill.Sessions) > 0 && s.Backfill.Sessions[0] == path {
@@ -615,7 +615,7 @@ func dropSettled(d paths.Dirs) (int, error) {
 		allNotes := true
 		unheld := 0
 		for _, p := range b.Sessions {
-			if codexUnheld(home, *s, p) { // Codex unwired since: out of the queue and its total
+			if unheldQueued(home, *s, p) { // Codex or Vibe unwired since: out of the queue and its total
 				unheld++
 				continue
 			}
@@ -650,6 +650,25 @@ func codexUnheld(home string, st state.State, path string) bool {
 	}
 	dir, ok := codexWired(home, st)
 	return !ok || !underDir(codex.Locate(harness.Env{Home: home, Profile: dir}).Conversations, path)
+}
+
+// vibeUnheld: path is a Vibe conversation that no wired Vibe home holds
+// (Vibe unwired since it was queued, its record removed): it is never
+// read, as nothing of an unwired Vibe home is (codexUnheld, for Vibe).
+func vibeUnheld(home string, st state.State, path string) bool {
+	if retain.HarnessOf(conversationReaders(), path).ID() != harnessid.Vibe {
+		return false
+	}
+	dir, ok := vibeWired(home, st)
+	return !ok || !underDir(vibe.Locate(harness.Env{Home: home, Profile: dir}).Conversations, path)
+}
+
+// unheldQueued: path is a queued conversation of a tool home no longer
+// wired (Codex or Vibe unwired since it was queued): it is never read, as
+// nothing of an unwired home is. Claude Code's transcripts have no home to
+// unwire and are always read.
+func unheldQueued(home string, st state.State, path string) bool {
+	return codexUnheld(home, st, path) || vibeUnheld(home, st, path)
 }
 
 // underDir: path is dir or inside it.
