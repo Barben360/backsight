@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -222,7 +223,7 @@ func TestVibePostToolUseJournalsShows(t *testing.T) {
 		t.Errorf("post-tool-use answered: %s", out)
 	}
 	st, _ := sessions(home).Load("s1")
-	if !slicesContains(st.Seen, id) {
+	if !slices.Contains(st.Seen, id) {
 		t.Errorf("the show was not journaled: seen %v", st.Seen)
 	}
 	if !st.TurnSearched {
@@ -271,7 +272,7 @@ func TestVibePostToolUseSkipsAFailedCall(t *testing.T) {
 		t.Errorf("post-tool-use answered: %s", out)
 	}
 	st, _ = sessions(home).Load("s1")
-	if !st.TurnSearched || !slicesContains(st.Seen, id) {
+	if !st.TurnSearched || !slices.Contains(st.Seen, id) {
 		t.Errorf("the success control did not journal: searched %v seen %v", st.TurnSearched, st.Seen)
 	}
 }
@@ -352,15 +353,6 @@ func TestVibeStopReadsTheResponseText(t *testing.T) {
 	if st.LastAssistant != "Billing keeps PostgreSQL 16." {
 		t.Errorf("last assistant %q", st.LastAssistant)
 	}
-}
-
-func slicesContains(s []string, v string) bool {
-	for _, x := range s {
-		if x == v {
-			return true
-		}
-	}
-	return false
 }
 
 // A fork is a main session, not a subagent (block 6, source-verified: the
@@ -480,7 +472,7 @@ func TestVibeChildSearchIsNotTheMainThreads(t *testing.T) {
 	}
 	vibeFire(t, harness.EventPostToolUse, search(childID, "1da1eefb-ae6d-8504-aa5b-51a30828f0b7"))
 	st, _ := sessions(home).Load(childID)
-	if slicesContains(st.Seen, id) {
+	if slices.Contains(st.Seen, id) {
 		t.Errorf("a child's search marked the seen set: %v", st.Seen)
 	}
 	if st.TurnSearched {
@@ -489,7 +481,7 @@ func TestVibeChildSearchIsNotTheMainThreads(t *testing.T) {
 	// The control: the main session's same call marks both.
 	vibeFire(t, harness.EventPostToolUse, search("s1", nil))
 	mst, _ := sessions(home).Load("s1")
-	if !slicesContains(mst.Seen, id) || !mst.TurnSearched {
+	if !slices.Contains(mst.Seen, id) || !mst.TurnSearched {
 		t.Errorf("the main session's search marked nothing: seen %v searched %v", mst.Seen, mst.TurnSearched)
 	}
 }
