@@ -230,6 +230,92 @@ func TestVibePostToolUseJournalsShows(t *testing.T) {
 	}
 }
 
+// Vibe fires both post_tool rows on every matching call (its hooks.toml
+// cannot filter on tool_status), so the handler filters on the payload:
+// a failed call journals nothing and sets no searched flag — the gate
+// must not let a question through on a search that never returned. The
+// recorded failure payload (hooks/post_tool.failure.json) is the
+// fixture; the same call with status success is the control.
+func TestVibePostToolUseSkipsAFailedCall(t *testing.T) {
+	home := hookHome(t)
+	const id = "0b4c2a52-1111-2222-3333-444455556666"
+	payload := map[string]any{
+		"session_id":        "s1",
+		"parent_session_id": nil,
+		"cwd":               filepath.Join(home, "billing"),
+		"hook_event_name":   "post_tool",
+		"tool_name":         "mcp_backsight.memory_search",
+		"tool_call_id":      "typescript:3:call_fake_ts:0:tool:0",
+		"tool_input":        map[string]any{"queries": []any{"billing"}},
+		"tool_status":       "failure",
+		"tool_output":       nil,
+		"tool_output_text":  "The provided tool call failed",
+		"tool_error":        "The provided tool call failed",
+		"duration_ms":       376,
+	}
+	if out := vibeFire(t, harness.EventPostToolUse, payload); out != nil {
+		t.Errorf("post-tool-use answered: %s", out)
+	}
+	st, _ := sessions(home).Load("s1")
+	if st.TurnSearched {
+		t.Error("a failed call set the gate's searched flag")
+	}
+	if len(st.Seen) != 0 || len(st.Stored) != 0 {
+		t.Errorf("a failed call journaled: seen %v stored %v", st.Seen, st.Stored)
+	}
+	// The control: the same call with status success journals.
+	payload["tool_status"] = "success"
+	payload["tool_output_text"] = "1. Billing keeps PostgreSQL 16 (" + id + ")"
+	payload["tool_error"] = nil
+	if out := vibeFire(t, harness.EventPostToolUse, payload); out != nil {
+		t.Errorf("post-tool-use answered: %s", out)
+	}
+	st, _ = sessions(home).Load("s1")
+	if !st.TurnSearched || !slicesContains(st.Seen, id) {
+		t.Errorf("the success control did not journal: searched %v seen %v", st.TurnSearched, st.Seen)
+	}
+}
+
+// The failure row fires on successes too on Vibe (same schema limit), so
+// its handler filters on the payload as well. Every other field here says
+// failure (a long error text) and only tool_status says success: the
+// status field alone must stop the handler — no pitfall search, not even
+// the handler's telemetry. Fired with a non-backsight tool so the
+// own_tool skip cannot mask the guard; the same payload with status
+// failure is the control.
+func TestVibeFailureHandlerSkipsANonFailureCall(t *testing.T) {
+	home := hookHome(t)
+	failureOn(t, home)
+	recallAnswer = hits(0.95)
+	recallQueries = nil
+	payload := map[string]any{
+		"session_id":       "s1",
+		"cwd":              filepath.Join(home, "billing"),
+		"hook_event_name":  "post_tool",
+		"tool_name":        "Bash",
+		"tool_call_id":     "typescript:3:call_fake_ts:0:tool:0",
+		"tool_input":       map[string]any{"command": "npm test"},
+		"tool_status":      "success",
+		"tool_output_text": npmError,
+		"tool_error":       npmError,
+	}
+	if out := vibeFire(t, harness.EventPostToolUseFailure, payload); out != nil {
+		t.Errorf("the failure handler answered a success: %s", out)
+	}
+	if len(recallQueries) != 0 {
+		t.Errorf("a success payload reached the pitfall search: %v", recallQueries)
+	}
+	if tel := telemetryText(t, home); strings.Contains(tel, "failure_recall") {
+		t.Errorf("the failure handler ran on a success payload:\n%s", tel)
+	}
+	// The control: the same call with status failure searches.
+	payload["tool_status"] = "failure"
+	vibeFire(t, harness.EventPostToolUseFailure, payload)
+	if len(recallQueries) == 0 {
+		t.Error("the failure control did not search")
+	}
+}
+
 // Both memory tool name forms match (Claude Code's and Codex's
 // mcp__backsight__memory_*, Vibe's mcp_backsight.memory_*).
 func TestMemoryToolNameForms(t *testing.T) {
