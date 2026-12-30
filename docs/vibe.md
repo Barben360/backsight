@@ -20,7 +20,7 @@ With it, a Vibe session works as a Claude Code one ([daily use](daily-use.md)):
 - **On each prompt**, up to 3 relevant memories (5 when the extra ones are confidently relevant), the reminder, the nudge and the save prompt. A subagent's task gets no recall: its start already gave it a short guide and the top of the briefing.
 - **The memory tools** `memory_search`, `memory_read`, `memory_store` and `memory_credit`. Vibe names a server's tools `mcp_<server>.<tool>`, so they are `mcp_backsight.memory_search` and so on, and it exposes them to the model inside its `run_typescript` tool, as `tools.mcp_backsight.<tool>`: the model finds them with its tool search and calls them there. Each call carries its session in a `_backsight_session` argument the pre-tool hook injects into the call's arguments ([how Vibe differs](#how-mistral-vibe-differs-from-claude-code)).
 - **The end-of-turn check**: a turn that showed memories and ends without `memory_credit` is held once — the hook's deny answers the reason as a user message and the turn continues — then ends undeclared, as in Claude Code.
-- **Subagents**: a short guide and the top of the briefing when one starts, its final report kept as a note when it ends.
+- **Subagents**: a short guide and the top of the briefing when one starts, and its searches journaled under its own session. Its final report is not kept as a note yet and its end-of-turn check does not run yet — one design item, pending.
 - **Your sessions**, sent to the memory as Claude Code's are ([what is recorded](#what-is-recorded)) — headless ones included ([headless Mistral Vibe](#headless-mistral-vibe)).
 
 The plugin comes from the same source as the Claude Code plugin and Codex's, so a Vibe session gets the same texts, adapted to Vibe's words: skills invoked `/backsight:<name>`, `AGENTS.md` where Claude Code has `CLAUDE.md`.
@@ -101,7 +101,7 @@ A subagent's thread becomes its report. The documents sent are tagged `harness:v
 
 ## Headless Mistral Vibe
 
-Vibe run without a person at the keyboard — `vibe -p`, a script, another agent's tool — **is recorded**, unlike headless Codex: Vibe persists no entrypoint signal, so backsight cannot tell a headless session from an interactive one and records every session as interactive (turns sent, subagent reports kept, end-of-turn check run). Recall works in them too. There is no `privacy.skip_entrypoints` pattern for Vibe: that key lists the front ends a *Codex* thread was started from, and Vibe's sessions carry no such front end.
+Vibe run without a person at the keyboard — `vibe -p`, a script, another agent's tool — **is recorded**, unlike headless Codex: Vibe persists no entrypoint signal, so backsight cannot tell a headless session from an interactive one and records every session as interactive (turns sent; a subagent's final report and end-of-turn check are not kept yet, one design item pending). Recall works in them too. There is no `privacy.skip_entrypoints` pattern for Vibe: that key lists the front ends a *Codex* thread was started from, and Vibe's sessions carry no such front end.
 
 ## How Mistral Vibe differs from Claude Code
 
@@ -112,7 +112,7 @@ Vibe run without a person at the keyboard — `vibe -p`, a script, another agent
 | Text a hook adds | As written | Cut at 100,000 bytes per hook, at a line's end |
 | Before a question | The gate on `AskUserQuestion` | The same gate on Vibe's question tool (`ui.ask_user_question`), which the local runtime disables by default: the gate may never fire |
 | The memory tools' session | The environment | A `_backsight_session` argument the pre-tool hook injects into each call; the server reads it from there and refuses a call that names none |
-| Pitfalls after a failed tool call (`recall.failure_pitfalls`) | Available | Available: Vibe reports a failed call to the post-tool hook |
+| Pitfalls after a failed tool call (`recall.failure_pitfalls`) | Available | Not wired yet: Vibe reports a failed call in the post-tool payload (`tool_status`), but the wired row matches only backsight's own tools, which the handler skips |
 | Tool permissions | A permission rule setup adds | Four `[tools.backsight_*]` keys setup writes ([approvals](#approvals)) |
 | Hook trust | None to give | None to give ([no trust review](#no-trust-review-to-give)) |
 | Headless runs | Not recorded by default | Recorded ([headless Mistral Vibe](#headless-mistral-vibe)) |
