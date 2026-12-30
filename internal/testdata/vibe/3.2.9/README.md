@@ -51,8 +51,8 @@ itself sets `edit`/`write_file` to `always`, which is why
   `--approval-policy` on the command line — the template's own policy line is
   not what a run used.
 - `config-keys.toml` — **template**: the same plus `[tools.backsight_<tool>]
-  permission = "always"` for the four real tools (line-exact: this file is
-  `config-base.toml` plus exactly those four tables).
+  permission = "always"` for the four real tools (this file is
+  `config-base.toml` plus those four tables and one blank line).
 - `effective-<cell>.json` — the four approval cells' **effective configs**
   (verbatim subsets of each run's `export.json`): what policy and `[tools.*]`
   keys the run actually ran with.
@@ -70,7 +70,8 @@ itself sets `edit`/`write_file` to `always`, which is why
 
 The spike harness scripts as run (`fake_model.py`, `probe_mcp.py`, `run.sh`,
 `collect.sh`, `matrix.sh`, `tap.sh`, `deny-once.sh`) — see `harness/README.md`.
-`matrix.sh` is the exact invocation list of the 20 runs; `run.sh` shows the
+`matrix.sh` is the exact invocation list of the runs (20 `collect.sh` runs
+plus the manual `resume` — 21 entries in `runs.json`); `run.sh` shows the
 per-run environment scrub, policy mutation and `--approval-policy` flag.
 
 ## hooks/ — payloads received on stdin (verbatim)

@@ -37,6 +37,7 @@ Config templates live in `../config/` (`config-base.toml`, `config-keys.toml`,
 `../hooks/answers/inject_session.py`.
 
 Note: the scripts are verbatim as run — `matrix.sh` names the last two runs
-`share1`/`share2`; they are `proc1`/`proc2` in `runs.json` (renamed after
-review: the names implied a pool-sharing test, which these two separate CLI
-runs are not).
+`share1`/`share2` (and its line-47 comment still reads "process sharing
+evidence"); they are `proc1`/`proc2` in `runs.json` (renamed after review:
+the names implied a pool-sharing test, which these two separate CLI runs are
+not).
