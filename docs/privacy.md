@@ -4,7 +4,7 @@ What backsight stores, where it goes, and how to keep things out of memory. Word
 
 ## What is stored
 
-- **Your sessions**: the text of your prompts and Claude's replies, with one line per tool call (`Edit src/main.go`, for example). Tool results, thinking and file contents Claude read are not sent. The same for Codex sessions, read from Codex's history in the Codex home backsight wired, and only once you wired it ([Codex](codex.md#what-is-recorded)).
+- **Your sessions**: the text of your prompts and Claude's replies, with one line per tool call (`Edit src/main.go`, for example). Tool results, thinking and file contents Claude read are not sent. The same for Codex sessions, read from Codex's history in the Codex home backsight wired, and for Mistral Vibe sessions, read from Vibe's session store in the Vibe home backsight wired, each only once you wired it ([Codex](codex.md#what-is-recorded), [Mistral Vibe](vibe.md#what-is-recorded)).
 - **Subagent reports**: the final message of each subagent Claude starts, cut at 4,000 characters; a report under `hooks.subagent_report_min_chars` characters (400 by default) with no URL, no issue or pull request reference and no commit hash is not sent.
 - **Facts Claude stores** with `memory_store`, and those you store with `backsight store` or `/backsight:remember`.
 

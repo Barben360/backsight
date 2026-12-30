@@ -252,7 +252,7 @@ See [privacy.md](privacy.md) for the other opt-outs. In a shell inside Codex, or
 
 ## Importing past sessions
 
-Setup offers to import the sessions Claude Code still keeps ([backfill](glossary.md#backfill)), and Codex's with Codex wired (`--tools` picks one tool: [Codex](codex.md#past-codex-sessions)). You can also run it later:
+Setup offers to import the sessions Claude Code still keeps ([backfill](glossary.md#backfill)), and Codex's and Mistral Vibe's with each wired (`--tools` picks one tool: [Codex](codex.md#past-codex-sessions), [Mistral Vibe](vibe.md#past-vibe-sessions)). You can also run it later:
 
 ```sh
 backsight retain backfill --plan
@@ -274,7 +274,7 @@ To import a queue setup left to `jobs tick` in one go rather than three sessions
 ## Seeing what memory does
 
 - `backsight why` shows the last memories the hooks injected, with their scores and the rule that let them through.
-- `backsight stats` shows the last 7 days: recalls, searches, citations, which memories Claude reported using, wrong or outdated, what those reports retired, how often the ranking by use changed which memories a prompt or a search showed, extraction cost (`backsight stats 30` for 30 days). With Codex wired too, it adds a `By tool` line, and `--client codex` counts one tool alone ([Codex](codex.md#both-tools-on-one-memory)).
+- `backsight stats` shows the last 7 days: recalls, searches, citations, which memories Claude reported using, wrong or outdated, what those reports retired, how often the ranking by use changed which memories a prompt or a search showed, extraction cost (`backsight stats 30` for 30 days). With activity from more than one tool, it adds a `By tool` line naming each, and `--client <tool>` counts one tool alone ([Codex](codex.md#all-three-tools-on-one-memory)).
 - `backsight feedback log --id <id>` shows the timeline of one memory: each time it was shown to Claude, where and at which rank, each time Claude reported using it, and how each showing was settled (credited, a confident miss when it was near the top and unused, or unknown when the turn ended without a report), then its counts. `--session <id>` shows a whole session instead (its first 8 characters are enough).
 - `backsight doctor` checks the whole install.
 

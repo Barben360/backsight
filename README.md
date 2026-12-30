@@ -76,7 +76,7 @@ Coding agents can be given a memory in several ways. Compared on 2026-11-12 from
 | [claude-mem](https://github.com/thedotmack/claude-mem) | Automatically: hooks and an LLM observer | Keyword (SQLite FTS5), optional semantic (Chroma) | No merging or contradiction handling documented | Recent observations at session start, search on demand | No (SQLite) |
 | backsight, on Hindsight | Automatically: the server extracts facts when a session ends | By meaning, by keyword, through linked entities and by date, then reranked and adjusted by what helped before | Continuously: duplicates merged, contradictions kept as history, facts retired with their sources | A briefing at session start, up to 3 memories per prompt (5 when confidently relevant, a long one shortened to a headline), search on demand | A copy, with `backsight export` (PostgreSQL) |
 
-What sets backsight apart: memory you never have to write, found by meaning (searching "authentication" finds the note about an "expired token"), shared across all your projects and between Claude Code and Codex, and a [record of which memories helped](#how-memory-learns-what-helps) that shapes the next recall. Its defaults come from measuring what recall brought up on real sessions.
+What sets backsight apart: memory you never have to write, found by meaning (searching "authentication" finds the note about an "expired token"), shared across all your projects and between Claude Code, Codex and Mistral Vibe, and a [record of which memories helped](#how-memory-learns-what-helps) that shapes the next recall. Its defaults come from measuring what recall brought up on real sessions.
 
 Where it is behind:
 
@@ -128,7 +128,7 @@ A session and the memory, step by step. The green part runs on your machines and
 ```mermaid
 sequenceDiagram
     actor You
-    participant CC as Claude Code or Codex
+    participant CC as Claude Code, Codex or Mistral Vibe
     participant BS as backsight
     participant HS as Hindsight server (yours)
     participant LLM as LLM provider
@@ -210,7 +210,7 @@ How these figures are made, so you can redo them for your use:
 
 Long sessions cost more, short ones less. Importing your past sessions (backfill) is a one-off at about the same price per session: setup shows its estimate and a spending cap before you accept. `backsight stats` shows the tokens actually spent, and their cost once the model's price is known ([configuration.md](docs/configuration.md#llm-the-model-that-extracts-memories)).
 
-Your Claude Code or Codex usage does not change, except that memories take a little of the agent's context: at most 3,000 to 4,000 tokens per session ([how-it-works.md](docs/how-it-works.md#time-and-context-it-costs)).
+Your Claude Code, Codex or Mistral Vibe usage does not change, except that memories take a little of the agent's context: at most 3,000 to 4,000 tokens per session ([how-it-works.md](docs/how-it-works.md#time-and-context-it-costs)).
 
 ## Before you start
 
@@ -309,7 +309,7 @@ Details, with each provider's terms and where it keeps data: [docs/privacy.md](d
 
 ## Daily use
 
-You mostly use Claude Code or Codex as before. Commands you may need:
+You mostly use Claude Code, Codex or Mistral Vibe as before. Commands you may need:
 
 | Command | Use |
 |---|---|

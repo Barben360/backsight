@@ -203,13 +203,13 @@ The old server and its data are left running and untouched: stop it yourself onc
 
 ## A server-only host
 
-A machine that only holds the shared memory for your other PCs, a home server or a NAS for example, needs Docker and an LLM provider, not Claude Code or Codex:
+A machine that only holds the shared memory for your other PCs, a home server or a NAS for example, needs Docker and an LLM provider, not Claude Code, Codex or Mistral Vibe:
 
 ```sh
 backsight setup --role server
 ```
 
-Setup writes `role = "server"` under `[server]` in `config.toml`, installs the server, the documentation bank and the scheduler entries, and skips what wires Claude Code or Codex: its pre-flight does not look for the `claude` or `codex` command, it skips the questions about the tools, retention, the briefing refresh, an older Hindsight install, backfill and imports, and its `client`, `retention`, `codex`, `verify`, `reference`, `backfill`, `import`, `codex_import` and `codex_memories` steps read `skipped: server-only host`. Both scheduled jobs are installed: `jobs maintain` makes the daily backup, and `jobs tick` starts the server again once its private address is back after a reboot. `backsight doctor` reports the checks that look at Claude Code as `not a client: server-only host`. `backsight setup --undo` reverses what setup did there.
+Setup writes `role = "server"` under `[server]` in `config.toml`, installs the server, the documentation bank and the scheduler entries, and skips what wires Claude Code, Codex or Mistral Vibe: its pre-flight does not look for the `claude`, `codex` or `vibe` command, it skips the questions about the tools, retention, the briefing refresh, an older Hindsight install, backfill and imports, and its `client`, `retention`, `codex`, `vibe`, `verify`, `reference`, `backfill`, `import`, `codex_import` and `codex_memories` steps read `skipped: server-only host`. Both scheduled jobs are installed: `jobs maintain` makes the daily backup, and `jobs tick` starts the server again once its private address is back after a reboot. `backsight doctor` reports the checks that look at Claude Code as `not a client: server-only host`. `backsight setup --undo` reverses what setup did there.
 
 Then open the server to your other PCs with `backsight server expose --private <address>` (a tailnet address keeps the API key encrypted), which hands out the connection token they join with; `backsight server token` writes it again. The token holds the API key: carry it to the other PC yourself. Joining, offline laptops and a lost laptop: [several-pcs.md](several-pcs.md).
 
@@ -223,4 +223,4 @@ On a machine already set up for Claude Code (`role = "both"`, the default), `--r
 backsight setup --undo
 ```
 
-This reverses what setup changed: Claude Code's files (from the copies setup kept), the scheduler entries, the plugin, Codex's plugins and its memories setting ([Codex](codex.md#uninstall-and-undo)), the server it started, and any old integration it unwired. Config, secrets and the memory database are kept. Add `--plan` to see the list first. To remove backsight completely, see [uninstall.md](uninstall.md).
+This reverses what setup changed: Claude Code's files (from the copies setup kept), the scheduler entries, the plugin, Codex's plugins and its memories setting ([Codex](codex.md#uninstall-and-undo)), Mistral Vibe's plugin and its approval keys ([Mistral Vibe](vibe.md#uninstall-and-undo)), the server it started, and any old integration it unwired. Config, secrets and the memory database are kept. Add `--plan` to see the list first. To remove backsight completely, see [uninstall.md](uninstall.md).
