@@ -75,7 +75,7 @@ Observed behaviors (each backed by a fixture):
 - Root `$VIBE_HOME/logs/session` (`session_logging.save_dir`); current writer layout `unified/<session_id>/` — **shipped whole** in `session/` (20 entries: 19 store files + `layout.txt`): `CURRENT`, `meta.json`, `journal/<seq>.jsonl` (hash-chained recovery records: `command_reserved`, `core_input`, `action_intent`, `action_result`, `projection_delta`, `receipt_succeeded`, …), `generations/<n>/{checkpoint,runtime-state,projection-state,manifest}.json`, `chunks/<sha256>.json` (content-addressed transcript chunks), `listing-summary.json` (observed: `session/layout.txt` and the folder itself; source: `LH/vibe/_storage.py`, `vibe/app_server/_session_data_store.py`). Store format `mistral.vibe.unified-session-store/v1` minor 10 written; the append-only log layout (minor 12) is read-only in this build (source: `_storage.py:155-186`).
 - `core_input` records carry `checkpoint_capabilities`: hook bindings, tool groups (§5), agent types, skills, and `checkpoint_system_instructions` (the host-composed prompt layer, §1) (observed: `session/journal/`).
 - **No headless/entrypoint field exists in the persisted metadata** (source: `SessionMetadataV1`, `LH/vibe/_storage.py:1016-1046`, and `class SessionMetadata` at `vibe/core/types.py:133`; the shipped `session/meta.json` and `listing-summary.json` show the actual field sets). What **is** persisted, noted for #513: `listing-summary.json`'s `entry.metadata` carries `agent_name`, `approval_policy`, `active_model`, `cwd`, `root_session_id`, `parent_session_id` and `subagent_spawn_key` (observed: `session/listing-summary.json`; the basic session's `agent_name` is `auto-approve` — policy names are written into `agent_name`). None of these is a headless/entrypoint signal. The connection-level `ClientInfo.entrypoint` (`cli`/`acp`/`desktop`/`vscode`/`programmatic`/`unknown`) and the session-create `headless` flag are transient protocol fields (source: `vibe/utils/__init__.py:8-10`, `vibe/app_server/protocol.py:524`). The only in-store trace of a headless run is the **system-prompt wording** ("…after this headless run completes…") inside the recorded instructions (observed: `session/journal/`) — fragile, not a flag. **`privacy.skip_entrypoints` has no reliable store-side signal on 3.2.9** — ruled in 0104 D7 (record as interactive; follow-up #513).
-- Resume appends to the same folder (§4); fork writes a new folder with parent links (source); subagent folders sit beside the root's, listed in the root's `meta.json` `child_sessions` (source: `vibe/core/types.py:158`).
+- Resume appends to the same folder (§4); fork writes a new folder with parent links (source); subagent folders sit beside the root's — **corrected in block 6 (observed, b4-sub): the root's `meta.json` `child_sessions` stays `[]` even after a spawn, a child is found through its own `listing-summary.json` `parent_session_id`, and a child folder carries no `meta.json`** (the source claim, `vibe/core/types.py:158`, does not hold on 3.2.9; see the block-6 addendum).
 - `--output-dir <dir>` writes `export.json` (effective config, outcome, usage) plus a copy of the session folder on every exit (observed throughout — the per-run effective configs `config/effective-*.json` and `model/effective-config-basic.json` come from these exports; source: CLI help) — a possible supported read path for backsight, to weigh in block 6 against parsing the store directly.
 
 ## 9. Plugins, skills, rule files
@@ -162,13 +162,54 @@ New observations, each marked observed (run `b4-*` of
 7. **Hook env** (observed): no pid variable reaches a Vibe hook (`VIBE_HOME`,
    `VIBE_APP_SERVER_BIN`, `VIBE_AUTH_MECHANISM` only).
 
+## Block 6 addendum (2026-12-30, issue #508) — the read path settled, same stock wheel
+
+1. **The content stream is the projection timeline** (settled with the
+   b6-* fixtures): `CURRENT` → `generations/<n>/manifest.json` →
+   `projection_state.chunks[]`; the manifest names **bare digests**, the
+   files are `<digest>.json` / `<digest>.json.gz` (gzip from minor 11,
+   named by the digest of the uncompressed bytes, `_storage.py`'s
+   `_CHUNK_FILE_PATTERN`). Minors 10 and 11 read; 12 (the append-only log
+   layout, `_LOG_LAYOUT_MINOR`) refused — never misread.
+2. **Projection entries** (observed, the b3-callruled / b4-sub / b4-huge
+   stores): `type:"message"` role user carries only the user's own text
+   (hook context lives in separate `notice` entries and in checkpoint
+   parts marked `_meta.vibe.hookContext` / `vibe.injected` —
+   `_projection.py:143`'s `INJECTED_META_KEY`); role assistant carries
+   `outcome.type` ("committed" / "discarded", `_projection.py:1362,1534`);
+   `type:"effect"` with `detail.kind:"tool"` carries `toolName`, `input`
+   and a top-level `toolCallId` (e.g. `typescript:3:call_fake_ts:0:tool:0`),
+   the answer in `state.output`. `createdAt` is ms epoch on every entry.
+3. **Child folders** (observed, b4-sub): no `meta.json`; identity in
+   `listing-summary.json` `entry.metadata` (`parent_session_id`,
+   `root_session_id`, `subagent_spawn_key`, `subagent_template_digest`,
+   `agent_name: null`); the root's `meta.json` `child_sessions` stays `[]`
+   even after the spawn (§8 corrected above). Child session ids are
+   `child-<24 hex>` (source: `_subagents/_operations.py`'s
+   `child_session_id`); root and fork ids are UUID-shaped
+   (`_session_id.py`'s `generate_session_id`).
+4. **A fork's metadata carries `parent_session_id` = its source** (source:
+   `_host.py`'s fork path, `SessionMetadataV1(...,
+   parent_session_id=source_session_id, ...)`; §4 recorded it) — so a
+   fork's hook payloads name a parent session, and the wheel's own
+   subagent discriminator is `main_session` (read from the metadata's
+   `subagent_spawn_key`, `_host.py:4511`, `_local_actions.py:894-896`),
+   which is not in the payload. Block 6's handler guard therefore keys on
+   the child- prefix, not the parent field (0104's block-6 notes).
+5. **No fork drive exists outside the app-server**: no CLI flag or slash
+   command; only `app_server/session/fork` (`_host.py:1978`,
+   `session_api/app_server/session/procedures/session.py:455`). The fork
+   fixture row is source-only (options offered on #508: drive the
+   app-server later, block 10's live proof, or the author rules
+   source-only).
+
 ## Open problems for the decision (0104)
 
 1. **Session identity for the memory server** — solved on 3.2.9 by hook-injected `tool_input` (§5), with the threat model restated in 0104 D4 (best-effort attribution, not a security boundary; **ruled by the author 2026-12-29**); the clean fix is upstream (session `_meta` on stdio calls, as Codex has; follow-up in #513 task 4).
 2. **Headless filtering** — ruled in 0104 D7 (record as interactive); #513 tracks a reliable signal.
-3. **The transcript read path** for block 6 — parse the unified store (now shipped whole in `session/`) vs the `--output-dir` export vs an app-server client; to be settled with fixtures in block 6.
+3. **The transcript read path** for block 6 — **settled in block 6** (addendum above): the unified store read directly, the projection timeline as the content stream; minors 10/11 read, 12 refused.
 4. **The question gate** — target tool disabled by default in the local runtime (§7).
-5. **Subagent payloads** — recorded in block 4 (addendum above); the report/end-of-turn mechanics remain for block 6's read path.
+5. **Subagent payloads** — recorded in block 4 (addendum above); block 6 re-keyed the AgentID-keyed mechanics to the child session id and fixed the fork guard (0104's block-6 notes); the report/end-of-turn mechanics remain one design item, pending author sign-off.
 
 ## To confirm with a real model (the author)
 

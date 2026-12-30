@@ -236,6 +236,9 @@ and the fixtures named below). Items that amend ruled text are marked
     payloads never populate `AgentID`): `postToolUse`'s
     `subagent := h.in.AgentID != ""` flag, `subagentStarted`/`subagentStopped`
     (the `Subagents`/`SubagentFrom` maps), and the subagent telemetry fields.
+    **Done in block 6** — see the block-6 implementation notes below (the
+    child-session key replaces agent_id; the fork guard amendment and the
+    remaining design item are pending author sign-off).
 
 ## Block 5 implementation notes (2026-12-30, issue #507)
 
@@ -306,6 +309,125 @@ that touch ruled text are marked **pending author sign-off**.
   where it must); `TestShellSessionIgnoresVibesMarker` (a Vibe shell's
   constant `VIBE_SESSION=1` — a valid id's shape — names no session;
   the shell UX that surfaces the id is block 7's, D4).
+
+## Block 6 implementation notes (2026-12-30, issue #508)
+
+Two commitments landed: the read path (D6, settled with the b6-* fixtures)
+and the subagent mechanics the known edges deferred to this block. Items
+that touch ruled text are marked **pending author sign-off**.
+
+- **The read path is the unified store read directly** — not the
+  `--output-dir` export (a copy written on exit behind a flag the user must
+  pass) and not an app-server client. The content stream (the Conversations
+  contract: every offset an offset into the stream, never into a file) is
+  the current generation's **projection timeline**: `CURRENT` →
+  `generations/<n>/manifest.json` → `projection_state.chunks[]`, each chunk
+  a JSON array of entries, the stream those entries in manifest order, one
+  compacted JSON object per line. The manifest names **bare digests**; the
+  files are `<digest>.json` or `<digest>.json.gz` (gzip from minor 11,
+  named by the digest of the uncompressed bytes), decompressed capped at
+  `vibeStreamMax` = 1 GiB, as Codex caps a rollout at `rolloutMax`. Minors
+  10 (what 3.2.9 writes) and 11 are read; **minor 12 (the append-only log
+  layout, `_storage.py`'s `_LOG_LAYOUT_MINOR`) is refused** — D6 rules
+  refusing unknown minors rather than misreading, and reading 12 is the
+  author's to rule later (flagged on #508).
+- **The projection carries the attribution contract** (scope row 4):
+  `type:"message"` role user — the user's own text only; the context hooks
+  added lives in separate `notice` entries and in checkpoint parts marked
+  `_meta.vibe.hookContext` / `vibe.injected`, which `joinVibeText` skips
+  (verified on the b4-huge store: the user message holds one part, the
+  prompt; 200 KB of hook context in notices, counted never turned). Role
+  assistant reads as a reply only when its `outcome.type` is "committed"
+  (discarded ones skipped); `type:"effect"` with `detail.kind:"tool"`
+  reads as one action with its name and input, its id preferring the
+  entry's `toolCallId` (the id the hook payloads carry — block 5's
+  correlation), the answer in `state.output` never read. Notices count as
+  unknown, bad JSON as bad lines, unknown types counted — never fatal
+  (doctor's row). Timestamps from `createdAt` (ms epoch), the cwd from
+  `meta.json`'s `environment.working_directory`, `Record.UUID` a
+  UUID-shaped sha256 of the compacted line; `Size` cached by CURRENT's
+  size+mtime.
+- **Findings that correct C15** (addendum there): the root's `meta.json`
+  `child_sessions` stays **empty even after a spawn** (observed, b4-sub) —
+  children are found through their own `listing-summary.json`
+  `parent_session_id`, which is what `Subagents(path)` reads; a child
+  folder carries **no `meta.json`** (its identity lives in
+  listing-summary: `parent_session_id`, `root_session_id`,
+  `subagent_spawn_key`, `subagent_template_digest`); a fork's metadata
+  carries `parent_session_id` = its source (source; C15 §4 recorded it) —
+  see the subagent items below. `AgentType` returns "" (no agent-type
+  field is persisted; known edge, flagged on #508). The **fork row is
+  source-only**: no CLI flag or slash command drives a fork, only
+  `app_server/session/fork` (`_host.py:1978`) — options offered on #508
+  (drive the app-server later, block 10's live proof, or the author rules
+  source-only); no synthetic fork folder was fabricated.
+- **Fixtures** (`internal/testdata/vibe/3.2.9/`, index entries appended
+  line-preserving, originals verified byte-identical): `session-resume/`
+  (the whole b6-resume store, two turns one folder — resume continues the
+  same document, pinned), `session-toolcall/` (the whole b3-callruled
+  store — the memory_search call reads as one action correlated by
+  toolCallId, the eight hook notices counted), `session-sub/` (the b4-sub
+  root and child as siblings — the root lists as a conversation, the
+  child is the report `Subagents` finds and reads as its own conversation),
+  `session-huge/` (**minimal derived**, marked: only the files the reader
+  reads — the attribution contract on recorded evidence), `session-gzip/`
+  (**derived** from `session/`, marked: CURRENT's minor bumped to 11 and
+  the projection chunk replaced by its gzip form under the same digest
+  name — reads identically from 0 and mid-stream). `runs.json`'s
+  "b6-resume" entry re-dumps byte-identical for the originals; the command
+  record `harness/b6/run_b6_resume.sh` is committed.
+- **Recording consent is opt-in like Codex's** (the Codex recording-consent
+  ruling): `conversations(home, a)` returns nil for a HomeRecorder whose
+  tool is not wired, so an unwired machine lists, surveys and flushes
+  nothing of `~/.vibe` whatever it holds — `internal/cli/vibe_optin_test.go`
+  pins both sides (unwired reads nothing; wired lists, surveys and flushes
+  with a cursor, the flush loop reading the store end-to-end). The
+  `client install --vibe` flag that records the state entry, and
+  `client uninstall --vibe` forgetting the home (scope row 5), are block
+  9's #511.
+- **The subagent mechanics** (the known-edges checklist): `subagentKey()`
+  — Claude Code's and Codex's `agent_id`, on Vibe the child's own session
+  id — now keys `postToolUse`'s subagent flag (a child's search marks no
+  seen set, no searched flag; telemetry names it a subagent's) and the
+  `Subagents`/`SubagentFrom` maps in `subagentStarted`/`subagentStopped`/
+  `subagentFrom`. The record lands in the payload's own session's state:
+  the parent's for Claude Code and Codex, **the child's own for Vibe** —
+  per-child-session isolation replaces the per-agent maps' role there
+  (deviation (g)), and the parent's state records nothing (pinned by
+  test). **The scoping note's "(a) recording re-keyed to the parent's
+  state" proposal is settled the other way — pending author sign-off**:
+  on Vibe the child's calls reach the server under the child's own session
+  id (D4's injected argument), so recording in the parent's state would
+  only make the main agent's `shownWhole` conservative (whole texts
+  instead of the id-only shorthand) for no correctness gain; the child's
+  own state carries its running record and journal mark instead.
+- **A fork is a main session, not a subagent — the ruled guard is amended,
+  pending author sign-off** (flagged on #508). C15 §4 recorded the fact
+  and the D3 guard missed it: a fork's metadata carries
+  `parent_session_id` = its source (the wheel's `_host.py` fork path), so
+  a fork's payloads name a parent session and the ruled
+  `parent_session_id` guard misclassified them — no recall on a fork's
+  prompts, the subagent guide on its first turn. The wheel's own
+  discriminator (`main_session`, read from the metadata's
+  `subagent_spawn_key` — `_host.py:4511`, `_local_actions.py`'s
+  `_is_subagent`) is not in the payload; what is: the child's session id
+  prefix — the wheel derives every child id as `child-<24 hex>`
+  (`_subagents/_operations.py`'s `child_session_id`), and root/fork ids
+  are UUID-shaped (`_session_id.py`'s `generate_session_id`).
+  `vibeChild()` (Vibe + parent set + `child-` prefix) now guards
+  `userPrompt`, `subagentStart` and `subagentStop` (which had none); three
+  tests pin it, all verified to fail on the previous code.
+- **Still pending author sign-off, one design item** (flagged on #508):
+  the child's journal agent identity (deviation (g)'s "the journal line's
+  agent identity is the child session id"), the per-child end-of-turn
+  check from the child's journal position (deviation (f)) and report
+  attribution (deviation (e)'s document id) — they re-key the child's
+  lines in the settle/credit ledger (`feedback/settle.go` keys a
+  subagent's lines by session|agent and expects stop and credit events
+  under the same key, which only the end-of-turn check writes), so they
+  land together, with the read path now available to attribute from. The
+  skip-list re-basing on Vibe's types (deviation (b)) stays pending as
+  ruled.
 
 ## Out of scope
 - The `target` runtime (external `mistralai.vibe.harness`) and the ACP/desktop clients beyond what the CLI plugin model gives them.
