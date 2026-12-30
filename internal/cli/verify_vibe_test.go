@@ -65,6 +65,9 @@ func TestVerifyVibeRunsVibesHooksItsServerAndARoundTrip(t *testing.T) {
 	if len(vibeHookArgs()) != 9 {
 		t.Errorf("Vibe's hooks %v", vibeHookArgs())
 	}
+	if c := checks["hook pre-tool-use question"]; c.Status != "ok" {
+		t.Errorf("the question-gate row: %+v", c)
+	}
 	if c := checks["mcp"]; c.Status != "ok" || !strings.Contains(c.Summary, "and 4 tools") || !strings.Contains(c.Summary, "session read from its _backsight_session argument") || !strings.Contains(c.Summary, "a call naming none refused") {
 		t.Errorf("mcp: %+v", c)
 	}
@@ -114,6 +117,7 @@ func TestVerifyVibeRunsTheShimAsVibe(t *testing.T) {
 		t.Fatalf("exit %d %s", code, out)
 	}
 	ins := map[string]map[string]any{}
+	var preTool []map[string]any // the pre-tool-use handler runs twice: two rows
 	var mcpRan bool
 	files, _ := filepath.Glob(filepath.Join(logDir, "*.args"))
 	for _, f := range files {
@@ -133,15 +137,30 @@ func TestVerifyVibeRunsTheShimAsVibe(t *testing.T) {
 			t.Errorf("%s: %v %s", words[3], err, raw)
 		}
 		ins[words[3]] = in
+		if words[3] == "pre-tool-use" {
+			preTool = append(preTool, in)
+		}
 	}
 	if !mcpRan {
 		t.Error("the server was not started as mcp --harness vibe")
 	}
-	if len(files) != len(vibeHookArgs())+1 {
-		t.Errorf("shim runs %d, want %d (each hook event once, then the server)", len(files), len(vibeHookArgs())+1)
+	if len(files) != len(vibeHookArgs())+2 {
+		t.Errorf("shim runs %d, want %d (each hook event once, the pre-tool-use handler twice — its two rows — then the server)", len(files), len(vibeHookArgs())+2)
 	}
 	if len(ins) != len(vibeHookArgs()) {
 		t.Errorf("hooks run %d, want %d", len(ins), len(vibeHookArgs()))
+	}
+	// The two pre-tool-use runs carry the two rows' payloads: the question
+	// gate's (Vibe's question tool) and the identity row's (a memory tool).
+	if len(preTool) != 2 {
+		t.Fatalf("pre-tool-use ran %d times, want 2 (the question-gate row and the identity row)", len(preTool))
+	}
+	names := map[string]bool{}
+	for _, in := range preTool {
+		names[in["tool_name"].(string)] = true
+	}
+	if !names[vibe.QuestionTool()] || !names["mcp_backsight.memory_search"] {
+		t.Errorf("pre-tool-use payloads %v, want the question tool and a memory tool", names)
 	}
 	if in := ins["user-prompt-submit"]; in["turn_id"] == nil || in["input_kind"] != "user" || in["hook_event_name"] != "pre_agent" {
 		t.Errorf("UserPromptSubmit %v", in)
