@@ -99,6 +99,7 @@ func TestPauseSaysWhatToDoInClaudeCodeStartedFromCodex(t *testing.T) {
 	home := hookHome(t)
 	t.Chdir(filepath.Join(home, "billing"))
 	t.Setenv("BACKSIGHT_SESSION", "")
+	t.Setenv("VIBE_SESSION", "") // no session marker at all: the ambient one must not leak in
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "s-claude")
 	t.Setenv("CODEX_SESSION_ID", cxRoot)
 	code, out, errOut := run(t, "pause")
@@ -107,7 +108,25 @@ func TestPauseSaysWhatToDoInClaudeCodeStartedFromCodex(t *testing.T) {
 	}
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "")
 	t.Setenv("CODEX_SESSION_ID", "")
-	if code, out, errOut := run(t, "pause"); code != output.Usage || !strings.Contains(out+errOut, "Claude Code or Codex session") {
+	if code, out, errOut := run(t, "pause"); code != output.Usage || !strings.Contains(out+errOut, "Claude Code, Codex or Mistral Vibe session") {
 		t.Errorf("no session at all: exit %d %s %s", code, out, errOut)
+	}
+}
+
+// A Mistral Vibe shell sets no session variable — its constant
+// VIBE_SESSION=1 marker carries no id (0104 D4) — so pause says so and
+// names where the id is found: `backsight why`, whose first line prints
+// it.
+func TestPauseSaysWhatToDoInAVibeShell(t *testing.T) {
+	home := hookHome(t)
+	t.Chdir(filepath.Join(home, "billing"))
+	t.Setenv("BACKSIGHT_SESSION", "")
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "")
+	t.Setenv("CODEX_SESSION_ID", "")
+	t.Setenv("VIBE_SESSION", "1")
+	code, out, errOut := run(t, "pause")
+	if code != output.Usage || !strings.Contains(out+errOut, "this shell runs in Mistral Vibe, which sets no session variable") ||
+		!strings.Contains(out+errOut, "give --session <id>") || !strings.Contains(out+errOut, "`backsight why` names the session's id") {
+		t.Errorf("exit %d %s %s", code, out, errOut)
 	}
 }

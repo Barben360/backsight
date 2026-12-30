@@ -68,7 +68,7 @@ func TestCreditAskIsQuotedVerbatimWhereClaudeIsAskedToDeclare(t *testing.T) {
 // v8: memory_credit takes the verdicts wrong and outdated, with their
 // rubric and an example each.
 func TestGuideV8(t *testing.T) {
-	if Version != "v32" {
+	if Version != "v33" {
 		t.Errorf("version %s", Version)
 	}
 	for _, want := range []string{
@@ -603,6 +603,7 @@ var wordings = map[string]string{
 	"v30": "7929d5851e25a9cd2f82777d0655d4db0aab9c27dab51cb0985a0b19015683be",
 	"v31": "25b89196f3ece5d93ecbee8456839b97b837e917c2f87ff47101a93a696fe80e",
 	"v32": "2b7f69f4d30b867eb0a6d2986ca2be1b10837655b20e0803c0f42ec07517b5e4",
+	"v33": "5d793cccc5a94d922f0fa2883c7a55c0caad601f304f4472784b67cc02257fd9",
 }
 
 func wordingHash() string {
@@ -628,6 +629,12 @@ func wordingHash() string {
 	// Codex's words, from v18 on (its skills carry no allowed tools).
 	texts = append(texts, FirstSessionNoticeFor(harnessid.Codex, "s", "p"))
 	for _, s := range SkillsFor(harnessid.Codex, "/s") {
+		texts = append(texts, s.Name, s.Description, s.ArgumentHint, s.Body)
+	}
+	// Mistral Vibe's words, from v33 on (its skills carry no allowed
+	// tools either — the wheel parses them but never enforces them).
+	texts = append(texts, FirstSessionNoticeFor(harnessid.Vibe, "s", "p"))
+	for _, s := range SkillsFor(harnessid.Vibe, "/s") {
 		texts = append(texts, s.Name, s.Description, s.ArgumentHint, s.Body)
 	}
 	for _, s := range texts {

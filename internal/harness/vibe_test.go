@@ -46,10 +46,7 @@ func init() {
 	// carries skills/ from the start), block 7 owns Texts and the wording
 	// dispatch inside instructions.
 	vibeOwns("vibe_texts.go", vibePart{
-		done: []string{"Skills"},
-		stubs: map[string]func() bool{
-			"Texts": func() bool { return Vibe{}.Texts() == Texts{} },
-		},
+		done: []string{"Skills", "Texts"},
 	})
 }
 
