@@ -9,9 +9,10 @@
 # code too: a listing that came back empty runs everything.
 #
 # ci.yml's changes job: a docs-only pull request skips the jobs the docs
-# cannot reach (m6-chain, native-chain, native-chain-windows,
-# macos-chain, test-windows, test-macos). The sandbox tests and fresh-install search the embedded
-# docs (guide search), so they always run, as do the Linux tests.
+# cannot reach (m6-chain, codex-chain, vibe-chain, native-chain,
+# native-chain-windows, macos-chain, test-windows, test-macos). The sandbox
+# tests and fresh-install search the embedded docs (guide search), so they
+# always run, as do the Linux tests.
 set -euo pipefail
 
 n=0
