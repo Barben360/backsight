@@ -1,6 +1,6 @@
 # Daily use
 
-What backsight does during your Claude Code sessions, and the commands you use day to day. Codex sessions work the same way; what differs is in [Codex](codex.md). The details of each step, with what it costs in time and context, are in [how-it-works.md](how-it-works.md); words you may not know are in the [glossary](glossary.md).
+What backsight does during your Claude Code sessions, and the commands you use day to day. Codex and Mistral Vibe sessions work the same way; what differs is in [Codex](codex.md) and [Mistral Vibe](vibe.md). The details of each step, with what it costs in time and context, are in [how-it-works.md](how-it-works.md); words you may not know are in the [glossary](glossary.md).
 
 ## What happens in a session
 
@@ -17,7 +17,7 @@ Hooks never block Claude Code: if the server is down, recall is skipped and writ
 
 ## The line at session start
 
-Each session starts with one line from backsight (Claude Code shows it after `SessionStart:startup says:`; Codex shows it with your first prompt). Its first emoji tells the memory's state, and 🗂️ names the project. The word backsight is shown in rosewood; set `NO_COLOR=1` in the environment Claude Code starts from to turn the color off:
+Each session starts with one line from backsight (Claude Code shows it after `SessionStart:startup says:`; Codex shows it with your first prompt, Vibe when the session opens). Its first emoji tells the memory's state, and 🗂️ names the project. The word backsight is shown in rosewood; set `NO_COLOR=1` in the environment Claude Code starts from to turn the color off:
 
 | Line | Means |
 |---|---|
@@ -27,7 +27,7 @@ Each session starts with one line from backsight (Claude Code shows it after `Se
 | ⚠️ backsight · 🗂️ my-project · memory unavailable (server unreachable) · run `backsight doctor` | No recall in this session for now; sessions are sent later. See [the server is down](troubleshooting.md#the-server-is-down). |
 | 🛠️ backsight · 🗂️ my-project · memory unavailable (maintenance in progress), back when it ends | A backup, restore or update is running. |
 
-More lines may follow: ⬆️ a newer release ([update](update.md)), ⚠️ Claude Code's wiring drifted (run `backsight client install`; in Codex, Codex's wiring, `backsight client install --codex`), ⚠️ sessions quarantined (run `backsight doctor`). The first session after setup also starts with 👋 and says where sessions are stored. If memory fails later in a session, one ⚠️ or 🛠️ line says so, once.
+More lines may follow: ⬆️ a newer release ([update](update.md)), ⚠️ Claude Code's wiring drifted (run `backsight client install`; in Codex, Codex's wiring, `backsight client install --codex`; in Vibe, `backsight client install --vibe`), ⚠️ sessions quarantined (run `backsight doctor`). The first session after setup also starts with 👋 and says where sessions are stored. If memory fails later in a session, one ⚠️ or 🛠️ line says so, once.
 
 ## Recognizing a memory
 
@@ -110,7 +110,7 @@ The plugin adds six skills you can call in Claude Code:
 
 Claude also calls them on its own when you say "remember", "from now on" or "pause memory".
 
-In Codex the same skills are called with `$`: `$backsight:remember`, `$backsight:pause` and so on ([Codex](codex.md#skills)).
+In Codex the same skills are called with `$`: `$backsight:remember`, `$backsight:pause` and so on ([Codex](codex.md#skills)); in Vibe they are invoked `/backsight:remember`, `/backsight:pause` and so on, as in Claude Code ([Mistral Vibe](vibe.md#skills)).
 
 ## Searching from the terminal
 
@@ -243,12 +243,12 @@ The 15-minute `jobs tick` runs the same check every 6 hours, and after a briefin
 
 | Command | Effect |
 |---|---|
-| `backsight pause` | Nothing typed in this session from now on is sent to memory. Inside Claude Code, use `/backsight:pause`; inside Codex, `$backsight:pause`. |
+| `backsight pause` | Nothing typed in this session from now on is sent to memory. Inside Claude Code, use `/backsight:pause`; inside Codex, `$backsight:pause`; inside Vibe, `/backsight:pause`. |
 | `backsight resume` | The session is recorded again. |
 | `backsight pause --project` | Adds this project's directory to `privacy.exclude_paths` in `config.toml`: no session in it is recorded. |
 | `backsight resume --project` | Removes it. |
 
-See [privacy.md](privacy.md) for the other opt-outs. In a shell inside Codex, or one tool started from the other's shell: [pausing in Codex](codex.md#pausing-in-codex).
+See [privacy.md](privacy.md) for the other opt-outs. In a shell inside Codex, or one tool started from another's shell: [pausing in Codex](codex.md#pausing-in-codex). A Vibe shell sets no session id: give `--session <id>`, and `backsight why --json` prints it ([pausing in Vibe](vibe.md#pausing-in-mistral-vibe)).
 
 ## Importing past sessions
 
