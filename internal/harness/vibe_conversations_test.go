@@ -458,6 +458,61 @@ func TestVibeRefusesUnknownStoreMinors(t *testing.T) {
 	}
 }
 
+// A store's names are data, not path sources: CURRENT's generation and
+// the manifest's chunk names are validated against the wheel's own
+// formats (digits; the bare 64-hex digest of _storage.py's
+// _CHUNK_FILE_PATTERN) before they are joined into paths, so a corrupted
+// or hostile store cannot read outside its folder.
+func TestVibeRefusesEscapingStoreNames(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "logs", "session", "unified", "aaaaaaaa-0000-4000-8000-000000000002")
+	if err := os.MkdirAll(filepath.Join(dir, "generations", "0000000000000001"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "chunks"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(current, manifest string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "CURRENT"), []byte(current), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if manifest != "" {
+			if err := os.WriteFile(filepath.Join(dir, "generations", "0000000000000001", "manifest.json"), []byte(manifest), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	v := Vibe{}
+	const good = `{"generation":"0000000000000001","store_format":"mistral.vibe.unified-session-store/v1","store_format_minor":10}`
+	// A generation that escapes the generations folder.
+	write(`{"generation":"../../outside","store_format":"mistral.vibe.unified-session-store/v1","store_format_minor":10}`, "")
+	if _, err := v.Size(dir); err == nil || !strings.Contains(err.Error(), "generation") {
+		t.Errorf("escaping generation: %v", err)
+	}
+	if _, err := v.Open(dir, 0); err == nil {
+		t.Error("escaping generation opened")
+	}
+	// A chunk name that escapes the chunks folder — with a real, valid
+	// file at the escaped location, so the refusal is not an absent-file
+	// error but the validation's.
+	escaped := filepath.Join(dir, "chunks", "..", "..", "outside.json")
+	if err := os.WriteFile(escaped, []byte(`[{"type":"message","role":"user","content":[{"type":"text","text":"hi"}]}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	write(good, `{"projection_state":{"chunks":["../../outside"]},"session_id":"aaaaaaaa-0000-4000-8000-000000000002","generation":"0000000000000001"}`)
+	if _, err := v.Size(dir); err == nil || !strings.Contains(err.Error(), "not a sha256 digest") {
+		t.Errorf("escaping chunk name: %v", err)
+	}
+	if _, err := v.Open(dir, 0); err == nil {
+		t.Error("escaping chunk name opened")
+	}
+	// A short name is refused too (the wheel's pattern is exactly 64 hex).
+	write(good, `{"projection_state":{"chunks":["abc"]},"session_id":"aaaaaaaa-0000-4000-8000-000000000002","generation":"0000000000000001"}`)
+	if _, err := v.Size(dir); err == nil || !strings.Contains(err.Error(), "not a sha256 digest") {
+		t.Errorf("short chunk name: %v", err)
+	}
+}
+
 // Unknown entry types are counted for doctor, never fatal; bad lines are
 // counted bad; a line past vibeLineMax is skipped and counted.
 func TestVibeReadConversationCountsUnknownAndBad(t *testing.T) {

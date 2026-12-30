@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -79,6 +80,19 @@ const (
 // rolloutMax.
 var vibeStreamMax int64 = 1 << 30
 
+// vibeGenerationRE is what CURRENT's generation field may name: the
+// zero-padded decimal the wheel writes (observed 0000000000000041) —
+// digits only, so the name cannot leave the generations folder it is
+// joined into.
+var vibeGenerationRE = regexp.MustCompile(`^[0-9]+$`)
+
+// vibeDigestRE is a chunk name the manifest may carry: the bare sha256
+// digest the wheel names its chunk files with (_storage.py's
+// _CHUNK_FILE_PATTERN ^([0-9a-f]{64})\.json(?:\.gz)?$) — hex only, so
+// the name cannot leave the chunks folder it is joined into. A manifest
+// is store data, not a trusted path source.
+var vibeDigestRE = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
 // vibeLineMax bounds one stream line; a longer one is skipped (and
 // counted) without being buffered. A variable so tests can shrink it.
 var vibeLineMax = 16 << 20
@@ -144,6 +158,9 @@ func vibeLoadManifest(dir string) (*vibeStoreManifest, error) {
 	if cur.StoreFormatMinor > vibeReadableMinor {
 		return nil, fmt.Errorf("%s: store minor %d is past this reader's %d", dir, cur.StoreFormatMinor, vibeReadableMinor)
 	}
+	if !vibeGenerationRE.MatchString(cur.Generation) {
+		return nil, fmt.Errorf("%s: CURRENT names generation %q, not a decimal generation", dir, cur.Generation)
+	}
 	raw, err = os.ReadFile(filepath.Join(dir, "generations", cur.Generation, "manifest.json"))
 	if err != nil {
 		return nil, err
@@ -161,6 +178,9 @@ func vibeLoadManifest(dir string) (*vibeStoreManifest, error) {
 // _CHUNK_FILE_PATTERN) — and returns its entries raw. Decompression is
 // capped at vibeStreamMax.
 func vibeChunkEntries(dir, name string) ([]json.RawMessage, error) {
+	if !vibeDigestRE.MatchString(name) {
+		return nil, fmt.Errorf("%s: chunk name %q is not a sha256 digest", dir, name)
+	}
 	path := filepath.Join(dir, "chunks", name+".json")
 	fh, err := os.Open(path)
 	if err != nil {

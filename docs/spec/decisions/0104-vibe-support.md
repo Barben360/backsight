@@ -326,7 +326,13 @@ that touch ruled text are marked **pending author sign-off**.
   compacted JSON object per line. The manifest names **bare digests**; the
   files are `<digest>.json` or `<digest>.json.gz` (gzip from minor 11,
   named by the digest of the uncompressed bytes), decompressed capped at
-  `vibeStreamMax` = 1 GiB, as Codex caps a rollout at `rolloutMax`. Minors
+  `vibeStreamMax` = 1 GiB, as Codex caps a rollout at `rolloutMax`. **The
+  store's names are data, not path sources**: CURRENT's generation
+  (digits only) and the manifest's chunk names (the bare 64-hex digest of
+  the wheel's `_CHUNK_FILE_PATTERN`) are validated before they are joined
+  into paths, so a corrupted or hostile store cannot read outside its
+  folder (`TestVibeRefusesEscapingStoreNames`, verified to fail without
+  the check). Minors
   10 (what 3.2.9 writes) and 11 are read; **minor 12 (the append-only log
   layout, `_storage.py`'s `_LOG_LAYOUT_MINOR`) is refused** — D6 rules
   refusing unknown minors rather than misreading, and reading 12 is the
