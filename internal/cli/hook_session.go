@@ -604,22 +604,64 @@ func (h *hookEnv) compactPage(st session.State) (briefingPage, bool) {
 	return p, true
 }
 
+// vibeChildPrefix is the prefix every Vibe subagent child's session id
+// carries: the wheel derives a child's id as child-<24 hex> (its
+// _subagents/_operations.py's child_session_id), while a root or fork id
+// is UUID-shaped (its _session_id.py's generate_session_id) and never
+// carries it.
+const vibeChildPrefix = "child-"
+
+// vibeChild says whether the hook's payload is a Vibe subagent child's.
+// Vibe has no SubagentStart/SubagentStop events and no agent_id: a
+// child's payloads name the child's own session id and its parent's
+// (0104 D3). The parent field alone does not identify a child — a fork's
+// payloads carry its source's id as parent_session_id too (the wheel sets
+// it in the fork's metadata, its _host.py's fork path; the wheel's own
+// discriminator, main_session read from the metadata's subagent_spawn_key,
+// is not in the payload) — so the child's session id prefix decides,
+// source-verified. This amends 0104 D3's parent_session_id guard:
+// pending author sign-off.
+func (h *hookEnv) vibeChild() bool {
+	return h.adapter.ID() == harnessid.Vibe && h.in.ParentSessionID != "" &&
+		strings.HasPrefix(h.in.SessionID, vibeChildPrefix)
+}
+
+// subagentKey is the identity the session state records the hook's
+// subagent under: Claude Code's and Codex's agent_id, and on Vibe the
+// child's own session id — a Vibe child's payloads never carry an
+// agent_id (0104 D3's deviation list: the child session id replaces
+// agent_id). "" when the payload is not a subagent's. The state the
+// record lands in stays the payload's own session's: the parent's for
+// Claude Code and Codex (their subagent payloads name the parent's
+// session id), the child's own for Vibe — per-child-session isolation
+// replaces the per-agent maps' role there (0104 D3's deviation (g)).
+func (h *hookEnv) subagentKey() string {
+	if h.in.AgentID != "" {
+		return h.in.AgentID
+	}
+	if h.vibeChild() {
+		return h.in.SessionID
+	}
+	return ""
+}
+
 // subagentStart: a short guide and the top briefing items, no network.
 // Every subagent, skipped or not, is recorded as running until its
 // SubagentStop: its memory calls reach the session's memory server too.
 func (h *hookEnv) subagentStart() []byte {
-	if h.adapter.ID() == harnessid.Vibe && h.in.ParentSessionID == "" {
+	if h.adapter.ID() == harnessid.Vibe && !h.vibeChild() {
 		// Not a subagent's event. Vibe wires the child's pre_agent with a
 		// * matcher, which fires on the main session's turns too (0104
-		// D3): only a payload that names a parent session is a child's.
-		// Claude Code and Codex fire SubagentStart for a subagent only.
+		// D3): only a child's payload is a subagent's (vibeChild — a fork
+		// names a parent session too, its source's). Claude Code and Codex
+		// fire SubagentStart for a subagent only.
 		return nil
 	}
 	// Vibe: the * row fires on every child pre_agent, and only the first
 	// is the start signal (0104 D3). The mark lives in the child's own
 	// state, which the child's payloads name; Claude Code and Codex fire
 	// SubagentStart once per subagent and never set it.
-	vibeChild := h.in.ParentSessionID != ""
+	vibeChild := h.vibeChild()
 	if vibeChild {
 		st, _ := h.store.Load(h.in.SessionID)
 		if st.SubagentGuided {
@@ -669,7 +711,8 @@ const subagentRunningFor = 12 * time.Hour
 // for the main agent's. It also records where the feedback journal
 // stands, for the subagent's end-of-turn check (issue 398).
 func (h *hookEnv) subagentStarted() {
-	if h.in.AgentID == "" {
+	key := h.subagentKey()
+	if key == "" {
 		return
 	}
 	h.store.Retry = postToolUseLockWait
@@ -683,14 +726,14 @@ func (h *hookEnv) subagentStarted() {
 		if s.Subagents == nil {
 			s.Subagents = map[string]time.Time{}
 		}
-		s.Subagents[h.in.AgentID] = at
+		s.Subagents[key] = at
 		if mark.File != "" {
 			if s.SubagentFrom == nil {
 				s.SubagentFrom = map[string]session.JournalMark{}
 			}
-			s.SubagentFrom[h.in.AgentID] = mark
+			s.SubagentFrom[key] = mark
 		} else {
-			delete(s.SubagentFrom, h.in.AgentID)
+			delete(s.SubagentFrom, key)
 		}
 		pruneSubagents(s, at)
 		return nil
@@ -703,14 +746,15 @@ func (h *hookEnv) subagentStarted() {
 // leaves time, at most postToolUseLockWait; what a busy lock leaves, the
 // next start or stop prunes after subagentRunningFor.
 func (h *hookEnv) subagentStopped(lockDeadline time.Time) {
-	if h.in.AgentID == "" {
+	key := h.subagentKey()
+	if key == "" {
 		return
 	}
 	h.store.Retry = max(0, min(postToolUseLockWait, time.Until(lockDeadline)))
 	at := now()
 	h.updateSession(func(s *session.State) error {
-		delete(s.Subagents, h.in.AgentID)
-		delete(s.SubagentFrom, h.in.AgentID)
+		delete(s.Subagents, key)
+		delete(s.SubagentFrom, key)
 		pruneSubagents(s, at)
 		return nil
 	})
@@ -720,7 +764,7 @@ func (h *hookEnv) subagentStopped(lockDeadline time.Time) {
 // subagent, read without the lock; zero when there is none.
 func (h *hookEnv) subagentFrom() session.JournalMark {
 	st, _ := h.store.Load(h.in.SessionID)
-	return st.SubagentFrom[h.in.AgentID]
+	return st.SubagentFrom[h.subagentKey()]
 }
 
 // pruneSubagents drops from s the subagents, and their journal marks,

@@ -330,13 +330,15 @@ func (h *hookEnv) userPrompt() []byte {
 	prompt := h.in.Prompt
 	promptAt := now()
 	ev := telemetry.Prompt{Plen: len([]rune(prompt)), IDs: []string{}, Lang: promptLang(prompt)}
-	if (h.in.AgentID != "" && h.adapter.ID() == harnessid.Codex) || h.in.ParentSessionID != "" {
+	if (h.in.AgentID != "" && h.adapter.ID() == harnessid.Codex) || h.vibeChild() {
 		// A subagent's task: it is no prompt of the session, and the turn
 		// stays its parent's, whose end is checked. Codex fires the prompt
 		// hook for it (0085 D3) and SubagentStart gave it the short guide;
 		// Vibe routes a child's pre_agent to the subagent-start row (the
 		// main matcher never matches a subagent, 0104 D3), and this guard
-		// keeps even a misrouted child payload from recalling.
+		// keeps even a misrouted child payload from recalling — a fork's
+		// payload names a parent session too, but a fork is a main session
+		// and recalls (vibeChild).
 		ev.Decision, ev.Reason = "skip", "subagent"
 		h.tw.Emit(ev)
 		return nil
@@ -848,7 +850,7 @@ func (h *hookEnv) postToolUse() {
 		// ids stay out of the seen ones
 		ids = uuidRE.FindAllString(sameFactRE.ReplaceAllString(text, ""), -1)
 	}
-	subagent := h.in.AgentID != "" // a subagent's search is not the main thread's
+	subagent := h.subagentKey() != "" // a subagent's search is not the main thread's
 	n := -1
 	h.store.Retry = postToolUseLockWait
 	var shownTexts, collapsed map[string]string
