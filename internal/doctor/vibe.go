@@ -307,17 +307,17 @@ func checkVibeName(vibe harness.Vibe, env harness.Env) Check {
 		c.Status, c.Summary, c.Detail = Warn, "cannot list Mistral Vibe's MCP servers", err.Error()
 		return c
 	}
-	clash := ""
+	var clashes []string
 	for _, n := range names {
 		if vibecfg.NormalizeServerName(n) == harness.VibeServer {
-			clash = n
+			clashes = append(clashes, n)
 		}
 	}
 	switch {
-	case clash != "":
+	case len(clashes) > 0:
 		c.Status = Warn
-		c.Summary = "Mistral Vibe has another MCP server named " + clash + ": its tools are named as backsight's"
-		c.Detail = "its tools take the mcp_backsight.* names, and backsight's pre-tool hook injects the " + harness.VibeCallSessionArg + " argument into their calls"
+		c.Summary = "Mistral Vibe has another MCP server named " + strings.Join(clashes, ", ") + ": its tools are named as backsight's"
+		c.Detail = "their tools take the mcp_backsight.* names, and backsight's pre-tool hook injects the " + harness.VibeCallSessionArg + " argument into their calls"
 		c.Fix = "rename or remove that server in " + settings + ": the name " + harness.VibeServer + " is backsight's"
 	default:
 		c.Status, c.Summary = OK, "no other MCP server named "+harness.VibeServer+" in Mistral Vibe"

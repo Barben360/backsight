@@ -320,6 +320,9 @@ func TestVibeToolsCheck(t *testing.T) {
 	if !strings.Contains(c.Detail, "memory_store") || !strings.Contains(c.Detail, harness.VibeCallSessionArg) {
 		t.Errorf("detail %q", c.Detail)
 	}
+	if !strings.Contains(c.Fix, "update apply") {
+		t.Errorf("fix %q", c.Fix)
+	}
 	schemas = servedSchemas()
 	delete(schemas, "memory_read")
 	f.env.VibeTools = func(context.Context) (map[string]map[string]any, error) { return schemas, nil }
@@ -368,6 +371,9 @@ func TestVibeNameCheck(t *testing.T) {
 	// A name that only normalizes to backsight clashes the same way.
 	put(t, filepath.Join(f.vibeHome, "config.toml"), "[[mcp_servers]]\nname = \"backsight!\"\ncommand = \"npx\"\n", 0o600)
 	expect(t, f.check("vibe-mcp-name"), Warn, "another MCP server named backsight!")
+	// Several clashing servers are all named.
+	put(t, filepath.Join(f.vibeHome, "config.toml"), "[[mcp_servers]]\nname = \"backsight\"\ncommand = \"npx\"\n\n[[mcp_servers]]\nname = \"backsight!\"\ncommand = \"npx\"\n", 0o600)
+	expect(t, f.check("vibe-mcp-name"), Warn, "another MCP server named backsight, backsight!")
 	put(t, filepath.Join(f.vibeHome, "config.toml"), "not = [valid\n", 0o600)
 	expect(t, f.check("vibe-mcp-name"), Warn, "cannot list Mistral Vibe's MCP servers")
 }
@@ -391,7 +397,11 @@ func TestVibeShimCheck(t *testing.T) {
 	if err := state.Save(f.env.Dirs.StateFile(), st); err != nil {
 		t.Fatal(err)
 	}
-	expect(t, f.check("vibe-shim"), Warn, "is not the one recorded")
+	c = f.check("vibe-shim")
+	expect(t, c, Warn, "is not the one recorded")
+	if !strings.Contains(c.Fix, "client install --vibe") {
+		t.Errorf("fix %q", c.Fix)
+	}
 	if err := os.Remove(f.shim); err != nil {
 		t.Fatal(err)
 	}

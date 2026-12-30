@@ -606,7 +606,8 @@ ahead of a later block are marked **pending author sign-off**.
   recorded data, with `indexgen.Spec.Vibe` giving every 2-mod-4 session to
   Mistral Vibe (disjoint from Codex's 0-mod-4, the draws unchanged) and
   the combined figures asserted equal to the three filtered figures' sum.
-  The `--client` help's "(default both)" is reworded "(default all)".
+  The `--client` help's "(default both)" is reworded "(default all)" — a
+  shared help text, **pending author sign-off** (review round 1, NIT-2).
 - **New adapter methods** (`internal/harness/vibe_doctor.go`,
   ledger-declared in its own test file): `PluginEnabled`, `LatestSession`.
   **New vibecfg reads**: `PluginLists`, `MCPServerNames`,
@@ -629,6 +630,12 @@ ahead of a later block are marked **pending author sign-off**.
   `TestServedInputSchemasAreTheServersOwn` and `TestDoctorOnAVibeInstall`
   (cli), the latter running all eight checks green on a fabricated wired
   machine.
+- **Review round 1** (independent reviewer, fresh context): CONVERGED with
+  four NITs, all fixed in the round-1 fix commit — the file-map comment in
+  `vibe.go` now lists `vibe_doctor.go`; the shared `--client` help reword
+  marked pending sign-off above; `TestVibeToolsCheck`/`TestVibeShimCheck`
+  assert the fix texts on their fault paths; `checkVibeName` names every
+  clashing server, not just the last (multi-clash test added).
 
 ## Out of scope
 - The `target` runtime (external `mistralai.vibe.harness`) and the ACP/desktop clients beyond what the CLI plugin model gives them.
