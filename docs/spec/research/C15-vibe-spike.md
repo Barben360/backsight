@@ -203,6 +203,30 @@ New observations, each marked observed (run `b4-*` of
    app-server later, block 10's live proof, or the author rules
    source-only).
 
+## Block 7 addendum (2026-12-30, issue #509) — the skill runtime, read in the wheel source
+
+1. **allowed-tools is parsed but never enforced** (source):
+   `vibe/core/skills/models.py`'s `parse_allowed_tools` splits a string on
+   whitespace (or takes a list) into `SkillMetadata.allowed_tools`; the
+   only readers are plugin inspection/serialization
+   (`vibe/core/plugins/_native.py:1536,2798`, `inspection.py:399`) and the
+   Claude-plugin import adapter (`_foreign.py:938`, which turns them into
+   guidance text — not the native path). The skill tool itself
+   (`LH/vibe/_skill_tools.py`'s `execute_skill_tool`) only returns the
+   skill body. No approval decision in the local runtime reads a skill's
+   allowed_tools. Consequence for backsight's rendering: emit none, and
+   carry every guarantee in the text (as Codex does).
+2. **No `$ARGUMENTS` substitution, no `!` command preload** (source):
+   the invocation injects the skill body as context blocks
+   (`vibe/app_server/_skill_invocation.py`); the skill tool takes only
+   `name`. The model runs any command the body names itself.
+3. **Invocation** (source, §9): `/name` or `/plugin-name:skill-name`;
+   backsight's generated plugin is named `backsight`, so its skills are
+   `/backsight:<name>`.
+4. **Sessions pin the plugin set by content digest** (§9): an updated
+   plugin loads in the next session, not the running one — the update
+   skill's wording says to restart Mistral Vibe.
+
 ## Open problems for the decision (0104)
 
 1. **Session identity for the memory server** — solved on 3.2.9 by hook-injected `tool_input` (§5), with the threat model restated in 0104 D4 (best-effort attribution, not a security boundary; **ruled by the author 2026-12-29**); the clean fix is upstream (session `_meta` on stdio calls, as Codex has; follow-up in #513 task 4).
