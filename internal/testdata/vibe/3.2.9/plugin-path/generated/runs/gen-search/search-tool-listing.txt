@@ -1,0 +1,24 @@
+---
+mode: best_match
+relevantFunctionCount: 4
+relatedFunctionCount: 4
+relatedConnectorCount: 1
+relevantConnectorNoticeCount: 1
+---
+
+# Best Matching Tool Candidates
+
+1. mcp_backsight.memory_credit - 21.7
+2. mcp_backsight.memory_store - 21.3
+3. mcp_backsight.memory_search - 17.0
+4. mcp_backsight.memory_read - 12.7
+
+# Connector Guidance
+
+<connector-guidance>
+  <connector>
+    <name>mcp_backsight</name>
+    <status>connected</status>
+    <guidance>Tools provided by MCP server backsight.</guidance>
+  </connector>
+</connector-guidance>

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "backsight",
+  "version": "0.0.0-spike",
+  "description": "Block-3 spike probe: verifies plugin-path hook delivery and MCP server naming.",
+  "author": { "name": "spike" },
+  "extensions": {
+    "ai.mistral.vibe": {
+      "schemaVersion": 1,
+      "displayName": "backsight spike",
+      "defaultEnabled": true
+    }
+  }
+}

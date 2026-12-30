@@ -1,0 +1,17 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "backsight": {
+      "args": [
+        "mcp",
+        "--harness",
+        "vibe"
+      ],
+      "command": "./backsight-shim",
+      "env": {
+        "BACKSIGHT_HOME": "/tmp/vibe-spike/b3/gendata"
+      },
+      "type": "stdio"
+    }
+  }
+}

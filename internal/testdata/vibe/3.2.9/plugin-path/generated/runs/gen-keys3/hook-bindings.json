@@ -1,0 +1,82 @@
+[
+  {
+    "id": "plugin:user:backsight:backsight-2-user-prompt-submit",
+    "point": "pre_agent_turn",
+    "order": 0,
+    "selector": {
+      "type": "always"
+    }
+  },
+  {
+    "id": "plugin:user:backsight:backsight-3-subagent-start",
+    "point": "pre_agent_turn",
+    "order": 1,
+    "selector": {
+      "type": "always"
+    }
+  },
+  {
+    "id": "plugin:user:backsight:backsight-4-pre-tool-use",
+    "point": "pre_tool_call",
+    "order": 2,
+    "selector": {
+      "type": "always"
+    }
+  },
+  {
+    "id": "plugin:user:backsight:backsight-5-pre-tool-use",
+    "point": "pre_tool_call",
+    "order": 3,
+    "selector": {
+      "type": "always"
+    }
+  },
+  {
+    "id": "plugin:user:backsight:backsight-6-post-tool-use",
+    "point": "post_tool_call",
+    "order": 4,
+    "selector": {
+      "type": "always"
+    }
+  },
+  {
+    "id": "plugin:user:backsight:backsight-7-post-tool-use-failure",
+    "point": "post_tool_call",
+    "order": 5,
+    "selector": {
+      "type": "always"
+    }
+  },
+  {
+    "id": "plugin:user:backsight:backsight-8-subagent-stop",
+    "point": "post_agent_turn",
+    "order": 6,
+    "selector": {
+      "type": "always"
+    }
+  },
+  {
+    "id": "plugin:user:backsight:backsight-9-stop",
+    "point": "post_agent_turn",
+    "order": 7,
+    "selector": {
+      "type": "always"
+    }
+  },
+  {
+    "id": "builtin:agents_md",
+    "point": "post_tool_call",
+    "order": 8,
+    "selector": {
+      "type": "always"
+    }
+  },
+  {
+    "id": "builtin:session_start_context",
+    "point": "pre_agent_turn",
+    "order": 9,
+    "selector": {
+      "type": "always"
+    }
+  }
+]

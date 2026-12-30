@@ -1,0 +1,18 @@
+active_model = "fake"
+enable_telemetry = false
+enable_update_checks = false
+enable_model_catalog = false
+enable_otel = false
+enable_connectors = false
+default_approval_policy = "accept-edits"
+
+[[providers]]
+name = "fake"
+api_base = "http://127.0.0.1:8899/v1"
+api_key_env_var = "FAKE_API_KEY"
+
+[models.fake]
+name = "fake-model"
+provider = "fake"
+alias = "fake"
+

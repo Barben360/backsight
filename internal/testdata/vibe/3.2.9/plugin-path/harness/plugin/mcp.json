@@ -1,0 +1,11 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "backsight": {
+      "type": "stdio",
+      "command": "python3",
+      "args": ["/tmp/vibe-spike/probe_mcp.py"],
+      "env": { "BACKSIGHT_HOME": "/tmp/vibe-spike/b3/data" }
+    }
+  }
+}

@@ -1,0 +1,1 @@
+Tool call denied: mcp_backsight.memory_search (needs approval, which a headless run cannot give)
