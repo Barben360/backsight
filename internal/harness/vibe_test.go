@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/Barben360/backsight/internal/harnessid"
-	"github.com/Barben360/backsight/internal/state"
 )
 
 // The ledger of Vibe's methods, the same pattern as Codex's (codex_test.go):
@@ -39,30 +38,7 @@ func vibeOwns(file string, p vibePart) {
 func init() {
 	vibeOwns("vibe.go", vibePart{done: []string{
 		"ID", "Name", "Tag", "ToolPrefix", "ToolNames", "HookArgs", "MCPArgs", "MCPEnv"}})
-	vibeOwns("vibe_install.go", vibePart{
-		done: []string{"MinVersion", "ProfileVar", "Detect"},
-		stubs: map[string]func() bool{
-			"IsDefaultProfile": func() bool { return !Vibe{}.IsDefaultProfile("/home/u", "") },
-			"Locate":           func() bool { return Vibe{}.Locate(Env{Home: "/home/u"}) == Location{} },
-			"Install": func() bool {
-				r, err := Vibe{}.Install(context.Background(), Env{}, Integration{}, true)
-				return notImplemented(err) && len(r.Steps) == 0
-			},
-			"Uninstall": func() bool { return notImplemented(Vibe{}.Uninstall(context.Background(), Env{})) },
-			"Installed": func() bool { _, err := Vibe{}.Installed(context.Background(), Env{}); return notImplemented(err) },
-			"Drift":     func() bool { return Vibe{}.Drift(Env{}, Recorded{}, nil) == nil },
-			"HookCommand": func() bool {
-				_, err := Vibe{}.HookCommand("/shim", EventStop, false)
-				return notImplemented(err)
-			},
-			"ShellHome": func() bool {
-				_, err := Vibe{}.ShellHome("/home/u", "", func(string) string { return "" })
-				return notImplemented(err)
-			},
-			"RecordHome":   func() bool { return notImplemented(Vibe{}.RecordHome(&state.State{}, "/x")) },
-			"RecordedHome": func() bool { _, err := Vibe{}.RecordedHome(state.State{}); return notImplemented(err) },
-		},
-	})
+	// vibe_install.go is block 3's, declared in vibe_install_test.go.
 	vibeOwns("vibe_hooks.go", vibePart{
 		done: []string{"Events"},
 		stubs: map[string]func() bool{
@@ -91,10 +67,15 @@ func init() {
 			return notImplemented(err)
 		},
 	}})
-	vibeOwns("vibe_texts.go", vibePart{stubs: map[string]func() bool{
-		"Texts":  func() bool { return Vibe{}.Texts() == Texts{} },
-		"Skills": func() bool { return Vibe{}.Skills("/shim") == nil },
-	}})
+	// vibe_texts.go is shared: block 3 implemented Skills (the plugin
+	// carries skills/ from the start), block 7 owns Texts and the wording
+	// dispatch inside instructions.
+	vibeOwns("vibe_texts.go", vibePart{
+		done: []string{"Skills"},
+		stubs: map[string]func() bool{
+			"Texts": func() bool { return Vibe{}.Texts() == Texts{} },
+		},
+	})
 }
 
 // notImplemented is codex_test.go's, shared by every adapter's ledger.

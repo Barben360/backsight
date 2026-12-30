@@ -1,0 +1,368 @@
+package harness
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/Barben360/backsight/internal/harnessid"
+	"github.com/Barben360/backsight/internal/state"
+	"github.com/Barben360/backsight/internal/vibecfg"
+)
+
+// Block 3 owns vibe_install.go whole (0104 D1, D2, D5, D8): every method
+// implemented here, with its tests below.
+func init() {
+	vibeOwns("vibe_install.go", vibePart{over: true,
+		done: []string{"MinVersion", "ProfileVar", "IsDefaultProfile", "Locate", "Detect", "Install", "Uninstall",
+			"Installed", "Drift", "HookCommand", "ShellHome", "RecordHome", "RecordedHome"}})
+}
+
+// vibeIntegration is the Integration a Vibe install generates from: the
+// data directory, the stable shim, the binary's version.
+func vibeIntegration(data, binary string) Integration {
+	return Integration{Data: data, Shim: filepath.Join(data, "bin", "current"), BinaryVersion: binary}
+}
+
+// Install: the plugin the first time (plan writes nothing), nothing the
+// second, the tree again for a new binary or a moved shim; a foreign
+// plugin directory is a conflict, never overwritten.
+func TestVibeInstall(t *testing.T) {
+	home := t.TempDir()
+	data := filepath.Join(home, "data")
+	env := Env{Home: home}
+	v := Vibe{}
+	dir := VibePluginDir(filepath.Join(home, ".vibe"))
+	in := vibeIntegration(data, "1.0.0")
+
+	// Plan: the step is reported, nothing is written.
+	res, err := v.Install(context.Background(), env, in, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasStep(res, "plugin") || res.Version != VibeVersion("1.0.0", in.Shim) {
+		t.Errorf("plan: %+v", res)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("plan wrote the plugin: %v", err)
+	}
+
+	// The first install writes the tree, wrapper executable.
+	res, err = v.Install(context.Background(), env, in, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasStep(res, "plugin") {
+		t.Errorf("first install: %+v", res)
+	}
+	for _, p := range []string{"plugin.json", "mcp.json", vibeWrapper, filepath.Join("ai.mistral.vibe", "hooks.toml")} {
+		if _, err := os.Stat(filepath.Join(dir, p)); err != nil {
+			t.Errorf("the tree is not written: %s: %v", p, err)
+		}
+	}
+	if fi, err := os.Stat(filepath.Join(dir, vibeWrapper)); err != nil || fi.Mode()&0o100 == 0 {
+		t.Errorf("the wrapper is not executable: %v %v", fi, err)
+	}
+	if n := len(v.Skills(in.Shim)); n == 0 {
+		t.Error("no skills generated")
+	} else if _, err := os.Stat(filepath.Join(dir, "skills")); err != nil {
+		t.Errorf("the skills are not written: %v", err)
+	}
+
+	// The second install changes nothing.
+	res, err = v.Install(context.Background(), env, in, false)
+	if err != nil || hasStep(res, "plugin") {
+		t.Errorf("second install: %+v %v", res, err)
+	}
+
+	// A new binary: the tree is written again (the version moved).
+	if _, err := v.Install(context.Background(), env, vibeIntegration(data, "1.1.0"), false); err != nil {
+		t.Fatal(err)
+	}
+	res, err = v.Install(context.Background(), env, vibeIntegration(data, "1.1.0"), false)
+	if err != nil || hasStep(res, "plugin") {
+		t.Errorf("same binary again: %+v %v", res, err)
+	}
+
+	// A foreign plugin directory is a conflict, and stays.
+	foreign := filepath.Join(home, "foreign")
+	envF := Env{Home: home, Profile: foreign}
+	fdir := VibePluginDir(foreign)
+	if err := os.MkdirAll(fdir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fdir, "plugin.json"), []byte(`{"name":"backsight","author":{"name":"someone-else"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := v.Install(context.Background(), envF, in, false); err == nil || !strings.Contains(err.Error(), "did not generate") {
+		t.Errorf("a foreign plugin: %v", err)
+	} else if !errorsAsInstallError(err, Conflict) {
+		t.Errorf("a foreign plugin is not a Conflict: %v", err)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(fdir, "plugin.json")); !strings.Contains(string(raw), "someone-else") {
+		t.Error("the foreign plugin was overwritten")
+	}
+	// A directory with files but no manifest of ours is foreign too.
+	if err := os.Remove(filepath.Join(fdir, "plugin.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fdir, "notes.txt"), []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := v.Install(context.Background(), envF, in, false); err == nil {
+		t.Error("a foreign directory without a manifest accepted")
+	}
+	if raw, _ := os.ReadFile(filepath.Join(fdir, "notes.txt")); string(raw) != "mine" {
+		t.Error("the foreign directory was overwritten")
+	}
+}
+
+// errorsAsInstallError reports err is an *InstallError at stage.
+func errorsAsInstallError(err error, stage Stage) bool {
+	ie, ok := err.(*InstallError)
+	return ok && ie.Stage == stage
+}
+
+// Uninstall and Installed: nothing there is a no-op; the generated plugin
+// is installed and removed; a foreign plugin is neither installed nor
+// removed.
+func TestVibeUninstallAndInstalled(t *testing.T) {
+	home := t.TempDir()
+	data := filepath.Join(home, "data")
+	env := Env{Home: home}
+	v := Vibe{}
+	dir := VibePluginDir(filepath.Join(home, ".vibe"))
+
+	if ok, err := v.Installed(context.Background(), env); err != nil || ok {
+		t.Errorf("nothing installed: %v %v", ok, err)
+	}
+	if err := v.Uninstall(context.Background(), env); err != nil {
+		t.Errorf("uninstall with nothing there: %v", err)
+	}
+	if _, err := v.Install(context.Background(), env, vibeIntegration(data, "1.0.0"), false); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := v.Installed(context.Background(), env); err != nil || !ok {
+		t.Errorf("installed: %v %v", ok, err)
+	}
+	if err := v.Uninstall(context.Background(), env); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("the plugin dir stays: %v", err)
+	}
+	if ok, _ := v.Installed(context.Background(), env); ok {
+		t.Error("still installed after uninstall")
+	}
+
+	// A foreign plugin is not backsight's: not installed, not removed.
+	fdir := VibePluginDir(filepath.Join(home, ".vibe"))
+	if err := os.MkdirAll(fdir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fdir, "plugin.json"), []byte(`{"name":"backsight"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := v.Installed(context.Background(), env); ok {
+		t.Error("a foreign plugin reads as installed")
+	}
+	if err := v.Uninstall(context.Background(), env); err == nil {
+		t.Error("a foreign plugin removed without a word")
+	}
+	if _, err := os.Stat(filepath.Join(fdir, "plugin.json")); err != nil {
+		t.Error("the foreign plugin was removed")
+	}
+}
+
+// The home: flag, then the variable, then ~/.vibe; a named home need not
+// exist (Vibe creates it) but must not be a file; the recorded home is
+// read back, never the shell's.
+func TestVibeHome(t *testing.T) {
+	v := Vibe{}
+	home := t.TempDir()
+	flag, shell := filepath.Join(home, "flag"), filepath.Join(home, "shell")
+	env := func(val string) func(string) string {
+		return func(k string) string {
+			if k == "VIBE_HOME" {
+				return val
+			}
+			return "x"
+		}
+	}
+	for _, tc := range []struct {
+		flag, shell, want string
+	}{
+		{flag, shell, flag},
+		{"", shell, shell},
+		{"", "", filepath.Join(home, ".vibe")},
+	} {
+		if got, err := v.ShellHome(home, tc.flag, env(tc.shell)); err != nil || got != tc.want {
+			t.Errorf("flag %q shell %q: %q %v", tc.flag, tc.shell, got, err)
+		}
+	}
+	// A named home that does not exist yet is fine (Vibe creates it),
+	// relative or not; a file is not.
+	if got, err := v.ShellHome(home, filepath.Join(home, "nope"), env("")); err != nil || got != filepath.Join(home, "nope") {
+		t.Errorf("a not-yet-existing home: %q %v", got, err)
+	}
+	file := filepath.Join(home, "afile")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := v.ShellHome(home, file, env("")); err == nil || !strings.Contains(err.Error(), "--vibe-home") {
+		t.Errorf("a file as the home: %v", err)
+	}
+	if _, err := v.ShellHome("", "", env("")); err == nil {
+		t.Error("no home directory at all accepted")
+	}
+
+	var st state.State
+	if err := v.RecordHome(&st, flag); err != nil || st.ClientOf(harnessid.Vibe).Profile != flag || st.ClientOf(harnessid.ClaudeCode) != nil {
+		t.Errorf("recorded %+v %v", st, err)
+	}
+	if got, err := v.RecordedHome(st); err != nil || got != flag {
+		t.Errorf("read back %q %v", got, err)
+	}
+	if err := v.RecordHome(&st, "relative/dir"); err == nil {
+		t.Error("a relative home recorded")
+	}
+	if got, _ := v.RecordedHome(state.State{}); got != "" {
+		t.Errorf("nothing recorded: %q", got)
+	}
+
+	if !v.IsDefaultProfile(home, "") || !v.IsDefaultProfile(home, filepath.Join(home, ".vibe")) || v.IsDefaultProfile(home, flag) {
+		t.Error("IsDefaultProfile")
+	}
+	// A symlink to ~/.vibe is the default profile too.
+	if err := os.MkdirAll(filepath.Join(home, ".vibe"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(home, "link")
+	if err := os.Symlink(filepath.Join(home, ".vibe"), link); err == nil {
+		if !v.IsDefaultProfile(home, link) {
+			t.Error("a symlink to ~/.vibe is not the default profile")
+		}
+	}
+	if l := v.Locate(Env{Home: home}); l.Dir != filepath.Join(home, ".vibe") || l.Settings != filepath.Join(home, ".vibe", "config.toml") || l.Conversations != filepath.Join(home, ".vibe", "logs", "session") {
+		t.Errorf("Locate %+v", l)
+	}
+	if l := v.Locate(Env{Home: home, Profile: flag}); l.Dir != flag || l.Settings != filepath.Join(flag, "config.toml") || l.Conversations != filepath.Join(flag, "logs", "session") {
+		t.Errorf("Locate %+v", l)
+	}
+}
+
+// HookCommand: the shim quoted for sh, then hook --harness vibe <event>,
+// the event the last word (vibe.go's contract, 0104's generator rule).
+func TestVibeHookCommand(t *testing.T) {
+	v := Vibe{}
+	cmd, err := v.HookCommand("/d/bin/current", EventStop, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cmd != "'/d/bin/current' hook --harness vibe stop" {
+		t.Errorf("%q", cmd)
+	}
+	spaced, err := v.HookCommand("/d/my bin/current", EventPreToolUse, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(spaced, " hook --harness vibe pre-tool-use") || !strings.HasPrefix(spaced, "'") {
+		t.Errorf("a shim with a space: %q", spaced)
+	}
+	for _, e := range v.Events() {
+		cmd, err := v.HookCommand("/d/bin/current", e.Event, false)
+		if err != nil || !strings.HasSuffix(cmd, " hook --harness vibe "+e.Event) {
+			t.Errorf("%s: %q %v", e.Event, cmd, err)
+		}
+	}
+}
+
+// Drift: none for an install as recorded with the keys written; the
+// version for another binary, the files edited, a missing shim, the
+// approval keys gone.
+func TestVibeDrift(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the shim is a symlink here")
+	}
+	home := t.TempDir()
+	data := filepath.Join(home, "data")
+	env := Env{Home: home}
+	v := Vibe{}
+	in := vibeIntegration(data, "1.0.0")
+	res, err := v.Install(context.Background(), env, in, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(data, "bin", "1.0.0-abc", "backsight")
+	_ = os.MkdirAll(filepath.Dir(target), 0o755)
+	_ = os.WriteFile(target, nil, 0o755)
+	if err := os.Symlink(target, in.Shim); err != nil {
+		t.Fatal(err)
+	}
+	// The approval keys written, as the caller writes them through the
+	// config editor.
+	vibeHome := filepath.Join(home, ".vibe")
+	settings := filepath.Join(vibeHome, "config.toml")
+	keys, _, err := vibecfg.SetApprovalKeys(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(settings, keys, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec := Recorded{Version: res.Version, ShimTarget: target, Data: data, BinaryVersion: "1.0.0"}
+	if d := v.Drift(env, rec, nil); d != nil {
+		t.Errorf("drift on a clean install: %v", d)
+	}
+	if d := v.Drift(env, Recorded{}, nil); d != nil {
+		t.Errorf("never installed: %v", d)
+	}
+	newer := rec
+	newer.BinaryVersion = "1.1.0"
+	if d := v.Drift(env, newer, nil); len(d) != 1 || !strings.Contains(d[0], "not this binary's") {
+		t.Errorf("another binary: %v", d)
+	}
+	// An edited generated file.
+	hooks := filepath.Join(VibePluginDir(vibeHome), "ai.mistral.vibe", "hooks.toml")
+	_ = os.WriteFile(hooks, []byte("# edited\n"), 0o644)
+	if d := v.Drift(env, rec, nil); len(d) != 1 || !strings.Contains(d[0], "files in") {
+		t.Errorf("edited files: %v", d)
+	}
+	// The keys gone, and the shim missing.
+	_ = os.WriteFile(settings, []byte("active_model = \"x\"\n"), 0o600)
+	_ = os.Remove(target)
+	d := v.Drift(env, rec, nil)
+	if len(d) != 3 || !strings.Contains(d[1], "missing") || !strings.Contains(d[2], "approval keys") {
+		t.Errorf("missing shim, keys gone: %v", d)
+	}
+	// An unreadable config.toml claims nothing about the keys.
+	_ = os.Remove(settings)
+	if d := v.Drift(env, rec, nil); len(d) != 2 {
+		t.Errorf("no config.toml: %v", d)
+	}
+}
+
+// The approval keys are exactly the four memory tools' under Vibe's naming:
+// mcp_backsight.<tool> gates as [tools.backsight_<tool>] (0104 D5,
+// verified on the plugin path in block 3).
+func TestVibeApprovalKeysMatchTheTools(t *testing.T) {
+	want := map[string]bool{}
+	for _, name := range (Vibe{}).ToolNames() {
+		tool := strings.TrimPrefix(name, "mcp_"+VibeServer+".")
+		if tool == name {
+			t.Fatalf("tool %q does not carry the prefix", name)
+		}
+		want[VibeServer+"_"+tool] = true
+	}
+	if len(want) != len(vibecfg.ApprovalKeys) {
+		t.Fatalf("tools %v, keys %v", want, vibecfg.ApprovalKeys)
+	}
+	for _, k := range vibecfg.ApprovalKeys {
+		if !want[k] {
+			t.Errorf("key %q names no memory tool", k)
+		}
+	}
+}
