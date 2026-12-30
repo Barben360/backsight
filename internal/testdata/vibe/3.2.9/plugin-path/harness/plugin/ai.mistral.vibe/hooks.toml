@@ -1,0 +1,30 @@
+# Block-3 spike: tap every wired event; answers nothing (pass-through).
+[[hooks]]
+name = "b3-session-start"
+type = "session_start"
+command = "/tmp/vibe-spike/tap.sh b3-session_start"
+
+[[hooks]]
+name = "b3-pre-agent"
+type = "pre_agent"
+command = "/tmp/vibe-spike/tap.sh b3-pre_agent"
+
+[[hooks]]
+name = "b3-pre-tool"
+type = "pre_tool"
+command = "/tmp/vibe-spike/tap.sh b3-pre_tool"
+
+[[hooks]]
+name = "b3-post-tool"
+type = "post_tool"
+command = "/tmp/vibe-spike/tap.sh b3-post_tool"
+
+[[hooks]]
+name = "b3-post-agent"
+type = "post_agent"
+command = "/tmp/vibe-spike/tap.sh b3-post_agent"
+
+[[hooks]]
+name = "b3-session-end"
+type = "session_end"
+command = "/tmp/vibe-spike/tap.sh b3-session_end"

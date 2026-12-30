@@ -1,0 +1,267 @@
+package harness
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+
+	"github.com/Barben360/backsight/internal/plugin"
+)
+
+// Vibe's generated plugin (block 3, https://github.com/Barben360/backsight/issues/505;
+// 0104 D2): one native plugin, <vibe home>/plugins/backsight/, holding the
+// manifest (plugin.json), the memory server (mcp.json), the hooks
+// (ai.mistral.vibe/hooks.toml), the skills (skills/) and a small wrapper
+// (backsight-shim) that mcp.json's command runs.
+//
+// Vibe has no plugin command: install, update and uninstall are file
+// copies, and Vibe discovers the plugin by scanning <home>/plugins/.
+// Sessions pin the plugin set by content digest, so an update takes effect
+// on new sessions (0104 D2); the pinned copies are read-only.
+//
+// The wrapper exists because mcp.json's command cannot be an absolute path
+// (Vibe refuses one — "stdio command must be a bare executable or start
+// with './'" — and a ./ path must resolve inside the plugin root, verified
+// in block 3, fixtures internal/testdata/vibe/3.2.9/plugin-path/): the
+// wrapper lives inside the plugin root and execs the shim, so the server
+// does not depend on the launching environment's PATH. Its exec bit
+// survives the session's pinning copy (verified there). Windows is to
+// confirm (a .bat wrapper or a binary copy), as HookCommand's cmd quoting
+// is.
+
+const (
+	// VibePlugin is the generated plugin's name and directory name.
+	VibePlugin = plugin.Name // "backsight"
+	// vibeLayout changes whenever the generated tree changes shape, so a
+	// development build gets a new plugin version.
+	vibeLayout = "1"
+	// vibeWrapper is the wrapper script inside the plugin root; mcp.json's
+	// command is "./" + vibeWrapper.
+	vibeWrapper = "backsight-shim"
+)
+
+// vibeGOOS is the system the plugin is generated for; tests replace it.
+var vibeGOOS = runtime.GOOS
+
+// VibePluginDir is where the plugin is installed under a Vibe home.
+func VibePluginDir(vibeHome string) string {
+	return filepath.Join(vibeHome, "plugins", VibePlugin)
+}
+
+// VibeVersion is the plugin's version for binary and shim: the binary's,
+// plus a hash of what the generated files depend on (the shim, the
+// layout), as Codex's plugin version is made.
+func VibeVersion(binary, shim string) string {
+	h := shortHash(vibeLayout, shim)
+	switch {
+	case binary == "" || binary == "dev":
+		return "0.0.0-dev+" + h
+	case strings.Contains(binary, "+"):
+		return binary + "." + h
+	}
+	return binary + "+" + h
+}
+
+// vibeManifest is plugin.json: the Agent Plugins 1.0 manifest with the
+// ai.mistral.vibe extension (0104 D2), every field one the strict schema
+// defines. defaultEnabled turns the plugin on without an enabled_plugins
+// edit.
+func vibeManifest(version string) map[string]any {
+	return map[string]any{
+		"$schema":     "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+		"name":        VibePlugin,
+		"version":     version,
+		"description": "Long-term memory for Mistral Vibe on your own Hindsight server: the memory tools, hooks and skills",
+		"author":      map[string]string{"name": plugin.Name},
+		"extensions": map[string]any{
+			"ai.mistral.vibe": map[string]any{
+				"schemaVersion":  1,
+				"displayName":    "backsight",
+				"defaultEnabled": true,
+			},
+		},
+	}
+}
+
+// vibeMCPJSON is mcp.json: the memory server, stdio, named backsight
+// (VibeServer), the wrapper as command (an absolute path is refused),
+// MCPArgs as args, and MCPEnv(data) as env — BACKSIGHT_HOME a literal
+// written at install time (0104 D2; Vibe forwards no environment to a
+// stdio server, C15 §5). The server's cwd defaults to the plugin root.
+func vibeMCPJSON(data string) map[string]any {
+	return map[string]any{
+		"$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+		"mcpServers": map[string]any{
+			VibeServer: map[string]any{
+				"type":    "stdio",
+				"command": "./" + vibeWrapper,
+				"args":    Vibe{}.MCPArgs(),
+				"env":     Vibe{}.MCPEnv(data),
+			},
+		},
+	}
+}
+
+// vibeWrapperScript is the wrapper mcp.json runs: exec the shim with the
+// args mcp.json gives, so the server is whatever the shim currently points
+// to, whatever the launching environment's PATH holds.
+func vibeWrapperScript(shim string) []byte {
+	return []byte("#!/bin/sh\nexec " + QuoteSh(shim) + " \"$@\"\n")
+}
+
+// tomlBasic quotes s as a TOML basic string: the strict hooks schema reads
+// basic or literal strings, and backsight's own words need only these
+// escapes.
+func tomlBasic(s string) string {
+	r := strings.NewReplacer(
+		`\`, `\\`, `"`, `\"`,
+		"\n", `\n`, "\r", `\r`, "\t", `\t`,
+	)
+	return `"` + r.Replace(s) + `"`
+}
+
+// vibeHooksTOML is ai.mistral.vibe/hooks.toml: one [[hooks]] entry per row
+// of Events(), in order, written with only the fields the strict schema
+// defines (name, type, command, match, timeout). Names are unique — Vibe
+// reports a duplicate and skips the hook. Every handler's command ends
+// with hook --harness vibe <event> (0104's generator rule), the matcher is
+// the ruled TOML string, and the timeout is seconds written as a float
+// (the schema types it float; Vibe's default, 60 s, is never left).
+//
+// The row filters the strict schema cannot express — VibeEvent's
+// ParentSession and ToolStatus guards — are not written here: the rows
+// they guard fire on every matching turn and the HANDLER filters on the
+// payload (block 4), so the two post_tool rows on mcp_backsight.* and the
+// "*" subagent rows are distinguished only by their command's last word.
+// The windows argument is hardcoded false because vibeTree refuses to
+// generate on Windows at all (below), so no Windows form is ever written.
+func vibeHooksTOML(shim string) ([]byte, error) {
+	c := Vibe{}
+	var b strings.Builder
+	for i, e := range c.Events() {
+		cmd, err := c.HookCommand(shim, e.Event, false)
+		if err != nil {
+			return nil, err
+		}
+		b.WriteString("[[hooks]]\n")
+		b.WriteString("name = " + tomlBasic(fmt.Sprintf("backsight-%d-%s", i+1, e.Event)) + "\n")
+		b.WriteString("type = " + tomlBasic(e.Name) + "\n")
+		b.WriteString("command = " + tomlBasic(cmd) + "\n")
+		if e.Matcher != "" {
+			b.WriteString("match = " + tomlBasic(e.Matcher) + "\n")
+		}
+		b.WriteString("timeout = " + strconv.FormatFloat(float64(e.Timeout), 'f', 1, 64) + "\n\n")
+	}
+	return []byte(b.String()), nil
+}
+
+// vibeTree is the generated plugin for shim, binary and data, by path
+// relative to the plugin's root, slash-separated: the manifest, mcp.json,
+// the wrapper, the hooks and the skills.
+//
+// Windows is refused outright: the wrapper is an sh script and the hook
+// commands are sh-quoted, and which shell backend a Windows Vibe runs
+// hooks through (Git Bash or PowerShell) is unverified — 0104 D2 records
+// the Windows story as to confirm. Rather than install a plugin that may
+// not run and that no check would ever flag, generation refuses, as
+// Codex's generator refuses a form it cannot produce (codexHooksJSON).
+func vibeTree(shim, binary, data string, skills map[string][]byte) (map[string][]byte, error) {
+	if vibeGOOS == "windows" {
+		return nil, errors.New("the Vibe plugin's Windows form is not ruled yet (0104 D2: the wrapper and the hook shell backend are to confirm): refusing to generate a plugin that may not run")
+	}
+	hooks, err := vibeHooksTOML(shim)
+	if err != nil {
+		return nil, err
+	}
+	manifest, err := marshalDoc(vibeManifest(VibeVersion(binary, shim)))
+	if err != nil {
+		return nil, err
+	}
+	mcp, err := marshalDoc(vibeMCPJSON(data))
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]byte{
+		"plugin.json":                manifest,
+		"mcp.json":                   mcp,
+		vibeWrapper:                  vibeWrapperScript(shim),
+		"ai.mistral.vibe/hooks.toml": hooks,
+	}
+	for p, raw := range skills {
+		out[p] = raw
+	}
+	return out, nil
+}
+
+// vibeReadTree is the files under the plugin's directory (none when it is
+// missing): the whole directory is backsight's, unlike Codex's
+// marketplace, which shares its root with other plugins.
+func vibeReadTree(dir string) (map[string][]byte, error) {
+	have := map[string][]byte{}
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(dir, p)
+		have[filepath.ToSlash(rel)] = raw
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return have, nil
+}
+
+// vibeChanged reports whether two generated trees differ (a path added,
+// removed or changed).
+func vibeChanged(have, want map[string][]byte) bool {
+	for p, v := range want {
+		if w, ok := have[p]; !ok || !bytes.Equal(v, w) {
+			return true
+		}
+	}
+	for p := range have {
+		if _, ok := want[p]; !ok {
+			return true
+		}
+	}
+	return false
+}
+
+// vibeOurs reports that the plugin directory holds backsight's generated
+// plugin: its manifest names backsight, by backsight, with the
+// ai.mistral.vibe extension. Anything else there is the user's, and is
+// never overwritten or removed.
+func vibeOurs(dir string) bool {
+	raw, err := os.ReadFile(filepath.Join(dir, "plugin.json"))
+	if err != nil {
+		return false
+	}
+	var m struct {
+		Name       string                     `json:"name"`
+		Author     struct{ Name string }      `json:"author"`
+		Extensions map[string]json.RawMessage `json:"extensions"`
+	}
+	if json.Unmarshal(raw, &m) != nil {
+		return false
+	}
+	_, ext := m.Extensions["ai.mistral.vibe"]
+	return m.Name == VibePlugin && m.Author.Name == plugin.Name && ext
+}

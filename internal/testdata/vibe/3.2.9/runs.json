@@ -189,5 +189,85 @@
   "policy": "auto-approve",
   "scenario": "call:strict_tool",
   "session_id": "86c733e7-3f89-e1bb-a27b-24a80d3c450b"
+ },
+ "b3-search": {
+  "scenario": "search",
+  "policy": "auto-approve",
+  "session_id": "71c49a1e-9038-9257-1256-78a4ba4c2d4c",
+  "plugin": "plugin-path/harness/plugin",
+  "tools_keys_mode": "none",
+  "note": "block-3 plugin-path run: server and hooks only from the plugin; no [[mcp_servers]], no user hooks.toml"
+ },
+ "b3-callruled": {
+  "scenario": "callfull:mcp_backsight.memory_search",
+  "policy": "auto-approve",
+  "session_id": "b5d8e80f-aa12-ac92-d1b9-b8e005da67d8",
+  "plugin": "plugin-path/harness/plugin",
+  "tools_keys_mode": "none",
+  "note": "block-3 plugin-path run: the ruled group name resolves and the call succeeds"
+ },
+ "b3-callalias": {
+  "scenario": "callfull:mcp_plugin_b85d083ac2707b5d_backsight.memory_search",
+  "policy": "auto-approve",
+  "session_id": "bf20be06-f172-5129-088a-3de3cd587473",
+  "plugin": "plugin-path/harness/plugin",
+  "tools_keys_mode": "none",
+  "note": "block-3 plugin-path run: the source-derived alias group is undefined (TypeError)"
+ },
+ "b3-keys-none": {
+  "scenario": "callfull:mcp_backsight.memory_search",
+  "policy": "accept-edits",
+  "session_id": "5f6323e3-8d95-dbc5-2bc7-acd2543dfe61",
+  "plugin": "plugin-path/harness/plugin",
+  "tools_keys_mode": "none",
+  "note": "block-3 plugin-path run: denied by the approval callback after pre_tool fired"
+ },
+ "b3-keys-ruled": {
+  "scenario": "callfull:mcp_backsight.memory_search",
+  "policy": "accept-edits",
+  "session_id": "021a5f87-d5fe-634a-087b-19e9219eccce",
+  "plugin": "plugin-path/harness/plugin",
+  "tools_keys_mode": "ruled ([tools.backsight_memory_search])",
+  "note": "block-3 plugin-path run: the ruled key allows the call"
+ },
+ "b3-keys-alias": {
+  "scenario": "callfull:mcp_backsight.memory_search",
+  "policy": "accept-edits",
+  "session_id": "3f7abf61-23cb-7e81-83fa-c0c4fd5741ce",
+  "plugin": "plugin-path/harness/plugin",
+  "tools_keys_mode": "alias ([tools.plugin_b85d083ac2707b5d_backsight_memory_search])",
+  "note": "block-3 plugin-path run: negative control, the alias key still denies"
+ },
+ "b3-wrap": {
+  "scenario": "callfull:mcp_backsight.memory_search",
+  "policy": "auto-approve",
+  "session_id": "f8574f40-a9f1-d5c9-ecef-8345474fe886",
+  "plugin": "plugin-path/wrapper (mcp.json command ./probe-wrap.sh)",
+  "tools_keys_mode": "none",
+  "note": "block-3 plugin-path run: the ./-wrapper command form works, exec bit survives pinning"
+ },
+ "gen-search": {
+  "scenario": "search",
+  "policy": "auto-approve",
+  "session_id": "",
+  "plugin": "plugin-path/generated/tree (real Vibe.Install output)",
+  "tools_keys_mode": "keys",
+  "note": "block-3 generated-plugin run: loads with no config issues, real tools listed as mcp_backsight.*"
+ },
+ "gen-nokeys3": {
+  "scenario": "callfull:mcp_backsight.memory_search:{\"queries\":[\"spike\"]}",
+  "policy": "accept-edits",
+  "session_id": "",
+  "plugin": "plugin-path/generated/tree",
+  "tools_keys_mode": "none",
+  "note": "block-3 generated-plugin run: denied without the approval keys (headless cannot give approval)"
+ },
+ "gen-keys3": {
+  "scenario": "callfull:mcp_backsight.memory_search:{\"queries\":[\"spike\"]}",
+  "policy": "accept-edits",
+  "session_id": "e5dd97b1-ee5f-1101-9a97-ff82151039be",
+  "plugin": "plugin-path/generated/tree",
+  "tools_keys_mode": "keys",
+  "note": "block-3 generated-plugin run: allowed with the keys, the call reached the real server; hooks registered (hook-bindings.json)"
  }
 }

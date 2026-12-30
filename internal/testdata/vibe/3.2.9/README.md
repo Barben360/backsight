@@ -200,3 +200,27 @@ file. Block 6 parses this folder.
   alternation); `re:mcp_backsight\.memory_search` fired (escaped dot);
   `nomatch` did not fire. Case-insensitivity of the glob dialect is
   source-only (`LH/vibe/_hook_matcher.py`), not exercised by these fixtures.
+
+## plugin-path/ — the block-3 plugin-path naming verification (issue #505)
+
+The verification 0104 D2 deferred to block 3, run on the same stock wheel with
+the same fake model and probe: a native plugin `backsight` in the scratch
+`VIBE_HOME` carries the server (`mcp.json`) and the hooks
+(`ai.mistral.vibe/hooks.toml`), with no `[[mcp_servers]]` and no user
+`hooks.toml`. Result: every ruled name holds on the plugin path — tool group
+`mcp_backsight`, hook `tool_name` `mcp_backsight.<tool>`, approval keys
+`[tools.backsight_*]` — so D5's M4 conditionality is not triggered. Also
+verified: plugin hooks run from the session's pinned read-only copy, the
+plugin's MCP server starts once at Vibe startup plus per session, `mcp.json`'s
+command cannot be an absolute path (a `./` wrapper inside the plugin root
+works and survives pinning), and `run_typescript`-mediated calls carry a
+compound `tool_call_id`. See `plugin-path/README.md` for the run table and
+evidence map; the runs are the `b3-*` entries of `runs.json`.
+
+`plugin-path/generated/` records the follow-up verification with backsight's
+own generator: the plugin `Vibe.Install` writes (shipped verbatim in
+`generated/tree/`) loads in a real Vibe 3.2.9 with no config issues, its
+hooks register, its server starts through the generated wrapper, and the
+ruled approval keys gate the real tools (denied without them under
+`accept-edits`, allowed with them). The runs are the `gen-*` entries of
+`runs.json`.

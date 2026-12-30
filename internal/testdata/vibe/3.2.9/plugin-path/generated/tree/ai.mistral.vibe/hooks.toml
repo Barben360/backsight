@@ -1,0 +1,70 @@
+[[hooks]]
+name = "backsight-1-session-start"
+type = "session_start"
+command = "'/tmp/vibe-spike/b3/gendata/bin/current' hook --harness vibe session-start"
+match = "re:startup|resume|clear|fork"
+timeout = 10.0
+
+[[hooks]]
+name = "backsight-2-user-prompt-submit"
+type = "pre_agent"
+command = "'/tmp/vibe-spike/b3/gendata/bin/current' hook --harness vibe user-prompt-submit"
+match = "main"
+timeout = 25.0
+
+[[hooks]]
+name = "backsight-3-subagent-start"
+type = "pre_agent"
+command = "'/tmp/vibe-spike/b3/gendata/bin/current' hook --harness vibe subagent-start"
+match = "*"
+timeout = 5.0
+
+[[hooks]]
+name = "backsight-4-pre-tool-use"
+type = "pre_tool"
+command = "'/tmp/vibe-spike/b3/gendata/bin/current' hook --harness vibe pre-tool-use"
+match = "re:ui\\.ask_user_question|ask_user_question|ui_ask_user_question"
+timeout = 10.0
+
+[[hooks]]
+name = "backsight-5-pre-tool-use"
+type = "pre_tool"
+command = "'/tmp/vibe-spike/b3/gendata/bin/current' hook --harness vibe pre-tool-use"
+match = "mcp_backsight.*"
+timeout = 10.0
+
+[[hooks]]
+name = "backsight-6-post-tool-use"
+type = "post_tool"
+command = "'/tmp/vibe-spike/b3/gendata/bin/current' hook --harness vibe post-tool-use"
+match = "mcp_backsight.*"
+timeout = 2.0
+
+[[hooks]]
+name = "backsight-7-post-tool-use-failure"
+type = "post_tool"
+command = "'/tmp/vibe-spike/b3/gendata/bin/current' hook --harness vibe post-tool-use-failure"
+match = "mcp_backsight.*"
+timeout = 2.0
+
+[[hooks]]
+name = "backsight-8-subagent-stop"
+type = "post_agent"
+command = "'/tmp/vibe-spike/b3/gendata/bin/current' hook --harness vibe subagent-stop"
+match = "*"
+timeout = 5.0
+
+[[hooks]]
+name = "backsight-9-stop"
+type = "post_agent"
+command = "'/tmp/vibe-spike/b3/gendata/bin/current' hook --harness vibe stop"
+match = "main"
+timeout = 5.0
+
+[[hooks]]
+name = "backsight-10-session-end"
+type = "session_end"
+command = "'/tmp/vibe-spike/b3/gendata/bin/current' hook --harness vibe session-end"
+match = "re:exit|clear|other"
+timeout = 1.0
+

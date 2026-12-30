@@ -1,0 +1,115 @@
+{
+  "b3-search": [
+    {
+      "pid": 1029514,
+      "cwd": "/tmp/vibe-spike/b3/home/plugins/backsight",
+      "PLUGIN_ROOT": "/tmp/vibe-spike/b3/home/plugins/backsight",
+      "PLUGIN_DATA": "/tmp/vibe-spike/b3/home/plugin-data/0050d8a96f03/backsight",
+      "BACKSIGHT_HOME": "/tmp/vibe-spike/b3/data"
+    },
+    {
+      "pid": 1029516,
+      "cwd": "/tmp/vibe-spike/b3/home/logs/session/plugins/packages/7e/7e662c5e8aae486256ac2538917b81a0a1c2d402c918760b281937581fdeca50",
+      "PLUGIN_ROOT": "/tmp/vibe-spike/b3/home/logs/session/plugins/packages/7e/7e662c5e8aae486256ac2538917b81a0a1c2d402c918760b281937581fdeca50",
+      "PLUGIN_DATA": "/tmp/vibe-spike/b3/home/plugin-data/0050d8a96f03/backsight",
+      "BACKSIGHT_HOME": "/tmp/vibe-spike/b3/data"
+    },
+    {
+      "pid": 1029518,
+      "cwd": "/tmp/vibe-spike/b3/home/logs/session/plugins/packages/7e/7e662c5e8aae486256ac2538917b81a0a1c2d402c918760b281937581fdeca50",
+      "PLUGIN_ROOT": "/tmp/vibe-spike/b3/home/logs/session/plugins/packages/7e/7e662c5e8aae486256ac2538917b81a0a1c2d402c918760b281937581fdeca50",
+      "PLUGIN_DATA": "/tmp/vibe-spike/b3/home/plugin-data/0050d8a96f03/backsight",
+      "BACKSIGHT_HOME": "/tmp/vibe-spike/b3/data"
+    }
+  ],
+  "b3-callruled": [
+    {
+      "pid": 1029739,
+      "cwd": "/tmp/vibe-spike/b3/home/plugins/backsight",
+      "PLUGIN_ROOT": "/tmp/vibe-spike/b3/home/plugins/backsight",
+      "PLUGIN_DATA": "/tmp/vibe-spike/b3/home/plugin-data/0050d8a96f03/backsight",
+      "BACKSIGHT_HOME": "/tmp/vibe-spike/b3/data"
+    },
+    {
+      "pid": 1029743,
+      "cwd": "/tmp/vibe-spike/b3/home/logs/session/plugins/packages/7e/7e662c5e8aae486256ac2538917b81a0a1c2d402c918760b281937581fdeca50",
+      "PLUGIN_ROOT": "/tmp/vibe-spike/b3/home/logs/session/plugins/packages/7e/7e662c5e8aae486256ac2538917b81a0a1c2d402c918760b281937581fdeca50",
+      "PLUGIN_DATA": "/tmp/vibe-spike/b3/home/plugin-data/0050d8a96f03/backsight",
+      "BACKSIGHT_HOME": "/tmp/vibe-spike/b3/data"
+    },
+    {
+      "pid": 1029747,
+      "cwd": "/tmp/vibe-spike/b3/home/logs/session/plugins/packages/7e/7e662c5e8aae486256ac2538917b81a0a1c2d402c918760b281937581fdeca50",
+      "PLUGIN_ROOT": "/tmp/vibe-spike/b3/home/logs/session/plugins/packages/7e/7e662c5e8aae486256ac2538917b81a0a1c2d402c918760b281937581fdeca50",
+      "PLUGIN_DATA": "/tmp/vibe-spike/b3/home/plugin-data/0050d8a96f03/backsight",
+      "BACKSIGHT_HOME": "/tmp/vibe-spike/b3/data"
+    },
+    {
+      "pid": 1029791,
+      "cwd": "/tmp/vibe-spike/b3/home/logs/session/plugins/packages/7e/7e662c5e8aae486256ac2538917b81a0a1c2d402c918760b281937581fdeca50",
+      "PLUGIN_ROOT": "/tmp/vibe-spike/b3/home/logs/session/plugins/packages/7e/7e662c5e8aae486256ac2538917b81a0a1c2d402c918760b281937581fdeca50",
+      "PLUGIN_DATA": "/tmp/vibe-spike/b3/home/plugin-data/0050d8a96f03/backsight",
+      "BACKSIGHT_HOME": "/tmp/vibe-spike/b3/data"
+    }
+  ],
+  "b3-keys-ruled": [
+    {
+      "pid": 1030555,
+      "cwd": "/tmp/vibe-spike/b3/home/plugins/backsight",
+      "PLUGIN_ROOT": "/tmp/vibe-spike/b3/home/plugins/backsight",
+      "PLUGIN_DATA": "/tmp/vibe-spike/b3/home/plugin-data/0050d8a96f03/backsight",
+      "BACKSIGHT_HOME": "/tmp/vibe-spike/b3/data"
+    },
+    {
+      "pid": 1030557,
+      "cwd": "/tmp/vibe-spike/b3/home/logs/session/plugins/packages/7e/7e662c5e8aae486256ac2538917b81a0a1c2d402c918760b281937581fdeca50",
+      "PLUGIN_ROOT": "/tmp/vibe-spike/b3/home/logs/session/plugins/packages/7e/7e662c5e8aae486256ac2538917b81a0a1c2d402c918760b281937581fdeca50",
+      "PLUGIN_DATA": "/tmp/vibe-spike/b3/home/plugin-data/0050d8a96f03/backsight",
+      "BACKSIGHT_HOME": "/tmp/vibe-spike/b3/data"
+    },
+    {
+      "pid": 1030559,
+      "cwd": "/tmp/vibe-spike/b3/home/logs/session/plugins/packages/7e/7e662c5e8aae486256ac2538917b81a0a1c2d402c918760b281937581fdeca50",
+      "PLUGIN_ROOT": "/tmp/vibe-spike/b3/home/logs/session/plugins/packages/7e/7e662c5e8aae486256ac2538917b81a0a1c2d402c918760b281937581fdeca50",
+      "PLUGIN_DATA": "/tmp/vibe-spike/b3/home/plugin-data/0050d8a96f03/backsight",
+      "BACKSIGHT_HOME": "/tmp/vibe-spike/b3/data"
+    },
+    {
+      "pid": 1030603,
+      "cwd": "/tmp/vibe-spike/b3/home/logs/session/plugins/packages/7e/7e662c5e8aae486256ac2538917b81a0a1c2d402c918760b281937581fdeca50",
+      "PLUGIN_ROOT": "/tmp/vibe-spike/b3/home/logs/session/plugins/packages/7e/7e662c5e8aae486256ac2538917b81a0a1c2d402c918760b281937581fdeca50",
+      "PLUGIN_DATA": "/tmp/vibe-spike/b3/home/plugin-data/0050d8a96f03/backsight",
+      "BACKSIGHT_HOME": "/tmp/vibe-spike/b3/data"
+    }
+  ],
+  "b3-wrap": [
+    {
+      "pid": 1031991,
+      "cwd": "/tmp/vibe-spike/b3/home/plugins/backsight",
+      "PLUGIN_ROOT": "/tmp/vibe-spike/b3/home/plugins/backsight",
+      "PLUGIN_DATA": "/tmp/vibe-spike/b3/home/plugin-data/0050d8a96f03/backsight",
+      "BACKSIGHT_HOME": "/tmp/vibe-spike/b3/data"
+    },
+    {
+      "pid": 1031993,
+      "cwd": "/tmp/vibe-spike/b3/home/logs/session/plugins/packages/c5/c57be94571f39ea84bcfe00559d2a532a0c45fc9fc590e570537f95f40aa4318",
+      "PLUGIN_ROOT": "/tmp/vibe-spike/b3/home/logs/session/plugins/packages/c5/c57be94571f39ea84bcfe00559d2a532a0c45fc9fc590e570537f95f40aa4318",
+      "PLUGIN_DATA": "/tmp/vibe-spike/b3/home/plugin-data/0050d8a96f03/backsight",
+      "BACKSIGHT_HOME": "/tmp/vibe-spike/b3/data"
+    },
+    {
+      "pid": 1031995,
+      "cwd": "/tmp/vibe-spike/b3/home/logs/session/plugins/packages/c5/c57be94571f39ea84bcfe00559d2a532a0c45fc9fc590e570537f95f40aa4318",
+      "PLUGIN_ROOT": "/tmp/vibe-spike/b3/home/logs/session/plugins/packages/c5/c57be94571f39ea84bcfe00559d2a532a0c45fc9fc590e570537f95f40aa4318",
+      "PLUGIN_DATA": "/tmp/vibe-spike/b3/home/plugin-data/0050d8a96f03/backsight",
+      "BACKSIGHT_HOME": "/tmp/vibe-spike/b3/data"
+    },
+    {
+      "pid": 1032054,
+      "cwd": "/tmp/vibe-spike/b3/home/logs/session/plugins/packages/c5/c57be94571f39ea84bcfe00559d2a532a0c45fc9fc590e570537f95f40aa4318",
+      "PLUGIN_ROOT": "/tmp/vibe-spike/b3/home/logs/session/plugins/packages/c5/c57be94571f39ea84bcfe00559d2a532a0c45fc9fc590e570537f95f40aa4318",
+      "PLUGIN_DATA": "/tmp/vibe-spike/b3/home/plugin-data/0050d8a96f03/backsight",
+      "BACKSIGHT_HOME": "/tmp/vibe-spike/b3/data"
+    }
+  ]
+}
