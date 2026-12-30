@@ -759,7 +759,20 @@ end to end with the new coverage:
 - **Reviewer risk suggestions, not implemented**: a mutation proving
   update rollback still runs when a post-write step exits 10/2, and
   one chain run without BACKSIGHT_HOME (the default-home no-literal
-  path end to end) — candidates for block 10's conformance review.
+  path end to end) — the reviewer accepted both as block-10
+  conformance-review candidates, neither required for convergence.
+
+### Review round 2 (2026-12-30): CONVERGED
+
+The reviewer verified all twelve round-1 findings resolved in the
+code at ef17fde8, confirmed the round-1 BLOCKER 2 was a stale-diff
+artifact, found no new blocker or major in the fixes, and returned
+**CONVERGED**. Its one residual NIT — `setup --undo`'s blanket
+Resume on a foreign plugin directory, the same unfinishable-rerun
+wording as round 1's MINOR 2 in the third `removeVibe` path — is
+fixed in 37f76008 (the same hand-removal wording, no Resume;
+`TestSetupUndoForeignVibePluginDir`, mutation-checked), and the two
+risk suggestions stand as block-10 candidates per its own verdict.
 
 ## Out of scope
 - The `target` runtime (external `mistralai.vibe.harness`) and the ACP/desktop clients beyond what the CLI plugin model gives them.
