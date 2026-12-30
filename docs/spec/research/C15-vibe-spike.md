@@ -105,7 +105,7 @@ An independent reviewer (fresh context, read-only) reviewed the first version of
 - **M1** the identity fixture carried a placeholder value → re-recorded with the payload's real session id (`mcp/tools-call.hook-injected-session.json` + `runs.json`; injector `hooks/answers/inject_session.py`).
 - **M2** several "observed" marks had no fixture → re-captured (strict-validation denial, usage-chunk refusal, effective config, process pids) or explicitly marked *observed, not fixtured* / source-only above.
 - **M7/M8** fixture gaps (failure payload, real four tools, full session folder) → filled (`hooks/post_tool.failure.json`, probe mirrors the real four tools, `session/` shipped whole).
-- Design amendments in 0104 (D3 identity row and subagent rows, D4 threat model, D5 conditionality, D1 home rule, D8 detection) are marked there as pending the author's sign-off.
+- Design amendments in 0104 (D3 identity row and subagent rows, D4 threat model, D5 conditionality, D1 home rule, D8 detection) were marked there as pending the author's sign-off; the D3 deviation list, the D4 restated threat model and the D5 conditionality were **ruled by the author 2026-12-29** (see the round-3 section below).
 - The reviewer could not verify source-only citations (the wheel is not in the repo) or the diff itself (no git in its sandbox); those remain source-cited above.
 
 ## Independent review, round 2 (2026-12-29) and corrections
@@ -121,7 +121,7 @@ A second independent reviewer (fresh context, read-only) re-reviewed the fixed v
 
 ## Open problems for the decision (0104)
 
-1. **Session identity for the memory server** — solved on 3.2.9 by hook-injected `tool_input` (§5), with the threat model restated in 0104 D4 (best-effort attribution, not a security boundary; pending the author's sign-off); the clean fix is upstream (session `_meta` on stdio calls, as Codex has; follow-up in #513 task 4).
+1. **Session identity for the memory server** — solved on 3.2.9 by hook-injected `tool_input` (§5), with the threat model restated in 0104 D4 (best-effort attribution, not a security boundary; **ruled by the author 2026-12-29**); the clean fix is upstream (session `_meta` on stdio calls, as Codex has; follow-up in #513 task 4).
 2. **Headless filtering** — ruled in 0104 D7 (record as interactive); #513 tracks a reliable signal.
 3. **The transcript read path** for block 6 — parse the unified store (now shipped whole in `session/`) vs the `--output-dir` export vs an app-server client; to be settled with fixtures in block 6.
 4. **The question gate** — target tool disabled by default in the local runtime (§7).
