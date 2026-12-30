@@ -99,6 +99,7 @@ func TestPauseSaysWhatToDoInClaudeCodeStartedFromCodex(t *testing.T) {
 	home := hookHome(t)
 	t.Chdir(filepath.Join(home, "billing"))
 	t.Setenv("BACKSIGHT_SESSION", "")
+	t.Setenv("VIBE_SESSION", "1") // set throughout: the Claude-from-Codex branch must still win (branch order pin)
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "s-claude")
 	t.Setenv("CODEX_SESSION_ID", cxRoot)
 	code, out, errOut := run(t, "pause")
@@ -107,7 +108,29 @@ func TestPauseSaysWhatToDoInClaudeCodeStartedFromCodex(t *testing.T) {
 	}
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "")
 	t.Setenv("CODEX_SESSION_ID", "")
-	if code, out, errOut := run(t, "pause"); code != output.Usage || !strings.Contains(out+errOut, "Claude Code or Codex session") {
+	t.Setenv("VIBE_SESSION", "") // no session marker at all: the ambient one must not leak in
+	if code, out, errOut := run(t, "pause"); code != output.Usage || !strings.Contains(out+errOut, "Claude Code, Codex or Mistral Vibe session") {
 		t.Errorf("no session at all: exit %d %s %s", code, out, errOut)
+	}
+}
+
+// A Mistral Vibe shell sets no session variable — its constant
+// VIBE_SESSION=1 marker carries no id (0104 D4) — so pause says so and
+// names where the id is found: `backsight why --json`, whose output always
+// carries the session field (its text output omits the id when the session
+// injected nothing, and in a shell that named none it falls back to the
+// latest session — the message says both).
+func TestPauseSaysWhatToDoInAVibeShell(t *testing.T) {
+	home := hookHome(t)
+	t.Chdir(filepath.Join(home, "billing"))
+	t.Setenv("BACKSIGHT_SESSION", "")
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "")
+	t.Setenv("CODEX_SESSION_ID", "")
+	t.Setenv("VIBE_SESSION", "1")
+	code, out, errOut := run(t, "pause")
+	if code != output.Usage || !strings.Contains(out+errOut, "this shell runs in Mistral Vibe, which sets no session variable") ||
+		!strings.Contains(out+errOut, "give --session <id>") || !strings.Contains(out+errOut, "`backsight why --json` prints it") ||
+		!strings.Contains(out+errOut, "the latest session's when the shell named none") {
+		t.Errorf("exit %d %s %s", code, out, errOut)
 	}
 }
