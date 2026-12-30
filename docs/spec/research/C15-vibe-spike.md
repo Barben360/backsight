@@ -207,14 +207,15 @@ New observations, each marked observed (run `b4-*` of
 
 1. **allowed-tools is parsed but never enforced** (source):
    `vibe/core/skills/models.py`'s `parse_allowed_tools` splits a string on
-   whitespace (or takes a list) into `SkillMetadata.allowed_tools`; the
-   only readers are plugin inspection/serialization
-   (`vibe/core/plugins/_native.py:1536,2798`, `inspection.py:399`) and the
-   Claude-plugin import adapter (`_foreign.py:938`, which turns them into
-   guidance text — not the native path). The skill tool itself
+   whitespace (or takes a list) into `SkillMetadata.allowed_tools`, which
+   the loaders carry (`_native.py:1536`, `models.py:177`'s
+   `SkillInfo.from_metadata`, the format adapters `_foreign.py:938` and
+   `_kimi.py:115`, `_compatibility.py:84`) and the inspection/serialization
+   paths read (`_native.py:2798`, `inspection.py:399`). **No approval or
+   enforcement decision in the local runtime reads a skill's
+   allowed_tools** — the skill tool itself
    (`LH/vibe/_skill_tools.py`'s `execute_skill_tool`) only returns the
-   skill body. No approval decision in the local runtime reads a skill's
-   allowed_tools. Consequence for backsight's rendering: emit none, and
+   skill body. Consequence for backsight's rendering: emit none, and
    carry every guarantee in the text (as Codex does).
 2. **No `$ARGUMENTS` substitution, no `!` command preload** (source):
    the invocation injects the skill body as context blocks

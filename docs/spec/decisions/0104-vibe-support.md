@@ -468,9 +468,12 @@ ruled text are marked **pending author sign-off**.
   parses `allowed-tools` (whitespace split,
   `vibe/core/skills/models.py`'s `parse_allowed_tools`) but **never
   enforces them** — the skill tool (`LH/vibe/_skill_tools.py`'s
-  `execute_skill_tool`) only returns the body, and the only readers of
-  `allowed_tools` are plugin inspection and serialization
-  (`vibe/core/plugins/_native.py`, `inspection.py`). So Vibe's rendering
+  `execute_skill_tool`) only returns the body, and the readers of
+  `allowed_tools` only carry or serialize it (the loaders
+  `vibe/core/plugins/_native.py:1536`, `models.py:177`, the format
+  adapters `_foreign.py:938`/`_kimi.py:115`, inspection
+  `inspection.py:399`); no approval decision reads it (C15's block-7
+  addendum). So Vibe's rendering
   emits no allowed-tools and no argument-hint, and every guarantee rides
   in the text (scope row 4 settled: Vibe enforces none, the text carries
   all): pause resumes only on the user's own words, doctor asks before
@@ -502,21 +505,32 @@ ruled text are marked **pending author sign-off**.
 - **The pause UX point (D4, scope row 5)**: `noShellSession` gains the
   Vibe branch — a Vibe shell sets no session variable (the constant
   `VIBE_SESSION=1` marker carries no id, C15 §5), so the message says so
-  and names where the id is found: `backsight why`, whose first line
-  prints it. The default message names all three tools. The static
-  `--session` flag helps are unchanged (they name the defaults that exist
-  on Claude/Codex; the Vibe case is answered by the no-session message) —
-  flagged on #509 in case he wants them reworded too.
+  and names where the id is found: `backsight why --json`, whose output
+  always carries the session field, with the latest-session fallback
+  stated (in a shell that named none, `why` falls back to the latest
+  session). The static `--session` flag helps are unchanged (they name
+  the defaults that exist on Claude/Codex; the Vibe case is answered by
+  the no-session message) — flagged on #509 in case he wants them
+  reworded too. **Known edge, pending author sign-off**: `why`'s text
+  output omits the id when the session injected nothing ("no injection
+  recorded for this session"); making `whyText` lead with `session <id>`
+  whenever one was resolved is a shared change and needs his sign-off —
+  the Vibe message points at `--json` meanwhile (review round 1).
 - **Version v32 → v33** with its history line; `wordingHash()` includes
   Vibe's notice and skills from v33 on, and the new hash is recorded in
   `wordings` — the recorded-expectation mechanism the done-when names.
-- **Tests that bite** (each verified to fail without its fix):
-  `TestVibeSkillFilesAreVibes` and `TestVibeTextsNameVibe` (new
+- **Tests that bite** — the wording tests verified to fail without their
+  fix: `TestVibeSkillFilesAreVibes` and `TestVibeTextsNameVibe` (new
   `internal/harness/vibe_texts_test.go`), `TestVibeSkillsMirrorClaudes`,
-  the Vibe rows of `TestSkillRefPerClient` and `TestSessionLinesPerClient`,
-  `TestPauseSaysWhatToDoInAVibeShell`; `TestPauseSaysWhatToDoInClaudeCodeStartedFromCodex`
-  now scrubs `VIBE_SESSION` (the ambient marker must not leak into the
-  "no session at all" case) and expects the three-tool default message.
+  `TestPauseSaysWhatToDoInAVibeShell`, and the « vibe drift » row of
+  `TestSessionLinesPerClient`. Shared-default pins (pass on the old code
+  by design, guarding the shared string): the Vibe rows of
+  `TestSkillRefPerClient` and the « vibe notice »/« vibe update » rows of
+  `TestSessionLinesPerClient` — Vibe shares Claude Code's ref string, so
+  the old default already returned them. `TestPauseSaysWhatToDoInClaudeCodeStartedFromCodex`
+  now scrubs `VIBE_SESSION` and sets it in its first phase (the
+  Claude-from-Codex branch must still win — branch-order pin, review
+  round 1) and expects the three-tool default message.
   `publictext_test.go` passes over the new user-visible strings.
 
 ## Out of scope
