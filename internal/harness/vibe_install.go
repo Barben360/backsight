@@ -103,7 +103,7 @@ func (Vibe) Locate(env Env) Location {
 func (Vibe) Install(ctx context.Context, env Env, in Integration, plan bool) (InstallResult, error) {
 	var res InstallResult
 	dir := VibePluginDir(Vibe{}.Locate(env).Dir)
-	want, err := vibeTree(in.Shim, in.BinaryVersion, in.Data, Vibe{}.Skills(in.Shim))
+	want, err := vibeTree(in.Shim, in.BinaryVersion, in.Home, Vibe{}.Skills(in.Shim))
 	if err != nil {
 		return res, &InstallError{Stage: Prepared, Err: err}
 	}
@@ -205,7 +205,7 @@ func (Vibe) Drift(env Env, rec Recorded, cfg *config.Config) []string {
 	shim := filepath.Join(rec.Data, "bin", plugin.ShimName(vibeGOOS))
 	if want := VibeVersion(rec.BinaryVersion, shim); want != rec.Version {
 		out = append(out, "Vibe plugin "+rec.Version+" is not this binary's ("+want+")")
-	} else if want, err := vibeTree(shim, rec.BinaryVersion, rec.Data, Vibe{}.Skills(shim)); err == nil {
+	} else if want, err := vibeTree(shim, rec.BinaryVersion, rec.Home, Vibe{}.Skills(shim)); err == nil {
 		have, _ := vibeReadTree(dir)
 		if vibeChanged(have, want) {
 			msg := "the Vibe plugin files in " + dir + " are not this binary's"

@@ -23,9 +23,11 @@ func init() {
 }
 
 // vibeIntegration is the Integration a Vibe install generates from: the
-// data directory, the stable shim, the binary's version.
+// data directory, the stable shim, the binary's version, and the home root
+// the BACKSIGHT_HOME value names (the data directory's parent in these
+// tests, as paths.Resolve lays a BACKSIGHT_HOME home out).
 func vibeIntegration(data, binary string) Integration {
-	return Integration{Data: data, Shim: filepath.Join(data, "bin", "current"), BinaryVersion: binary}
+	return Integration{Data: data, Home: filepath.Dir(data), Shim: filepath.Join(data, "bin", "current"), BinaryVersion: binary}
 }
 
 // Install: the plugin the first time (plan writes nothing), nothing the
@@ -356,7 +358,7 @@ func TestVibeDrift(t *testing.T) {
 	if err := os.WriteFile(settings, keys, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	rec := Recorded{Version: res.Version, ShimTarget: target, Data: data, BinaryVersion: "1.0.0"}
+	rec := Recorded{Version: res.Version, ShimTarget: target, Data: data, Home: filepath.Dir(data), BinaryVersion: "1.0.0"}
 	if d := v.Drift(env, rec, nil); d != nil {
 		t.Errorf("drift on a clean install: %v", d)
 	}
@@ -444,7 +446,7 @@ func TestVibeApprovalKeysMatchTheTools(t *testing.T) {
 func TestVibeWindowsRefused(t *testing.T) {
 	defer func(old string) { vibeGOOS = old }(vibeGOOS)
 	vibeGOOS = "windows"
-	if _, err := vibeTree("/d/bin/current", "1.0.0", "/d/data", nil); err == nil || !strings.Contains(err.Error(), "Windows") {
+	if _, err := vibeTree("/d/bin/current", "1.0.0", "/d", nil); err == nil || !strings.Contains(err.Error(), "Windows") {
 		t.Errorf("vibeTree on windows: %v", err)
 	}
 	home := t.TempDir()

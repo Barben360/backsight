@@ -172,17 +172,25 @@ type Installer interface {
 
 // Integration is what an install generates from: backsight's data
 // directory, the stable shim every generated file runs, the binary's
-// version, and the config (whose switches wire optional hooks).
+// version, and the config (whose switches wire optional hooks). Home is
+// the BACKSIGHT_HOME value the install resolved ("" for the default
+// home): Vibe writes it as mcp.json's env literal so the server
+// reconstructs the same directories (vibe.go's MCPEnv); the other
+// harnesses pass their home through their own means and leave it "".
 type Integration struct {
 	Data, Shim, BinaryVersion string
+	Home                      string
 	Config                    config.Config
 }
 
 // Recorded is what the last install recorded: the integration's version
 // and the binary the shim pointed to, for this data directory and binary.
+// Home is the BACKSIGHT_HOME value at install (""), which Vibe's Drift
+// rebuilds the plugin tree with (vibe_install.go).
 type Recorded struct {
 	Version, ShimTarget string
 	Data, BinaryVersion string
+	Home                string
 }
 
 // InstallResult is what an install did: its steps, and the version of

@@ -59,12 +59,19 @@ import (
 // Memory server (0104 D2, D4, D5). The plugin's mcp.json declares the
 // server named backsight (plugin.Name), stdio: command the shim, args
 // MCPArgs (`mcp --harness vibe`, the server's hidden flag), and env
-// MCPEnv(data): BACKSIGHT_HOME as a LITERAL written at install time from
-// the data directory — Vibe has no env_vars forwarding for stdio servers
-// (C15 §5), so a non-default backsight home must be written in. The server
-// then asks MCPCallSession for each call's session (block 5): Vibe gives
-// no _meta on stdio calls, so the session arrives hook-injected into the
-// call's arguments (0104 D4), and the call fails closed without it.
+// MCPEnv(home): BACKSIGHT_HOME as a LITERAL written at install time with
+// the value the install resolved — Vibe forwards no BACKSIGHT_HOME to a
+// stdio server (it is not in the MCP SDK's inherited set, C15 §5), so a
+// non-default backsight home must be written in. The literal is the home
+// ROOT, never the data directory: paths.Resolve rebuilds every directory
+// from it, and the data-directory form leaves the server looking for its
+// config in <data>/config (block 9's chain found it unstartable). With
+// the default home no literal is written: the server resolves from the
+// HOME its host forwards (observed: Vibe forwards HOME, PATH and TERM,
+// the SDK's inherited set). The server then asks MCPCallSession for each
+// call's session (block 5): Vibe gives no _meta on stdio calls, so the
+// session arrives hook-injected into the call's arguments (0104 D4), and
+// the call fails closed without it.
 // Vibe names the tools mcp_backsight.<tool> (the group mcp_<server>, a dot
 // separator — C15 §5); whether the plugin path names the group and the
 // [tools.*] approval keys the same way is block 3's to verify (0104 D5's
@@ -140,9 +147,14 @@ func (Vibe) HookArgs(event string) []string {
 func (Vibe) MCPArgs() []string { return []string{"mcp", "--harness", harnessid.Vibe} }
 
 // MCPEnv is the memory server's env in the plugin's mcp.json:
-// BACKSIGHT_HOME as a literal, written at install time from the data
-// directory (Vibe forwards no environment variables to a stdio server,
-// C15 §5; 0104 D2).
-func (Vibe) MCPEnv(data string) map[string]string {
-	return map[string]string{"BACKSIGHT_HOME": data}
+// BACKSIGHT_HOME as a literal, written at install time with the home root
+// the install resolved ("" for the default home: no literal, and the
+// server resolves from the HOME its host forwards — observed, block 9's
+// chain; 0104 D2's "no forwarding" holds for BACKSIGHT_HOME itself, which
+// is not in the MCP SDK's inherited set).
+func (Vibe) MCPEnv(home string) map[string]string {
+	if home == "" {
+		return nil
+	}
+	return map[string]string{"BACKSIGHT_HOME": home}
 }

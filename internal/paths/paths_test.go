@@ -138,3 +138,19 @@ func TestIndexDirs(t *testing.T) {
 		t.Errorf("state override: %s", d.IndexDir())
 	}
 }
+
+// Default resolves with BACKSIGHT_HOME set and no home directory at all:
+// a host that starts a process with a scrubbed environment (Vibe's stdio
+// server, which forwards only the MCP SDK's inherited variables) still
+// resolves, BACKSIGHT_HOME alone putting everything under one directory.
+func TestDefaultNeedsNoHomeWithBacksightHome(t *testing.T) {
+	t.Setenv("HOME", "")
+	t.Setenv("BACKSIGHT_HOME", "/b")
+	d, err := Default()
+	if err != nil {
+		t.Fatalf("Default with BACKSIGHT_HOME and no HOME: %v", err)
+	}
+	if d.Data != "/b/data" || d.Config != "/b/config" || d.State != "/b/state" {
+		t.Errorf("%+v", d)
+	}
+}

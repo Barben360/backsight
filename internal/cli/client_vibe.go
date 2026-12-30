@@ -210,8 +210,11 @@ func clientInstallVibe(ctx context.Context, flag string, plan bool) (clientInsta
 	}
 
 	// 4. The plugin, generated in the Vibe home (0104 D2): the copy is the
-	// whole registration, Vibe has no plugin command.
-	inst, err := vibe.Install(ctx, env, harness.Integration{Data: c.dirs.Data, Shim: shim, BinaryVersion: buildinfo.Version}, plan)
+	// whole registration, Vibe has no plugin command. Home is the
+	// BACKSIGHT_HOME value this install resolved ("" for the default
+	// home), written into mcp.json's env so the server reconstructs the
+	// same directories (harness.Integration.Home).
+	inst, err := vibe.Install(ctx, env, harness.Integration{Data: c.dirs.Data, Home: os.Getenv("BACKSIGHT_HOME"), Shim: shim, BinaryVersion: buildinfo.Version}, plan)
 	for _, s := range inst.Steps {
 		add(s.Name, did(s.Changed), s.Detail)
 	}

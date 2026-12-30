@@ -81,6 +81,13 @@ func (d Dirs) UpdateSnapshot() string { return filepath.Join(d.State, "update-sn
 
 // Default resolves the directories of the running process.
 func Default() (Dirs, error) {
+	// BACKSIGHT_HOME alone puts everything under one absolute directory,
+	// so no home directory is needed to resolve it: a host that starts a
+	// process with a scrubbed environment (Vibe's stdio server, which
+	// forwards only the MCP SDK's inherited variables) still resolves.
+	if os.Getenv("BACKSIGHT_HOME") != "" {
+		return Resolve(runtime.GOOS, "", os.Getenv)
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return Dirs{}, err

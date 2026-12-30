@@ -11,10 +11,11 @@ import (
 	"github.com/pelletier/go-toml/v2"
 )
 
-// genVibeTree is vibeTree with the test's fatal.
-func genVibeTree(t *testing.T, shim, binary, data string, skills map[string][]byte) map[string][]byte {
+// genVibeTree is vibeTree with the test's fatal. home is the BACKSIGHT_HOME
+// value the install resolved ("" for the default home).
+func genVibeTree(t *testing.T, shim, binary, home string, skills map[string][]byte) map[string][]byte {
 	t.Helper()
-	tree, err := vibeTree(shim, binary, data, skills)
+	tree, err := vibeTree(shim, binary, home, skills)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,12 +134,12 @@ func TestVibeHooksTOMLMatchers(t *testing.T) {
 
 // The tree's other files: the manifest (name, version, the ai.mistral.vibe
 // extension with defaultEnabled), mcp.json (the server named backsight,
-// the wrapper as command, MCPArgs, BACKSIGHT_HOME a literal), the wrapper
-// (exec the quoted shim with the args given).
+// the wrapper as command, MCPArgs, BACKSIGHT_HOME a literal of the home
+// root), the wrapper (exec the quoted shim with the args given).
 func TestVibeTreeFiles(t *testing.T) {
 	defer func(old string) { vibeGOOS = old }(vibeGOOS)
 	vibeGOOS = "linux" // these tests pin the generator's linux form; the Windows refusal has TestVibeWindowsRefused
-	tree := genVibeTree(t, "/d/bin/current", "1.0.0", "/d/data", map[string][]byte{"skills/pause/SKILL.md": []byte("one")})
+	tree := genVibeTree(t, "/d/bin/current", "1.0.0", "/d", map[string][]byte{"skills/pause/SKILL.md": []byte("one")})
 	for _, p := range []string{"plugin.json", "mcp.json", vibeWrapper, "ai.mistral.vibe/hooks.toml", "skills/pause/SKILL.md"} {
 		if _, ok := tree[p]; !ok {
 			t.Errorf("no %s in the tree", p)
@@ -179,20 +180,37 @@ func TestVibeTreeFiles(t *testing.T) {
 	if strings.Join(srv.Args, " ") != "mcp --harness vibe" {
 		t.Errorf("args %v", srv.Args)
 	}
-	if srv.Env["BACKSIGHT_HOME"] != "/d/data" {
-		t.Errorf("env %v", srv.Env)
+	// The env literal is the home ROOT the install resolved, never the
+	// data directory: paths.Resolve rebuilds every directory from it, and
+	// the data-directory form leaves the server looking for its config in
+	// <data>/config (block 9's chain found it unstartable).
+	if srv.Env["BACKSIGHT_HOME"] != "/d" {
+		t.Errorf("env %v, want the home root /d", srv.Env)
+	}
+	// The default home writes no literal: the server resolves from the
+	// HOME its host forwards.
+	var mcpDefault struct {
+		MCPServers map[string]struct {
+			Env map[string]string `json:"env"`
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(genVibeTree(t, "/d/bin/current", "1.0.0", "", nil)["mcp.json"], &mcpDefault); err != nil {
+		t.Fatal(err)
+	}
+	if env := mcpDefault.MCPServers[VibeServer].Env; len(env) != 0 {
+		t.Errorf("default home env %v, want none", env)
 	}
 	if got := string(tree[vibeWrapper]); got != "#!/bin/sh\nexec '/d/bin/current' \"$@\"\n" {
 		t.Errorf("wrapper %q", got)
 	}
 	// A shim with a space is quoted in the wrapper.
-	if got := string(genVibeTree(t, "/d/my bin/current", "1.0.0", "/d/data", nil)[vibeWrapper]); !strings.Contains(got, "exec '/d/my bin/current'") {
+	if got := string(genVibeTree(t, "/d/my bin/current", "1.0.0", "/d", nil)[vibeWrapper]); !strings.Contains(got, "exec '/d/my bin/current'") {
 		t.Errorf("wrapper with a spaced shim %q", got)
 	}
 }
 
 // Two generations over the same inputs are byte-identical; a new binary
-// moves only the manifest's version, a moved data directory only mcp.json,
+// moves only the manifest's version, a moved home only mcp.json,
 // a moved shim the manifest, the wrapper and the hooks (mcp.json names the
 // wrapper, not the shim), a changed skill only that skill. The skills
 // here are stubs: in production they embed the shim too, so a moved shim
@@ -202,8 +220,8 @@ func TestVibeTreeChangesOnlyWithItsInputs(t *testing.T) {
 	defer func(old string) { vibeGOOS = old }(vibeGOOS)
 	vibeGOOS = "linux" // these tests pin the generator's linux form; the Windows refusal has TestVibeWindowsRefused
 	skills := map[string][]byte{"skills/pause/SKILL.md": []byte("one")}
-	base := genVibeTree(t, "/d/bin/current", "1.0.0", "/d/data", skills)
-	if vibeChanged(base, genVibeTree(t, "/d/bin/current", "1.0.0", "/d/data", skills)) {
+	base := genVibeTree(t, "/d/bin/current", "1.0.0", "/d", skills)
+	if vibeChanged(base, genVibeTree(t, "/d/bin/current", "1.0.0", "/d", skills)) {
 		t.Error("two identical generations differ")
 	}
 	diff := func(other map[string][]byte) []string {
@@ -220,16 +238,16 @@ func TestVibeTreeChangesOnlyWithItsInputs(t *testing.T) {
 		}
 		return out
 	}
-	if d := diff(genVibeTree(t, "/d/bin/current", "1.1.0", "/d/data", skills)); len(d) != 1 || d[0] != "plugin.json" {
+	if d := diff(genVibeTree(t, "/d/bin/current", "1.1.0", "/d", skills)); len(d) != 1 || d[0] != "plugin.json" {
 		t.Errorf("a new binary: %v", d)
 	}
-	if d := diff(genVibeTree(t, "/d/bin/current", "1.0.0", "/elsewhere/data", skills)); len(d) != 1 || d[0] != "mcp.json" {
-		t.Errorf("a moved data directory: %v", d)
+	if d := diff(genVibeTree(t, "/d/bin/current", "1.0.0", "/elsewhere", skills)); len(d) != 1 || d[0] != "mcp.json" {
+		t.Errorf("a moved home: %v", d)
 	}
-	if d := diff(genVibeTree(t, "/elsewhere/bin/current", "1.0.0", "/d/data", skills)); len(d) != 3 {
+	if d := diff(genVibeTree(t, "/elsewhere/bin/current", "1.0.0", "/d", skills)); len(d) != 3 {
 		t.Errorf("a moved shim: %v", d)
 	}
-	if d := diff(genVibeTree(t, "/d/bin/current", "1.0.0", "/d/data", map[string][]byte{"skills/pause/SKILL.md": []byte("two")})); len(d) != 1 || d[0] != "skills/pause/SKILL.md" {
+	if d := diff(genVibeTree(t, "/d/bin/current", "1.0.0", "/d", map[string][]byte{"skills/pause/SKILL.md": []byte("two")})); len(d) != 1 || d[0] != "skills/pause/SKILL.md" {
 		t.Errorf("a changed skill: %v", d)
 	}
 }

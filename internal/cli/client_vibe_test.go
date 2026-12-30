@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -77,11 +78,31 @@ func TestClientInstallVibeFirstTime(t *testing.T) {
 	if raw, err := os.ReadFile(filepath.Join(vibeHome, "plugins", "backsight", "plugin.json")); err != nil || !strings.Contains(string(raw), `"name": "backsight"`) && !strings.Contains(string(raw), `"name":"backsight"`) {
 		t.Errorf("plugin.json: %v %s", err, raw)
 	}
-	raw, err := os.ReadFile(filepath.Join(vibeHome, "config.toml"))
+	// mcp.json's env names the home ROOT the install resolved, never the
+	// data directory: paths.Resolve rebuilds every directory from it, and
+	// the data-directory form leaves the server looking for its config in
+	// <data>/config, unstartable (block 9's chain found it so).
+	var mcp struct {
+		MCPServers map[string]struct {
+			Env map[string]string `json:"env"`
+		} `json:"mcpServers"`
+	}
+	raw, err := os.ReadFile(filepath.Join(vibeHome, "plugins", "backsight", "mcp.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if missing, err := vibecfg.ApprovalKeysMissing(raw); err != nil || len(missing) != 0 {
+	if err := json.Unmarshal(raw, &mcp); err != nil {
+		t.Fatal(err)
+	}
+	env := mcp.MCPServers["backsight"].Env
+	if want := os.Getenv("BACKSIGHT_HOME"); env["BACKSIGHT_HOME"] != want {
+		t.Errorf("mcp.json env BACKSIGHT_HOME %q, want the home root %q (data dir %q)", env["BACKSIGHT_HOME"], want, d.Data)
+	}
+	rawConfig, err := os.ReadFile(filepath.Join(vibeHome, "config.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if missing, err := vibecfg.ApprovalKeysMissing(rawConfig); err != nil || len(missing) != 0 {
 		t.Errorf("approval keys missing %v, err %v", missing, err)
 	}
 	// The state entry records what doctor's checks read.
