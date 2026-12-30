@@ -238,8 +238,9 @@ func fitVibe(s string) string {
 func (Vibe) PairsBySession(goos string) bool { return true }
 
 // PairsByPID: never. No pid variable reaches a Vibe hook (the recorded
-// env carries VIBE_HOME and VIBE_APP_SERVER_BIN only), and the server
-// pairs from the call's identity, not the process tree.
+// env carries VIBE_HOME, VIBE_APP_SERVER_BIN and VIBE_AUTH_MECHANISM
+// beside the scrubbed environment), and the server pairs from the
+// call's identity, not the process tree.
 func (Vibe) PairsByPID() bool { return false }
 
 // vibeQuestionTool is Vibe's question tool, qualified ui.ask_user_question
