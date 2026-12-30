@@ -42,6 +42,7 @@ type sshInstallFlags struct {
 	plan, nonInteractive    bool
 	configDir               string
 	codexHome               string            // this PC's Codex home, for connect's setup
+	vibeHome                string            // this PC's Mistral Vibe home, for connect's setup
 	install                 installFlags      // --provider --model --base-url --api-port --ui-port
 	changed                 func(string) bool // cmd.Flags().Changed
 }
@@ -114,6 +115,9 @@ func (f sshInstallFlags) command() string {
 	}
 	if f.codexHome != "" {
 		cmd += " --codex-home " + resumeWord(abs(f.codexHome))
+	}
+	if f.vibeHome != "" {
+		cmd += " --vibe-home " + resumeWord(abs(f.vibeHome))
 	}
 	return cmd
 }
@@ -411,7 +415,7 @@ func refuseTokenArgs(f sshInstallFlags, others ...string) error {
 
 // sshInstallAnswers checks the run's flags and answers, here only.
 func sshInstallAnswers(f sshInstallFlags) (map[string]string, error) {
-	if err := refuseTokenArgs(f, f.target, f.source, f.keyFile, f.configDir, f.codexHome); err != nil {
+	if err := refuseTokenArgs(f, f.target, f.source, f.keyFile, f.configDir, f.codexHome, f.vibeHome); err != nil {
 		return nil, err
 	}
 	if err := checkTarget(f.target); err != nil {
@@ -551,7 +555,7 @@ func runSSHInstall(ctx context.Context, e *env, f sshInstallFlags) (sshInstallRe
 	case h.Config && h.Mode == "remote":
 		return refuse(&output.Error{Code: output.Blocked, Message: t + " is a client of another memory server: install the server on that server's host instead, or join it from this PC with a token from there (backsight server token --out FILE there)"})
 	case h.Config && h.Role != config.RoleServer:
-		return refuse(&output.Error{Code: output.Blocked, Message: t + " is set up as a PC that uses the memory (with Claude Code, Codex or both): open its server there (backsight server expose --private <ip>, then backsight server token --out FILE) and run backsight connect --token-file FILE here"})
+		return refuse(&output.Error{Code: output.Blocked, Message: t + " is set up as a PC that uses the memory (with Claude Code, Codex or Mistral Vibe): open its server there (backsight server expose --private <ip>, then backsight server token --out FILE) and run backsight connect --token-file FILE here"})
 	case h.Config:
 		hostDetail = "backsight " + h.Version + ", server role"
 	case h.Version != "":
@@ -828,7 +832,7 @@ func runSSHInstall(ctx context.Context, e *env, f sshInstallFlags) (sshInstallRe
 		}
 	}
 	start("connect")
-	cres, err := runConnect(ctx, e, connectFlags{preread: &tok, resume: resume, answers: cargs, nonInteractive: f.nonInteractive, configDir: f.configDir, codexHome: f.codexHome})
+	cres, err := runConnect(ctx, e, connectFlags{preread: &tok, resume: resume, answers: cargs, nonInteractive: f.nonInteractive, configDir: f.configDir, codexHome: f.codexHome, vibeHome: f.vibeHome})
 	if cres.URL != "" {
 		res.Connect = &cres
 	}

@@ -178,7 +178,7 @@ func TestSSHInstallRefusesAPCWhateverItsTool(t *testing.T) {
 	_, src, h := sshMachine(t, "100.101.1.2")
 	h.version, h.role, h.mode, h.config = "9.9.9", "both", "local", true
 	code, out, errOut := run(t, sshInstallArgs(src, "--json")...)
-	if env := parseSSHInstall(t, out); code != output.Blocked || env.Error == nil || !strings.Contains(env.Error.Message, "Claude Code, Codex or both") {
+	if env := parseSSHInstall(t, out); code != output.Blocked || env.Error == nil || !strings.Contains(env.Error.Message, "Claude Code, Codex or Mistral Vibe") {
 		t.Errorf("exit %d, want 20 naming either tool\n%s%s", code, out, errOut)
 	}
 }

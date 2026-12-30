@@ -69,6 +69,9 @@ func (s *setupEnv) vibeInstallStep() setupStep {
 		}
 		var cr clientInstallResult
 		_ = json.Unmarshal(out.Data, &cr)
+		for _, st := range cr.Steps {
+			s.vibeAdded = s.vibeAdded || (st.Name == "plugin" && st.Status == "done")
+		}
 		return setup.Step{Name: "vibe", Status: "done", Detail: "plugin backsight in " + cr.Profile}, nil
 	}}
 }

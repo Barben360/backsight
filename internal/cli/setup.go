@@ -46,6 +46,7 @@ const setupResume = "backsight setup --resume"
 const (
 	claudeRestartStep = "restart Claude Code (or run /reload-plugins) so it loads the backsight plugin"
 	codexRestartStep  = "restart Codex so it loads backsight's plugins"
+	vibeRestartStep   = "restart Mistral Vibe so it loads the backsight plugin"
 )
 
 type setupFlags struct {
@@ -226,6 +227,7 @@ type setupEnv struct {
 	codexMemories bool
 	codexTrust    string
 	codexAdded    bool
+	vibeAdded     bool
 }
 
 // setupGOOS and setupGOARCH are the machine setup chooses defaults for
@@ -1811,6 +1813,10 @@ func (s *setupEnv) execute(ctx context.Context, res setupResult, interactive boo
 	if next := s.codexNextSteps(); len(next) > 0 {
 		res.RestartRequired = res.RestartRequired || s.codexAdded
 		res.NextSteps = append(res.NextSteps, next...)
+	}
+	if s.vibeAdded {
+		res.RestartRequired = true
+		res.NextSteps = append(res.NextSteps, vibeRestartStep)
 	}
 	if answers["backfill"] == "yes" {
 		res.NextSteps = append(res.NextSteps, "your past sessions are being imported in the background: backsight doctor shows the backfill's progress")
