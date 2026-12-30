@@ -639,6 +639,77 @@ ahead of a later block are marked **pending author sign-off**.
   assert the fix texts on their fault paths; `checkVibeName` names every
   clashing server, not just the last (multi-clash test added).
 
+## Block 9 implementation notes (2026-12-30, issue #511)
+
+Setup, verify, update, connect and the CI chain — every command that
+names a tool names Vibe too. Items that touch ruled text or a shared
+text are marked **pending author sign-off**.
+
+- **`client install --vibe` / `client uninstall --vibe`**
+  (`internal/cli/client_vibe.go`): the file-copy install D2 rules (the
+  whole plugin directory is backsight's; a foreign directory or extra
+  files are refused, never overwritten), the home resolved flag →
+  recorded → shell and recorded in the state entry, `refuseVibeMove`
+  (a moved home is refused, not silently re-pointed), `vibeNameClash`
+  (a user `[[mcp_servers]]` name normalizing to `backsight` is
+  refused, as block 8's doctor check reads it). **Pending author
+  sign-off**: the extra-files Conflict answers exit 10 (NeedsUser)
+  with a `rm -- <quoted files>` action — a new action pattern, where
+  Codex's conflicts stay Blocked.
+- **`verify --vibe`** (`internal/cli/verify_vibe.go`): every hook row
+  as Vibe sends it (subagent rows need both the `child-` prefix and a
+  parent session id), the memory server as `mcp --harness vibe` with
+  one call naming its session in `_backsight_session` (noted) and one
+  naming none (refused), then the store-and-recall round trip. **Known
+  gap, follow-up candidate**: verify drives the server with its own
+  environment, not the plugin's `mcp.json` env — the chain (below)
+  found the env literal bug verify could not see.
+- **Setup's three-way tools answer** (`questions.go`, `setup_vibe.go`):
+  `claude-code`, `codex`, `vibe` or any combination, comma-separated,
+  canonical order, the legacy `both` alias expanded; the default is
+  all tools found, the options are the found ones; asked when Codex or
+  Vibe is found; each tool's steps skipped when not picked;
+  `--vibe-home`; the preflight gains a `vibe` check (pip install
+  strings); backfill covers each wired tool and names them.
+  **Pending author sign-off**: the comma-list answer format and the
+  `both` alias, the found-based default and options, and
+  `backfillStepArgs` emitting the canonical form instead of `both`.
+- **`update apply`** regenerates Vibe's integration when wired and
+  rolls it back on failure. **Pending author sign-off**: the
+  refused-rule — a child exit 10/2 wrote nothing, so the vibe wiring
+  is left untouched and no rollback re-run happens.
+- **`connect` / `server install --ssh`** take `--vibe-home`; the
+  restart hints name the tools wired (`openSessionStep` list-based,
+  the existing strings byte-identical). **Pending author sign-off**:
+  `verifyToolPrefix` names Claude Code too when several tools ran
+  (it was unnamed before).
+- **The CI chain** (`scripts/vibe/`, job `vibe-chain`): a real Vibe
+  3.2.9 in a container against a scripted fake model and the scratch
+  server, ten checked steps — setup, verify, a `-p` turn storing a
+  memory with no approval prompt, recall, credit and the stop hook's
+  hold, flush, the cross-tool recall, update, undo, uninstall. Green
+  locally; re-introducing the mcp.json env bug fails it cleanly at
+  the session step. Findings recorded in D2's note above (the env
+  literal is the home root; Vibe forwards HOME/PATH/TERM but not
+  BACKSIGHT_HOME; no headless entrypoint is persisted, so `-p`
+  sessions are checked and flushed like interactive ones). **Shape
+  decision**: the cross-tool check drives the other two tools' own
+  `backsight mcp --harness <tool>` servers with their session
+  identities (Codex's `_meta.sessionId`, Claude Code's
+  `CLAUDE_CODE_SESSION_ID`) — their CLIs are not in the image — plus
+  the reverse direction (a Codex-harness store recalled in a real
+  Vibe turn).
+- **Tests that bite** — mutation-checked per slice, each mutation
+  making its test fail: verify 10/10, setup 17/17, update apply 8/8,
+  connect 10/10, the env fix 4/4, plus the chain's own bite (the env
+  bug re-introduced fails the session step with the server's
+  connection error as evidence).
+- **Enforced conventions satisfied**: the publictext scan passes over
+  every new literal; the docs-commands scan over the new flags;
+  `scripts/workflows_test.go` conventions hold for the `vibe-chain`
+  job (pinned actions, go 1.27.5, docs-only gate listed, stack-job
+  disk check extended to `vibe/run`).
+
 ## Out of scope
 - The `target` runtime (external `mistralai.vibe.harness`) and the ACP/desktop clients beyond what the CLI plugin model gives them.
 - Remote/registry plugins and account-scoped features.
