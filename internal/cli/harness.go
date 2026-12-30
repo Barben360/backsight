@@ -16,12 +16,14 @@ import (
 var claudeCode = harness.Claude{}
 
 // toolRunner runs the command of harness id: the claude CLI through
-// claudeRunner, the codex CLI through codexRunner (tests replace both);
-// nil for a harness whose command backsight never runs.
+// claudeRunner, the codex CLI through codexRunner, the vibe CLI through
+// vibeRunner (tests replace all three); nil for a harness whose command
+// backsight never runs.
 func toolRunner(id string) harness.Runner {
 	runner := map[string]func() claudeCLI{
 		harness.ClaudeCode: func() claudeCLI { return claudeRunner },
 		harnessid.Codex:    func() claudeCLI { return codexRunner },
+		harnessid.Vibe:     func() claudeCLI { return vibeRunner },
 	}[id]
 	if runner == nil {
 		return nil

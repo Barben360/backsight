@@ -67,7 +67,7 @@ match = "re:startup|resume|clear|fork"
 # session_end reasons
 match = "re:exit|clear|other"
 # question gate (tool disabled by default in the local runtime — see the row above)
-match = "re:ui\.ask_user_question|ask_user_question|ui_ask_user_question"
+match = "re:ui\\.ask_user_question|ask_user_question|ui_ask_user_question"
 # memory tools (identity injection, journaling, failure pitfalls)
 match = "mcp_backsight.*"
 # main-session-only rows (recall, credit hold)

@@ -32,7 +32,7 @@ var clientTables = []string{
 }
 
 // ClientIDs are the coding tools a client filter names, in display order.
-var ClientIDs = []string{harnessid.ClaudeCode, harnessid.Codex}
+var ClientIDs = []string{harnessid.ClaudeCode, harnessid.Codex, harnessid.Vibe}
 
 // filterClient shadows every client table, in tx, with client's rows of
 // it. client must be one of ClientIDs (it is written into the views'

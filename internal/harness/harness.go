@@ -23,6 +23,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 
 	"github.com/Barben360/backsight/internal/config"
@@ -103,6 +104,16 @@ type Runner func(ctx context.Context, env []string, args ...string) ([]byte, err
 // MissingError or an error wrapping either, so that callers tell a
 // missing tool from a failing one (errors.Is(err, ErrMissing)).
 var ErrMissing = errors.New("the tool's command was not found")
+
+// ErrNotImplemented: an adapter method its block has not implemented yet
+// (the skeleton blocks' stubs wrap it; errors.Is tells it apart).
+var ErrNotImplemented = errors.New("not implemented yet")
+
+// notYetFor is ErrNotImplemented for what, prefixed with the harness's
+// id, on one line.
+func notYetFor(id, what string) error {
+	return fmt.Errorf("%s %s: %w", id, what, ErrNotImplemented)
+}
 
 // MissingError is ErrMissing naming the command.
 type MissingError struct{ Command string }
@@ -269,18 +280,30 @@ type HookInput struct {
 	AgentID              string
 	AgentType            string
 	AgentTranscriptPath  string
-	LastAssistantMessage string
+	LastAssistantMessage string // a stop's last answer (Vibe's post_agent response_text)
 	Reason               string
-	Error                string // a failed tool call
+	Error                string // a failed tool call (Vibe's tool_error)
 	IsInterrupt          bool   // a failed tool call: the user interrupted it
 	StopHookActive       bool   // a stop: the turn goes on from a stop hook's block
 	// The fields Codex adds (Claude Code's decoder leaves them zero): the
-	// turn of a turn-scoped event, the tool call's id (equal to the memory
-	// call's _meta.callId), the model, the permission mode.
+	// turn of a turn-scoped event, the tool call's id (Codex's tool_use_id,
+	// equal to the memory call's _meta.callId; Vibe's tool_call_id), the
+	// model, the permission mode.
 	TurnID         string
 	ToolUseID      string
 	Model          string
 	PermissionMode string
+	// The fields Mistral Vibe adds (the other decoders leave them zero,
+	// 0104 D3/D4): the parent session of a subagent's event (Vibe has no
+	// SubagentStart/SubagentStop events; a child's pre_agent/post_agent
+	// carry parent_session_id, and the subagent rows guard on it), the
+	// agent config name (Vibe's agent_name: the child's type in a
+	// subagent; the reserved alias main matches root sessions and forks
+	// but never subagents), and a tool call's status (success or failure:
+	// the post-tool-use-failure row filters on it).
+	ParentSessionID string
+	AgentName       string
+	ToolStatus      string
 }
 
 // HookOutput is a hook's answer before encoding. At most one of Block and
