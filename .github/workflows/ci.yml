@@ -5,7 +5,7 @@ on:
   pull_request:
 permissions:
   contents: read
-# A newer push to a pull request cancels its older run (ten jobs, beside
+# A newer push to a pull request cancels its older run (eighteen jobs, beside
 # the 20 a public repository runs at once); main's runs all finish.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.sha }}
