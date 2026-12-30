@@ -30,7 +30,7 @@ Both plugins come from the same source as the Claude Code plugin, so a Claude Co
 
 ## Install
 
-`backsight setup` looks for Codex in its home: `--codex-home <dir>` when given, else `$CODEX_HOME` when set, else `~/.codex`. When it finds a working `codex` there, it asks which tools to wire (question `tools`): `claude-code`, `codex`, `vibe`, comma-separated for several. The default is every tool found. Without Codex, setup asks nothing new and wires the tools it finds as before.
+`backsight setup` looks for Codex in its home: `--codex-home <dir>` when given, else `$CODEX_HOME` when set, else `~/.codex`. When it finds a working `codex` there, it asks which tools to wire (question `tools`): `claude-code`, `codex`, `vibe`, comma-separated for several. The default is every tool found. The question is asked when Codex or Vibe is found; with neither, setup asks nothing new and wires the tools it finds as before.
 
 With Codex picked, setup:
 

@@ -97,7 +97,7 @@ When it finishes, restart Claude Code (or run `/reload-plugins`) so the plugin l
 | `backups`: daily encrypted backups | `on`, `off` | `on` |
 | `briefing_refresh`: how often the server may rewrite a project's briefing, the summary each session starts with; each option shows what it costs a month per active project with your model | `1h`, `6h`, `24h`, or any duration (`90m`; `0` is no floor) | `6h` |
 | `reference`, only when another Hindsight integration is wired: unwire it | `retire`, `keep` | `retire` |
-| `backfill`, only when a tool picked keeps past sessions (Claude Code's transcripts, Codex's history): import them in the background | `yes`, `no` | `yes` (`no` with `claude-code`) |
+| `backfill`, only when a tool picked keeps past sessions (Claude Code's transcripts, Codex's history, Vibe's): import them in the background | `yes`, `no` | `yes` (`no` with `claude-code`) |
 | `import`: import a folder of notes or another tool's memory files ([import](import.md)) | `yes`, `no` | `no` |
 | `import_path`, only after `import=yes`: the folder (`~` is your home folder) | a folder | none, you must answer; setup checks it holds files to import and shows their count and cost. A rerun leaves a folder already imported alone (`backsight import <folder>` sends its new files) |
 | `codex_import`, only with Codex, when its own memories hold files to send: import them in the background ([Codex](codex.md#codexs-own-memories)) | `yes`, `no` | `no` (`yes` recommended) |

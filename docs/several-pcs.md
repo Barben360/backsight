@@ -81,7 +81,7 @@ Last, it runs setup's client steps: the wiring of Claude Code, Codex, Vibe or an
 
 Restart Claude Code (or run `/reload-plugins`), and Codex and Vibe if they are wired. Until then, a session open while you ran connect recalls from the new server at once (each hook reads the config when it runs), but its memory tools keep the old one: their searches and reads still go there, and they write nothing to it (a note Claude stores waits in this PC's queue for the new server).
 
-Such a session started before this PC joined. The 15-minute job leaves it to the backfill, but when Claude Code or Codex ends it, it is sent whole to the new server, its turns from before the connect included, whatever you answered to the backfill offer: declining the backfill keeps out only the sessions that ended before. To keep a session off the shared server, end it before you run connect, and decline the backfill.
+Such a session started before this PC joined. The 15-minute job leaves it to the backfill, but when Claude Code, Codex or Vibe ends it, it is sent whole to the new server, its turns from before the connect included, whatever you answered to the backfill offer: declining the backfill keeps out only the sessions that ended before. To keep a session off the shared server, end it before you run connect, and decline the backfill.
 
 ## A PC that already has its own server
 

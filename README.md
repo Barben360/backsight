@@ -11,7 +11,7 @@
 [![Platforms: Linux, Windows and macOS (new)](https://img.shields.io/badge/platforms-Linux%2C%20Windows%20and%20macOS%20%28new%29-blue)](docs/compatibility.md)
 [![Hindsight 1.3.1](https://img.shields.io/badge/Hindsight-1.3.1-blue)](docs/compatibility.md)
 
-Long-term memory for [Claude Code](https://code.claude.com/docs/en/overview) and [Codex](https://developers.openai.com/codex), on a [Hindsight](https://github.com/vectorize-io/hindsight) server you run yourself.
+Long-term memory for [Claude Code](https://code.claude.com/docs/en/overview), [Codex](https://developers.openai.com/codex) and [Mistral Vibe](https://pypi.org/project/mistral-vibe/), on a [Hindsight](https://github.com/vectorize-io/hindsight) server you run yourself.
 
 - **What**: one Go binary that installs a memory server on your machine, in [Docker](https://www.docker.com/) or natively without it (the default on Windows), wires it into Claude Code, Codex, Mistral Vibe or any combination, and keeps it running.
 - **Why**: coding agents forget everything between sessions. With backsight, Claude Code, Codex and Mistral Vibe remember what you decided, fixed and learned, across all your projects, and recall it when it matters. Use several, and they share one memory.
@@ -268,7 +268,7 @@ Memory files from another tool ([LifeOS](https://github.com/danielmiessler/LifeO
 
 | To | Run | What stays |
 |---|---|---|
-| Stop recording this session | `/backsight:pause` in Claude Code (`/backsight:pause resume` to go on), `$backsight:pause` in Codex | Recall keeps working. |
+| Stop recording this session | `/backsight:pause` in Claude Code (`/backsight:pause resume` to go on), `$backsight:pause` in Codex, `/backsight:pause` in Mistral Vibe | Recall keeps working. |
 | Never record a project | `backsight pause --project` in its directory | Recall keeps working there. |
 | Remove backsight from Codex only | `backsight client uninstall --codex` | Claude Code's wiring, your memory. |
 | Undo setup | `backsight setup --undo` | backsight, your config and your memory; Claude Code, Codex and Vibe are as before. |
@@ -361,7 +361,7 @@ You mostly use Claude Code or Codex as before. Commands you may need:
 
 backsight is stable from v1.0.0: a one-person project, used daily by its author. Linux is the main tested platform. Windows 11 x86_64 is new: CI runs its tests and a full native install, store, backup, restore and uninstall on every pull request that changes more than documentation. Codex support is new in v1.2.0: CI drives a real Codex through setup, hook trust, a session, recall, credit, update and uninstall against a scripted model on every such pull request, and a test bench shares one memory between Claude Code on one PC and Codex on another; daily use with a real model is still young. Each release pins one Hindsight version, listed in [docs/compatibility.md](docs/compatibility.md).
 
-Found a problem? Ask your agent: `/backsight:doctor` in Claude Code, `$backsight:doctor` in Codex. It diagnoses, fixes with your OK, and drafts the issue it files only once you confirm. Or run `backsight report` yourself: it prints a redacted diagnostic and a link to file a GitHub issue, and sends nothing itself. For a security problem, see [SECURITY.md](SECURITY.md).
+Found a problem? Ask your agent: `/backsight:doctor` in Claude Code, `$backsight:doctor` in Codex, `/backsight:doctor` in Mistral Vibe. It diagnoses, fixes with your OK, and drafts the issue it files only once you confirm. Or run `backsight report` yourself: it prints a redacted diagnostic and a link to file a GitHub issue, and sends nothing itself. For a security problem, see [SECURITY.md](SECURITY.md).
 
 Contributing: [CONTRIBUTING.md](CONTRIBUTING.md).
 

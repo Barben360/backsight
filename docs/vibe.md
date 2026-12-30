@@ -33,7 +33,7 @@ The plugin comes from the same source as the Claude Code plugin and Codex's, so 
 
 ## Install
 
-`backsight setup` looks for Vibe in its home: `--vibe-home <dir>` when given, else `$VIBE_HOME` when set, else `~/.vibe`. When it finds a working `vibe` there, it asks which tools to wire (question `tools`): `claude-code`, `codex`, `vibe`, comma-separated for several. The default is every tool found. Without Vibe, setup asks nothing new and wires the tools it finds as before.
+`backsight setup` looks for Vibe in its home: `--vibe-home <dir>` when given, else `$VIBE_HOME` when set, else `~/.vibe`. When it finds a working `vibe` there, it asks which tools to wire (question `tools`): `claude-code`, `codex`, `vibe`, comma-separated for several. The default is every tool found. The question is asked when Codex or Vibe is found; with neither, setup asks nothing new and wires the tools it finds as before.
 
 With Vibe picked, setup:
 
@@ -178,7 +178,7 @@ Then restart Mistral Vibe: sessions pin the plugin set they started with (by con
 
 A plugin directory that is not backsight's generated one — your own plugin now lives there — is left alone: the command says to remove that directory by hand, then rerun, rather than offering a rerun that could not finish. Everything else in Vibe's `config.toml` stays as it was. Then restart Mistral Vibe: open sessions still run the removed plugin.
 
-`backsight setup --undo` removes the plugin and the approval keys from each Vibe home setup wired (not from one that had them before). `client uninstall --vibe` also forgets the Vibe home: no Vibe session is read after it. `--vibe-home <dir>` names another home than the recorded one; `--plan` shows what it would remove. A later `backsight setup --undo` leaves Vibe alone. `client install --vibe` wires it again. `client uninstall` without `--vibe` is refused: `backsight uninstall` removes backsight from this machine, every tool's wiring too.
+`backsight setup --undo` removes the plugin and the approval keys from each Vibe home setup wired (not from one that had them before). `client uninstall --vibe` also forgets the Vibe home: no Vibe session is read after it. `--vibe-home <dir>` names another home than the recorded one; `--plan` shows what it would remove. A later `backsight setup --undo` leaves Vibe alone. `client install --vibe` wires it again. `client uninstall` with neither `--codex` nor `--vibe` is refused: `backsight uninstall` removes backsight from this machine, every tool's wiring too.
 
 ## Windows
 
