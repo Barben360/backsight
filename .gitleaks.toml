@@ -1,8 +1,11 @@
 # Default gitleaks rules, plus allowlisted test files that must contain
-# credential-shaped fakes to prove they are caught or redacted.
+# credential-shaped fakes to prove they are caught or redacted, and the
+# recorded Vibe session stores whose UUID-shaped identifiers (subagent
+# spawn keys, idempotency keys — fake-model runs, no credentials) trip
+# the generic-api-key rule; those stores stay byte-faithful to the runs.
 [extend]
 useDefault = true
 
 [allowlist]
-description = "redaction tests (fake credentials by design)"
-paths = ['''internal/redact/redact_test\.go''', '''internal/claudecfg/claudecfg_test\.go''', '''internal/cli/server_ssh_test\.go''']
+description = "redaction tests (fake credentials by design) and recorded Vibe stores (UUID-shaped ids, not credentials)"
+paths = ['''internal/redact/redact_test\.go''', '''internal/claudecfg/claudecfg_test\.go''', '''internal/cli/server_ssh_test\.go''', '''internal/testdata/vibe/3\.2\.9/session-sub/.*(runtime-state|listing-summary)\.json''']
