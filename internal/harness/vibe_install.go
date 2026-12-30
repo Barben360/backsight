@@ -134,10 +134,14 @@ func (Vibe) Install(ctx context.Context, env Env, in Integration, plan bool) (In
 				return res, &InstallError{Stage: Prepared, Err: err}
 			}
 		}
-		// Always chmod, not only when the contents changed: writeTree
-		// writes 0644, and a re-install repairs a lost exec bit.
-		if err := os.Chmod(wrapperPath, 0o755); err != nil {
-			return res, &InstallError{Stage: Generated, Err: err}
+		// Chmod when the tree was rewritten (writeTree writes 0644) or
+		// the bit was lost: a re-install repairs it even when the
+		// contents did not change (a restore or a sync can drop it),
+		// and an unchanged, executable tree pays no syscall.
+		if changed || !bitOK {
+			if err := os.Chmod(wrapperPath, 0o755); err != nil {
+				return res, &InstallError{Stage: Generated, Err: err}
+			}
 		}
 	}
 	res.Steps = append(res.Steps, Step{Name: "plugin", Detail: dir + " (version " + res.Version + ")", Changed: changed || !bitOK})

@@ -136,6 +136,8 @@ func TestVibeHooksTOMLMatchers(t *testing.T) {
 // the wrapper as command, MCPArgs, BACKSIGHT_HOME a literal), the wrapper
 // (exec the quoted shim with the args given).
 func TestVibeTreeFiles(t *testing.T) {
+	defer func(old string) { vibeGOOS = old }(vibeGOOS)
+	vibeGOOS = "linux" // these tests pin the generator's linux form; the Windows refusal has TestVibeWindowsRefused
 	tree := genVibeTree(t, "/d/bin/current", "1.0.0", "/d/data", map[string][]byte{"skills/pause/SKILL.md": []byte("one")})
 	for _, p := range []string{"plugin.json", "mcp.json", vibeWrapper, "ai.mistral.vibe/hooks.toml", "skills/pause/SKILL.md"} {
 		if _, ok := tree[p]; !ok {
@@ -197,6 +199,8 @@ func TestVibeTreeFiles(t *testing.T) {
 // moves them as well — the test pins the generator's attribution, not the
 // production file count.
 func TestVibeTreeChangesOnlyWithItsInputs(t *testing.T) {
+	defer func(old string) { vibeGOOS = old }(vibeGOOS)
+	vibeGOOS = "linux" // these tests pin the generator's linux form; the Windows refusal has TestVibeWindowsRefused
 	skills := map[string][]byte{"skills/pause/SKILL.md": []byte("one")}
 	base := genVibeTree(t, "/d/bin/current", "1.0.0", "/d/data", skills)
 	if vibeChanged(base, genVibeTree(t, "/d/bin/current", "1.0.0", "/d/data", skills)) {

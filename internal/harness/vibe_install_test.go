@@ -32,6 +32,8 @@ func vibeIntegration(data, binary string) Integration {
 // second, the tree again for a new binary or a moved shim; a foreign
 // plugin directory is a conflict, never overwritten.
 func TestVibeInstall(t *testing.T) {
+	defer func(old string) { vibeGOOS = old }(vibeGOOS)
+	vibeGOOS = "linux" // these tests pin the generator's linux form; the Windows refusal has TestVibeWindowsRefused
 	home := t.TempDir()
 	data := filepath.Join(home, "data")
 	env := Env{Home: home}
@@ -169,6 +171,8 @@ func errorsAsInstallError(err error, stage Stage) bool {
 // is installed and removed; a foreign plugin is neither installed nor
 // removed.
 func TestVibeUninstallAndInstalled(t *testing.T) {
+	defer func(old string) { vibeGOOS = old }(vibeGOOS)
+	vibeGOOS = "linux" // these tests pin the generator's linux form; the Windows refusal has TestVibeWindowsRefused
 	home := t.TempDir()
 	data := filepath.Join(home, "data")
 	env := Env{Home: home}
