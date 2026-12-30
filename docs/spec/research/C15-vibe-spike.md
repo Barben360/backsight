@@ -168,15 +168,15 @@ New observations, each marked observed (run `b4-*` of
    b6-* fixtures): `CURRENT` → `generations/<n>/manifest.json` →
    `projection_state.chunks[]`; the manifest names **bare digests**, the
    files are `<digest>.json` / `<digest>.json.gz` (gzip from minor 11,
-   named by the digest of the uncompressed bytes, `_storage.py`'s
+   named by the digest of the uncompressed bytes, `LH/vibe/_storage.py`'s
    `_CHUNK_FILE_PATTERN`). Minors 10 and 11 read; 12 (the append-only log
    layout, `_LOG_LAYOUT_MINOR`) refused — never misread.
 2. **Projection entries** (observed, the b3-callruled / b4-sub / b4-huge
    stores): `type:"message"` role user carries only the user's own text
    (hook context lives in separate `notice` entries and in checkpoint
    parts marked `_meta.vibe.hookContext` / `vibe.injected` —
-   `_projection.py:143`'s `INJECTED_META_KEY`); role assistant carries
-   `outcome.type` ("committed" / "discarded", `_projection.py:1362,1534`);
+   `LH/vibe/_projection.py:143`'s `INJECTED_META_KEY`); role assistant carries
+   `outcome.type` ("committed" / "discarded", `LH/vibe/_projection.py:1362,1534`);
    `type:"effect"` with `detail.kind:"tool"` carries `toolName`, `input`
    and a top-level `toolCallId` (e.g. `typescript:3:call_fake_ts:0:tool:0`),
    the answer in `state.output`. `createdAt` is ms epoch on every entry.
@@ -185,20 +185,20 @@ New observations, each marked observed (run `b4-*` of
    `root_session_id`, `subagent_spawn_key`, `subagent_template_digest`,
    `agent_name: null`); the root's `meta.json` `child_sessions` stays `[]`
    even after the spawn (§8 corrected above). Child session ids are
-   `child-<24 hex>` (source: `_subagents/_operations.py`'s
+   `child-<24 hex>` (source: `LH/vibe/_subagents/_operations.py`'s
    `child_session_id`); root and fork ids are UUID-shaped
-   (`_session_id.py`'s `generate_session_id`).
+   (`LH/vibe/_session_id.py`'s `generate_session_id`).
 4. **A fork's metadata carries `parent_session_id` = its source** (source:
-   `_host.py`'s fork path, `SessionMetadataV1(...,
+   `LH/vibe/_host.py`'s fork path, `SessionMetadataV1(...,
    parent_session_id=source_session_id, ...)`; §4 recorded it) — so a
    fork's hook payloads name a parent session, and the wheel's own
    subagent discriminator is `main_session` (read from the metadata's
-   `subagent_spawn_key`, `_host.py:4511`, `_local_actions.py:894-896`),
+   `subagent_spawn_key`, `LH/vibe/_host.py:4511`, `LH/vibe/_local_actions.py:894-896`),
    which is not in the payload. Block 6's handler guard therefore keys on
    the child- prefix, not the parent field (0104's block-6 notes).
 5. **No fork drive exists outside the app-server**: no CLI flag or slash
-   command; only `app_server/session/fork` (`_host.py:1978`,
-   `session_api/app_server/session/procedures/session.py:455`). The fork
+   command; only `app_server/session/fork` (`LH/vibe/_host.py:1978`,
+   `LH/session_api/app_server/session/procedures/session.py:455`). The fork
    fixture row is source-only (options offered on #508: drive the
    app-server later, block 10's live proof, or the author rules
    source-only).

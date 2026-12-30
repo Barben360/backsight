@@ -66,6 +66,16 @@ const (
 	// vibeStoreFormat is the unified store's format string (C15 §8).
 	vibeStoreFormat = "mistral.vibe.unified-session-store/v1"
 
+	// vibeOldestMinor is the oldest store minor this reader understands:
+	// 10, what 3.2.9 writes. Older pointers exist in the wild — the wheel
+	// restores pre-delta pointers whose store_format_minor is absent as
+	// minor 1 (_storage.py's CurrentPointerV1, Field(default=1)) — but
+	// their layout is not this reader's: D6 refuses unknown minors rather
+	// than misreading, so they are refused too (an absent field decodes as
+	// 0 and is refused with them). Reading them is the author's to rule
+	// later.
+	vibeOldestMinor = 10
+
 	// vibeReadableMinor is the newest store minor this reader understands:
 	// 10 (plain chunks, what 3.2.9 writes) and 11 (gzip chunks,
 	// _storage.py's _GZIP_CHUNKS_MINOR). The minor-12 append-only log
@@ -154,6 +164,9 @@ func vibeLoadManifest(dir string) (*vibeStoreManifest, error) {
 	}
 	if cur.StoreFormat != vibeStoreFormat {
 		return nil, fmt.Errorf("%s: store format %q is not %q", dir, cur.StoreFormat, vibeStoreFormat)
+	}
+	if cur.StoreFormatMinor < vibeOldestMinor {
+		return nil, fmt.Errorf("%s: store minor %d is before this reader's %d", dir, cur.StoreFormatMinor, vibeOldestMinor)
 	}
 	if cur.StoreFormatMinor > vibeReadableMinor {
 		return nil, fmt.Errorf("%s: store minor %d is past this reader's %d", dir, cur.StoreFormatMinor, vibeReadableMinor)
@@ -255,7 +268,10 @@ func vibeStream(dir string) ([]byte, error) {
 
 // vibeSizes caches a store's stream length by its CURRENT pointer: the
 // pointer is rewritten on every generation bump, so its size and mtime
-// validate the cache (Codex's contentSizes pattern).
+// validate the cache (Codex's contentSizes pattern, eviction included —
+// one entry per store dir for the process's life). Open reads the stream
+// fresh and never the cache, so only the Size hint can ever be stale, as
+// Codex's.
 var vibeSizes sync.Map // dir → vibeSizedStore
 
 type vibeSizedStore struct {
@@ -539,20 +555,37 @@ func readVibeLine(br *bufio.Reader) (line []byte, n int64, tooLong bool, err err
 
 // vibeCWD is the store's working directory (meta.json's
 // environment.working_directory), "" when unreadable.
+// vibeCWD is the store's working directory: meta.json's
+// environment.working_directory, and when the folder has no meta.json —
+// a subagent child's, observed on b4-sub — the listing-summary's
+// entry.metadata.cwd, which every folder carries. "" when neither reads.
 func vibeCWD(dir string) string {
 	raw, err := os.ReadFile(filepath.Join(dir, "meta.json"))
+	if err == nil {
+		var m struct {
+			Environment struct {
+				WorkingDirectory string `json:"working_directory"`
+			} `json:"environment"`
+		}
+		if json.Unmarshal(raw, &m) == nil && m.Environment.WorkingDirectory != "" {
+			return m.Environment.WorkingDirectory
+		}
+	}
+	raw, err = os.ReadFile(filepath.Join(dir, "listing-summary.json"))
 	if err != nil {
 		return ""
 	}
-	var m struct {
-		Environment struct {
-			WorkingDirectory string `json:"working_directory"`
-		} `json:"environment"`
+	var ls struct {
+		Entry struct {
+			Metadata struct {
+				CWD string `json:"cwd"`
+			} `json:"metadata"`
+		} `json:"entry"`
 	}
-	if json.Unmarshal(raw, &m) != nil {
+	if json.Unmarshal(raw, &ls) != nil {
 		return ""
 	}
-	return m.Environment.WorkingDirectory
+	return ls.Entry.Metadata.CWD
 }
 
 // ReadConversation normalises the complete lines of r, which starts at
@@ -561,9 +594,13 @@ func vibeCWD(dir string) string {
 // attribution. Tool outputs (an effect's state.output), reasoning and
 // the context hooks added (notice entries, injected parts) never become
 // turns. An assistant message whose outcome is not "committed" (a
-// rejected completion) is skipped, as Codex skips a compaction's summary.
-// Unknown entry types are counted, never fatal. A read that starts
-// mid-stream takes the cwd from the store's meta.json when r is Open's.
+// rejected completion) is skipped, as Codex skips a compaction's summary;
+// one whose outcome was left out reads as a reply — the wheel restores
+// such an entry settled, "a published entry is never retracted"
+// (_projection.py's rebase docstring), so the lenient reading is the
+// wheel's own. Unknown entry types are counted, never fatal. A read that
+// starts mid-stream takes the cwd from the store's meta.json, else its
+// listing-summary, when r is Open's.
 func (Vibe) ReadConversation(r io.Reader, from int64) ([]transcript.Record, transcript.Stats, error) {
 	st := transcript.Stats{Consumed: from, Unknown: map[string]int{}}
 	stream, _ := r.(*vibeStreamReader)
@@ -618,6 +655,10 @@ func (Vibe) ReadConversation(r io.Reader, from int64) ([]transcript.Record, tran
 			case "user":
 				text = joinVibeText(e.Content)
 			case "assistant":
+				// An outcome left out reads as a reply: the wheel restores
+				// such an entry settled (_projection.py's rebase
+				// docstring), so only a present, non-committed outcome
+				// rejects it.
 				if e.Outcome != nil && e.Outcome.Type != "" && e.Outcome.Type != "committed" {
 					continue // a rejected completion: not a reply
 				}

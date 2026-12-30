@@ -334,7 +334,7 @@ that touch ruled text are marked **pending author sign-off**.
   folder (`TestVibeRefusesEscapingStoreNames`, verified to fail without
   the check). Minors
   10 (what 3.2.9 writes) and 11 are read; **minor 12 (the append-only log
-  layout, `_storage.py`'s `_LOG_LAYOUT_MINOR`) is refused** — D6 rules
+  layout, `LH/vibe/_storage.py`'s `_LOG_LAYOUT_MINOR`) is refused** — D6 rules
   refusing unknown minors rather than misreading, and reading 12 is the
   author's to rule later (flagged on #508).
 - **The projection carries the attribution contract** (scope row 4):
@@ -364,7 +364,7 @@ that touch ruled text are marked **pending author sign-off**.
   see the subagent items below. `AgentType` returns "" (no agent-type
   field is persisted; known edge, flagged on #508). The **fork row is
   source-only**: no CLI flag or slash command drives a fork, only
-  `app_server/session/fork` (`_host.py:1978`) — options offered on #508
+  `app_server/session/fork` (`LH/vibe/_host.py:1978`) — options offered on #508
   (drive the app-server later, block 10's live proof, or the author rules
   source-only); no synthetic fork folder was fabricated.
 - **Fixtures** (`internal/testdata/vibe/3.2.9/`, index entries appended
@@ -410,16 +410,16 @@ that touch ruled text are marked **pending author sign-off**.
 - **A fork is a main session, not a subagent — the ruled guard is amended,
   pending author sign-off** (flagged on #508). C15 §4 recorded the fact
   and the D3 guard missed it: a fork's metadata carries
-  `parent_session_id` = its source (the wheel's `_host.py` fork path), so
+  `parent_session_id` = its source (the wheel's `LH/vibe/_host.py` fork path), so
   a fork's payloads name a parent session and the ruled
   `parent_session_id` guard misclassified them — no recall on a fork's
   prompts, the subagent guide on its first turn. The wheel's own
   discriminator (`main_session`, read from the metadata's
-  `subagent_spawn_key` — `_host.py:4511`, `_local_actions.py`'s
+  `subagent_spawn_key` — `LH/vibe/_host.py:4511`, `LH/vibe/_local_actions.py`'s
   `_is_subagent`) is not in the payload; what is: the child's session id
   prefix — the wheel derives every child id as `child-<24 hex>`
-  (`_subagents/_operations.py`'s `child_session_id`), and root/fork ids
-  are UUID-shaped (`_session_id.py`'s `generate_session_id`).
+  (`LH/vibe/_subagents/_operations.py`'s `child_session_id`), and root/fork ids
+  are UUID-shaped (`LH/vibe/_session_id.py`'s `generate_session_id`).
   `vibeChild()` (Vibe + parent set + `child-` prefix) now guards
   `userPrompt`, `subagentStart` and `subagentStop` (which had none); three
   tests pin it, all verified to fail on the previous code.
@@ -434,6 +434,26 @@ that touch ruled text are marked **pending author sign-off**.
   land together, with the read path now available to attribute from. The
   skip-list re-basing on Vibe's types (deviation (b)) stays pending as
   ruled.
+- **Review round 1 (independent reviewer, CONVERGED with one minor and
+  six nits) — all addressed**: the store-minor **floor** is now refused
+  too (`vibeOldestMinor` = 10; minors below it — including an absent
+  `store_format_minor`, which decodes as 0 — are unknown to this reader,
+  and D6 refuses unknown minors rather than misreading; the wheel
+  restores pre-delta absent-minor pointers as 1, `LH/vibe/_storage.py`'s
+  `CurrentPointerV1`, and reading them is the author's to rule later);
+  a child folder's **cwd** now falls back to its listing-summary's
+  `entry.metadata.cwd` (child folders carry no meta.json); an assistant
+  entry whose **outcome was left out** keeps reading as a reply — the
+  wheel restores such an entry settled, "a published entry is never
+  retracted" (`LH/vibe/_projection.py`'s rebase docstring), so the lenient
+  reading is the wheel's own, now pinned by test; the `vibeSizes` cache
+  keeps Codex's no-eviction pattern with the justification recorded in
+  its comment (Open reads fresh, so only the Size hint can be stale); the
+  wheel-source citations are disambiguated with the `LH/` prefix (two
+  `_host.py` files exist in the wheel, in `vibe/app_server/` and
+  `LH/vibe/`); the stale "off until its blocks land" comment in
+  `vibe.go` is updated; the shadowing local in `subagentStart` is
+  renamed.
 
 ## Out of scope
 - The `target` runtime (external `mistralai.vibe.harness`) and the ACP/desktop clients beyond what the CLI plugin model gives them.

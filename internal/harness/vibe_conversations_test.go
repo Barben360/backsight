@@ -321,6 +321,13 @@ func TestVibeReadsTheSubagentStore(t *testing.T) {
 	if st.Unknown["notice"] != 4 {
 		t.Errorf("child notices %d, want 4", st.Unknown["notice"])
 	}
+	// The child folder has no meta.json: its cwd comes from its own
+	// listing-summary's entry.metadata.cwd (review round 1, NIT).
+	for _, r := range recs {
+		if r.CWD != "/tmp/vibe-spike/project" {
+			t.Errorf("child record cwd %q, want the listing-summary's /tmp/vibe-spike/project", r.CWD)
+		}
+	}
 
 	// the root reads as its own conversation too
 	rc2, err := v.Open(root, 0)
@@ -452,6 +459,23 @@ func TestVibeRefusesUnknownStoreMinors(t *testing.T) {
 	if _, err := v.Size(dir); err == nil || !strings.Contains(err.Error(), "other/v9") {
 		t.Errorf("foreign format: %v", err)
 	}
+	// The floor: minors below 10 are unknown to this reader too (D6
+	// refuses unknown minors rather than misreading) — including an absent
+	// store_format_minor, which decodes as 0 (the wheel restores such
+	// pre-delta pointers as minor 1; this reader refuses them, the author
+	// may rule reading them later).
+	write(`{"generation":"0000000000000001","store_format":"mistral.vibe.unified-session-store/v1","store_format_minor":1}`)
+	if _, err := v.Size(dir); err == nil || !strings.Contains(err.Error(), "before this reader's 10") {
+		t.Errorf("minor 1: %v", err)
+	}
+	write(`{"generation":"0000000000000001","store_format":"mistral.vibe.unified-session-store/v1","store_format_minor":9}`)
+	if _, err := v.Open(dir, 0); err == nil || !strings.Contains(err.Error(), "before this reader's 10") {
+		t.Errorf("minor 9: %v", err)
+	}
+	write(`{"generation":"0000000000000001","store_format":"mistral.vibe.unified-session-store/v1"}`)
+	if _, err := v.Size(dir); err == nil || !strings.Contains(err.Error(), "before this reader's 10") {
+		t.Errorf("absent minor: %v", err)
+	}
 	write(`not json`)
 	if _, err := v.Size(dir); err == nil {
 		t.Error("bad CURRENT accepted")
@@ -525,6 +549,10 @@ func TestVibeReadConversationCountsUnknownAndBad(t *testing.T) {
 		`{"type":"message","role":"user","content":[{"type":"text","text":"` + strings.Repeat("x", 300) + `"}],"createdAt":2000}`,
 		`{"type":"message","role":"assistant","content":[{"type":"text","text":"yo"}],"createdAt":3000,"outcome":{"type":"committed"}}`,
 		`{"type":"message","role":"assistant","content":[{"type":"text","text":"rejected"}],"createdAt":4000,"outcome":{"type":"discarded"}}`,
+		// An outcome left out reads as a reply: the wheel restores such an
+		// entry settled ("a published entry is never retracted",
+		// _projection.py's rebase docstring) — review round 1, NIT 1.
+		`{"type":"message","role":"assistant","content":[{"type":"text","text":"settled"}],"createdAt":5000}`,
 		"", // empty line: skipped
 	}
 	raw := strings.Join(lines, "\n") + "\n"
@@ -538,10 +566,10 @@ func TestVibeReadConversationCountsUnknownAndBad(t *testing.T) {
 	if st.BadLines != 2 { // the non-JSON line and the over-long one
 		t.Errorf("bad lines %d, want 2 (stats %+v)", st.BadLines, st)
 	}
-	if len(recs) != 2 {
-		t.Fatalf("%d records, want 2 (the discarded reply is skipped): %+v", len(recs), recs)
+	if len(recs) != 3 {
+		t.Fatalf("%d records, want 3 (the discarded reply is skipped, the outcome-absent one reads): %+v", len(recs), recs)
 	}
-	if recs[0].Turns[0].Content != "hi" || recs[1].Turns[0].Content != "yo" {
+	if recs[0].Turns[0].Content != "hi" || recs[1].Turns[0].Content != "yo" || recs[2].Turns[0].Content != "settled" {
 		t.Errorf("records %+v", recs)
 	}
 	if recs[0].SessionID != "s1" {

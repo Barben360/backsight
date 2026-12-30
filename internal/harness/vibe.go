@@ -27,17 +27,15 @@ import (
 //
 // A block touches this file only to add a field, never to restructure it.
 //
-// # Off until its blocks land
+// # On since block 6
 //
-// Vibe is known to ByID but not on: it is not in All (which the flush loop
-// and every per-harness pass iterate), it is never Default, and no command
-// detects or wires it on a user's machine yet. A command line that names it
-// (`backsight hook --harness vibe …`, `backsight mcp --harness vibe`)
-// reaches its stubs, which answer nothing: a hook prints nothing, a memory
-// call has no session. It is turned on by moving it from known to adapters
-// in registry.go, once blocks 3 (install records a Vibe home) and 6
-// (conversations read) have landed; setup and doctor offer it from block 3
-// on, through their own code.
+// Vibe is in adapters (registry.go) since block 6 landed the conversation
+// read path: the flush loop and every per-harness pass iterate it, and its
+// readers answer. It is still never Default, and no command detects or
+// wires it on a user's machine yet — setup, doctor and the client flags
+// offer it from their own blocks (3, 8, 9) through their own code. A command
+// line that names it (`backsight hook --harness vibe …`,
+// `backsight mcp --harness vibe`) reaches its handlers.
 //
 // # Contracts
 //

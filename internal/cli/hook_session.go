@@ -661,8 +661,8 @@ func (h *hookEnv) subagentStart() []byte {
 	// is the start signal (0104 D3). The mark lives in the child's own
 	// state, which the child's payloads name; Claude Code and Codex fire
 	// SubagentStart once per subagent and never set it.
-	vibeChild := h.vibeChild()
-	if vibeChild {
+	isChild := h.vibeChild()
+	if isChild {
 		st, _ := h.store.Load(h.in.SessionID)
 		if st.SubagentGuided {
 			return nil
@@ -695,7 +695,7 @@ func (h *hookEnv) subagentStart() []byte {
 		}
 		h.journalShows("briefing", itemsFromInjections(shown))
 	}
-	if vibeChild {
+	if isChild {
 		h.updateSession(func(s *session.State) error { s.SubagentGuided = true; return nil })
 	}
 	return h.answer(harness.EventSubagentStart, text, "")
