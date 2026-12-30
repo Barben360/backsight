@@ -13,9 +13,10 @@ var (
 	// line naming one (`hook --harness <id>`, `mcp --harness <id>`)
 	// reaches it, but nothing iterates it (All) and nothing defaults to
 	// it. A harness moves from here to adapters once its blocks land.
-	// None today: Codex moved on 2026-11-11, once its install (block 3)
-	// and its rollouts (block 6) had landed.
-	known []Adapter
+	// Vibe sits here (0104 D1): it moves to adapters once its install
+	// (block 3) and its conversations (block 6) have landed, as Codex did
+	// on 2026-11-11.
+	known = []Adapter{Vibe{}}
 )
 
 // All are the adapters that are on, Claude Code's first, then in the

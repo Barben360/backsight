@@ -8,6 +8,7 @@ package harnessid
 const (
 	ClaudeCode = "claude-code"
 	Codex      = "codex"
+	Vibe       = "vibe"
 )
 
 // Or is id, or ClaudeCode when id is empty: every record written before

@@ -387,6 +387,7 @@ func (s State) EpochOf(bank string) int {
 const (
 	HarnessClaudeCode = harnessid.ClaudeCode
 	HarnessCodex      = harnessid.Codex
+	HarnessVibe       = harnessid.Vibe
 )
 
 // Client remembers, for one coding tool, its settings as they were before

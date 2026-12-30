@@ -323,6 +323,10 @@ type claudeHookInput struct {
 	ToolUseID      string `json:"-"`
 	Model          string `json:"-"`
 	PermissionMode string `json:"-"`
+	// Vibe's fields, never read from Claude Code's events either.
+	ParentSessionID string `json:"-"`
+	AgentName       string `json:"-"`
+	ToolStatus      string `json:"-"`
 }
 
 func (Claude) DecodeHook(_ string, raw []byte) (HookInput, error) {

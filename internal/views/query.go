@@ -44,14 +44,14 @@ var (
 	sortValues  = []string{"shown", "used", "rate", "last_shown"}
 	stateValues = []string{"hidden", "wrong", "never_used"}
 	// clientValues are the coding tools' ids (harnessid), the client filter's values.
-	clientValues = []string{harnessid.ClaudeCode, harnessid.Codex}
+	clientValues = []string{harnessid.ClaudeCode, harnessid.Codex, harnessid.Vibe}
 )
 
 // ClientValues are the allowed values of client.
 func ClientValues() []string { return slices.Clone(clientValues) }
 
 // clientNames are the tools' names as the user reads them.
-var clientNames = map[string]string{harnessid.ClaudeCode: "Claude Code", harnessid.Codex: "Codex"}
+var clientNames = map[string]string{harnessid.ClaudeCode: "Claude Code", harnessid.Codex: "Codex", harnessid.Vibe: "Mistral Vibe"}
 
 // ClientName is the name of the coding tool id, the id itself when it is
 // not one this binary knows.

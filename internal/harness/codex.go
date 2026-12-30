@@ -1,8 +1,6 @@
 package harness
 
 import (
-	"errors"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -97,11 +95,9 @@ var (
 	_ HomeRecorder  = Codex{}
 )
 
-// ErrNotImplemented: a Codex method its block has not implemented yet.
-var ErrNotImplemented = errors.New("not available for Codex yet")
-
-// notYet is ErrNotImplemented for what, on one line.
-func notYet(what string) error { return fmt.Errorf("codex %s: %w", what, ErrNotImplemented) }
+// notYet is ErrNotImplemented for what, on one line (the sentinel is
+// harness.go's, shared by every adapter's skeleton).
+func notYet(what string) error { return notYetFor("codex", what) }
 
 // CodexServer is the memory server's name under Codex, the key of its
 // .mcp.json. Codex names a plugin's MCP tools mcp__<server>__<tool>, the

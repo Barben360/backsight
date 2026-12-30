@@ -138,6 +138,13 @@ type Clients struct {
 	ClaudeCode ClaudeCodeClient `toml:"claude_code" json:"claude_code"`
 	// Codex has no key yet: an empty [clients.codex] table parses.
 	Codex CodexClient `toml:"codex" json:"codex"`
+	// Vibe has no key yet either: an empty [clients.vibe] table parses
+	// (0104 D1). Like 0085's [clients.claude_code] lesson, an older binary
+	// refuses the whole config over the unknown table (the strict decoder's
+	// "unknown keys: clients.vibe"): the release notes and troubleshooting
+	// tell a manual downgrader to remove the table first (block 10 carries
+	// the note; there is no old name to rename back to, unlike [client]).
+	Vibe VibeClient `toml:"vibe" json:"vibe"`
 }
 
 // ClaudeCodeClient is what backsight keeps in Claude Code's own settings
@@ -149,6 +156,10 @@ type ClaudeCodeClient struct {
 // CodexClient is what backsight keeps in Codex's own settings: nothing
 // yet.
 type CodexClient struct{}
+
+// VibeClient is what backsight keeps in Mistral Vibe's own settings:
+// nothing yet (0104 D1).
+type VibeClient struct{}
 
 // Key paths of Claude Code's retention floor: where it lives, and where a
 // file written before the per-tool tables keeps it.
