@@ -469,11 +469,11 @@ ruled text are marked **pending author sign-off**.
   `vibe/core/skills/models.py`'s `parse_allowed_tools`) but **never
   enforces them** — the skill tool (`LH/vibe/_skill_tools.py`'s
   `execute_skill_tool`) only returns the body, and the readers of
-  `allowed_tools` only carry or serialize it (the loaders
+  `allowed_tools` only carry or serialize it (loaders
   `vibe/core/plugins/_native.py:1536`, `models.py:177`, the format
-  adapters `_foreign.py:938`/`_kimi.py:115`, inspection
-  `inspection.py:399`); no approval decision reads it (C15's block-7
-  addendum). So Vibe's rendering
+  adapters `_foreign.py:938`/`_kimi.py:115`/`_compatibility.py:84`,
+  serialization `_native.py:2798`, inspection `inspection.py:399` — full
+  list in C15's block-7 addendum); no approval decision reads it. So Vibe's rendering
   emits no allowed-tools and no argument-hint, and every guarantee rides
   in the text (scope row 4 settled: Vibe enforces none, the text carries
   all): pause resumes only on the user's own words, doctor asks before
