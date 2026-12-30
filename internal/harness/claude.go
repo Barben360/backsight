@@ -374,8 +374,8 @@ func (Claude) EncodeHook(o HookOutput) []byte {
 
 // MCPCallSession is CLAUDE_CODE_SESSION_ID, which Claude Code gives the
 // MCP servers it starts, one per session: the same for every call, whose
-// _meta it ignores.
-func (Claude) MCPCallSession(_ map[string]any, getenv func(string) string) string {
+// _meta and arguments it ignores.
+func (Claude) MCPCallSession(_, _ map[string]any, getenv func(string) string) string {
 	if getenv == nil {
 		return ""
 	}

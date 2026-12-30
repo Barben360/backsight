@@ -61,7 +61,7 @@ func TestCodexCallSessionIsTheRootSession(t *testing.T) {
 	}
 	for _, rel := range []string{"mcp/root.in.jsonl", "mcp/subagent.in.jsonl"} {
 		for _, meta := range codexCallMetas(t, rel) {
-			if got := (Codex{}).MCPCallSession(meta, env); got != codexRootSession {
+			if got := (Codex{}).MCPCallSession(meta, nil, env); got != codexRootSession {
 				t.Errorf("%s: call %v: session %q, want the root %q", rel, meta["callId"], got, codexRootSession)
 			}
 		}
@@ -81,7 +81,7 @@ func TestCodexCallSessionIsTheRootSession(t *testing.T) {
 	if err := json.Unmarshal(raw, &shared); err != nil || len(shared) != 2 {
 		t.Fatalf("%v %d", err, len(shared))
 	}
-	a, b := (Codex{}).MCPCallSession(shared[0].Meta, nil), (Codex{}).MCPCallSession(shared[1].Meta, nil)
+	a, b := (Codex{}).MCPCallSession(shared[0].Meta, nil, nil), (Codex{}).MCPCallSession(shared[1].Meta, nil, nil)
 	if a == "" || a != b || a != shared[0].Meta["sessionId"] || shared[0].Meta["threadId"] == shared[1].Meta["threadId"] {
 		t.Errorf("shared process: %q and %q", a, b)
 	}
@@ -101,13 +101,27 @@ func TestCodexCallWithoutItsSessionHasNone(t *testing.T) {
 		"turn names another":    {"sessionId": codexRootSession, "x-codex-turn-metadata": map[string]any{"session_id": "01a1c72c-5442-7f52-968f-e3e1dbac783c"}},
 		"turn metadata garbled": {"sessionId": codexRootSession, "x-codex-turn-metadata": "x"},
 	} {
-		if got := (Codex{}).MCPCallSession(meta, env); got != "" {
+		if got := (Codex{}).MCPCallSession(meta, nil, env); got != "" {
 			t.Errorf("%s: session %q", name, got)
 		}
 	}
 	// The turn's metadata may leave the session out: sessionId alone holds.
-	if got := (Codex{}).MCPCallSession(map[string]any{"sessionId": codexRootSession, "x-codex-turn-metadata": map[string]any{"turn_id": "t"}}, nil); got != codexRootSession {
+	if got := (Codex{}).MCPCallSession(map[string]any{"sessionId": codexRootSession, "x-codex-turn-metadata": map[string]any{"turn_id": "t"}}, nil, nil); got != codexRootSession {
 		t.Errorf("without the turn's session_id: %q", got)
+	}
+}
+
+// The arguments channel (0104 D4) never overrides what Codex trusts: a
+// model-supplied _backsight_session is ignored, _meta.sessionId wins, and
+// a call naming its session only in the arguments has none.
+func TestCodexCallSessionIgnoresTheInjectedArgument(t *testing.T) {
+	other := "01a1c72c-5442-7f52-968f-e3e1dbac783c"
+	args := map[string]any{"_backsight_session": other}
+	if got := (Codex{}).MCPCallSession(map[string]any{"sessionId": codexRootSession}, args, nil); got != codexRootSession {
+		t.Errorf("argument over _meta: %q", got)
+	}
+	if got := (Codex{}).MCPCallSession(nil, args, func(string) string { return codexRootSession }); got != "" {
+		t.Errorf("argument alone: %q", got)
 	}
 }
 

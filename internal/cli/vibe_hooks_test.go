@@ -173,10 +173,28 @@ func TestVibeQuestionGate(t *testing.T) {
 	if out := vibeFire(t, harness.EventPreToolUse, payload); out != nil {
 		t.Errorf("the gate denied twice: %s", out)
 	}
-	// A memory tool call is not a question.
+	// A memory tool call is not a question: it is not gated, and block 5's
+	// injector answers it with the session id in the call's arguments
+	// (0104 D4), the call's own arguments preserved.
 	payload["tool_name"] = "mcp_backsight.memory_search"
-	if out := vibeFire(t, harness.EventPreToolUse, payload); out != nil {
+	out = vibeFire(t, harness.EventPreToolUse, payload)
+	_, decision, _ = vibeAnswer(t, out)
+	if decision != "" {
 		t.Errorf("a memory call was gated: %s", out)
+	}
+	var answer struct {
+		HookSpecificOutput struct {
+			ToolInput map[string]any `json:"tool_input"`
+		} `json:"hook_specific_output"`
+	}
+	if err := json.Unmarshal(out, &answer); err != nil {
+		t.Fatalf("the injector's answer: %v (%s)", err, out)
+	}
+	if got := answer.HookSpecificOutput.ToolInput["_backsight_session"]; got != "s1" {
+		t.Errorf("a memory call got no injected session: %s", out)
+	}
+	if _, ok := answer.HookSpecificOutput.ToolInput["questions"]; !ok {
+		t.Errorf("the injector dropped the call's own arguments: %s", out)
 	}
 }
 

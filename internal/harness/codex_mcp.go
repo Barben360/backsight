@@ -54,10 +54,12 @@ var _ CallDirs = Codex{}
 const codexTurnMeta = "x-codex-turn-metadata"
 
 // MCPCallSession is the call's _meta.sessionId, when it is a session id
-// and the turn's metadata names no other; "" otherwise. getenv is never
-// read: a server's environment is per process, and a process may serve
-// several sessions.
-func (Codex) MCPCallSession(meta map[string]any, _ func(string) string) string {
+// and the turn's metadata names no other; "" otherwise. getenv and the
+// arguments are never read: a server's environment is per process, a
+// process may serve several sessions, and a model-supplied argument
+// (backsight's hook-injected _backsight_session among them) never
+// overrides the trusted _meta channel.
+func (Codex) MCPCallSession(meta map[string]any, _ map[string]any, _ func(string) string) string {
 	s, _ := meta["sessionId"].(string)
 	if !session.ValidID(s) {
 		return ""

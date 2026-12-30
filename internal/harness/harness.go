@@ -233,13 +233,17 @@ type Hooks interface {
 	// EncodeHook is the answer the tool reads; nil prints nothing.
 	EncodeHook(out HookOutput) []byte
 	// MCPCallSession is the session a memory tool call belongs to, from
-	// the call's _meta (meta, nil when the call has none) and the memory
-	// server's environment (getenv, nil when none); "" when neither names
-	// one. It is asked on every call, never once per server: a harness may
+	// the call's _meta (meta, nil when the call has none), its arguments
+	// (args, nil when none or not an object — backsight's hook-injected
+	// identity channel, 0104 D4) and the memory server's environment
+	// (getenv, nil when none); "" when none of them names one. Each
+	// harness reads the sources it trusts and ignores the others: a
+	// model-supplied argument never overrides a harness's own channel.
+	// It is asked on every call, never once per server: a harness may
 	// give each call its session (and share one server between several),
 	// another hands its server one at start. The session is the one its
 	// hooks name (HookInput.SessionID), the key of the record they keep.
-	MCPCallSession(meta map[string]any, getenv func(string) string) string
+	MCPCallSession(meta map[string]any, args map[string]any, getenv func(string) string) string
 	// PairsBySession says hooks also record their session under its id,
 	// because the tool's process tree may not pair the memory server with
 	// the hooks by process id on goos.
@@ -317,7 +321,7 @@ type HookInput struct {
 const InputKindContext = "context"
 
 // HookOutput is a hook's answer before encoding. At most one of Block and
-// Deny is set; either one wins over Context and Banner.
+// Deny is set; either one wins over Context, Banner and ToolInput.
 type HookOutput struct {
 	// Event is backsight's event id the answer is for.
 	Event string
@@ -329,6 +333,12 @@ type HookOutput struct {
 	Block string
 	// Deny refuses the tool call, with this reason for the agent.
 	Deny string
+	// ToolInput is a pre-tool answer's rewritten tool_input (Vibe's
+	// identity injection, 0104 D4: the call's arguments plus the
+	// hook-injected _backsight_session). Only Vibe's EncodeHook emits
+	// it; the harnesses that name the call's session themselves leave
+	// it nil.
+	ToolInput json.RawMessage
 }
 
 // Conversations finds and parses the conversations a harness stores.

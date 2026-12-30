@@ -3,6 +3,7 @@ package cli
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -40,16 +41,25 @@ type searchArgs struct {
 	Scope    string   `json:"scope,omitempty" jsonschema:"auto (current project, transverse, related projects and the whole memory; default) or all (the whole memory only)"`
 	Limit    int      `json:"limit,omitempty" jsonschema:"most new memories returned (default 20)"`
 	MinScore *float64 `json:"min_score,omitempty" jsonschema:"relevance floor (default 0.4); lower it to widen"`
+	// Session is the hook-injected identity (0104 D4): declared so the
+	// runtime's strict re-validation of hook rewrites accepts the
+	// field; the server reads it from the raw arguments, not from here.
+	// It carries no served description: the static context's cap is
+	// ruled (0103) and four descriptions would break it, and D4 rules
+	// the declaration, not a wording.
+	Session string `json:"_backsight_session,omitempty"`
 }
 
 type readArgs struct {
-	ID string `json:"id" jsonschema:"the memory id shown by memory_search, or the short id (first 8 characters) of a memory shown in this session"`
+	ID      string `json:"id" jsonschema:"the memory id shown by memory_search, or the short id (first 8 characters) of a memory shown in this session"`
+	Session string `json:"_backsight_session,omitempty"`
 }
 
 type storeArgs struct {
 	Kind    string `json:"kind" jsonschema:"decision, correction, convention, pitfall, state or lesson"`
 	Text    string `json:"text" jsonschema:"1-3 sentences: the fact, why, absolute dates (2026-10-24, never \"today\")"`
 	Project string `json:"project,omitempty" jsonschema:"default: the current project; \"transverse\" only for a user-wide rule (it reaches every project)"`
+	Session string `json:"_backsight_session,omitempty"`
 }
 
 type creditArgs struct {
@@ -57,6 +67,7 @@ type creditArgs struct {
 	Verdict    string   `json:"verdict,omitempty" jsonschema:"used (default), confirmed, none, wrong or outdated"`
 	Correction string   `json:"correction,omitempty" jsonschema:"with wrong or outdated: 1-3 sentences, as for memory_store"`
 	Evidence   string   `json:"evidence,omitempty" jsonschema:"with wrong or outdated: at most 300 characters"`
+	Session    string   `json:"_backsight_session,omitempty"`
 }
 
 // live is the session and project of the Claude Code session this server
@@ -333,11 +344,18 @@ func (d mcpDeps) forCall(req *mcp.CallToolRequest) mcpDeps {
 		d.cfg.Projects.Aliases = fresh.Projects.Aliases
 	}
 	a := d.harnessOf()
-	var meta map[string]any
+	var meta, args map[string]any
 	if req != nil && req.Params != nil {
 		meta = req.Params.GetMeta()
+		// The call's arguments, backsight's hook-injected identity
+		// channel (0104 D4): raw JSON on the wire, nil when absent or
+		// not an object — the adapter then names no session and the
+		// call fails closed where the session matters.
+		if len(req.Params.Arguments) > 0 {
+			_ = json.Unmarshal(req.Params.Arguments, &args)
+		}
 	}
-	s := a.MCPCallSession(meta, d.getenv)
+	s := a.MCPCallSession(meta, args, d.getenv)
 	if !a.PairsByPID() {
 		d.sessionID = s
 		d.callDirs = nil
@@ -1196,7 +1214,7 @@ func newMCPDeps(adapter harness.Adapter, getenv func(string) string, d paths.Dir
 	current := currentProject(home, cfg)
 	tw := telemetry.New(d.State, telemetry.Common{V: instructions.Version, Project: current, BinaryVersion: buildinfo.Version, Client: adapter.ID()})
 	return mcpDeps{dirs: d, home: home, cfg: cfg, sec: sec, engine: eng, current: current, tw: tw, generation: generation,
-		sessionID: adapter.MCPCallSession(nil, getenv), adapter: adapter, getenv: getenv}
+		sessionID: adapter.MCPCallSession(nil, nil, getenv), adapter: adapter, getenv: getenv}
 }
 
 // mcpTransport is the memory server's transport: stdio (tests replace it).

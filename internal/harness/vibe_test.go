@@ -40,11 +40,7 @@ func init() {
 		"ID", "Name", "Tag", "ToolPrefix", "ToolNames", "HookArgs", "MCPArgs", "MCPEnv"}})
 	// vibe_install.go is block 3's, declared in vibe_install_test.go.
 	// vibe_hooks.go is block 4's, declared in vibe_hooks_test.go.
-	vibeOwns("vibe_mcp.go", vibePart{stubs: map[string]func() bool{
-		"MCPCallSession": func() bool {
-			return Vibe{}.MCPCallSession(map[string]any{"_backsight_session": "s"}, func(string) string { return "s" }) == ""
-		},
-	}})
+	// vibe_mcp.go is block 5's, declared in vibe_mcp_test.go.
 	vibeOwns("vibe_conversations.go", vibePart{stubs: map[string]func() bool{
 		"Conversations": func() bool { return Vibe{}.Conversations(Env{Home: "/home/u"}) == nil },
 		"SessionOf":     func() bool { return Vibe{}.SessionOf("/x/unified/s") == "" },

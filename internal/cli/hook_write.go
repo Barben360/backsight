@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/Barben360/backsight/internal/buildinfo"
 	"github.com/Barben360/backsight/internal/harness"
+	"github.com/Barben360/backsight/internal/harnessid"
 	"github.com/Barben360/backsight/internal/hook"
 	"github.com/Barben360/backsight/internal/instructions"
 	"github.com/Barben360/backsight/internal/paths"
@@ -43,7 +45,10 @@ func init() {
 		if !ok {
 			return nil, nil
 		}
-		return h.gate(), nil
+		if out := h.gate(); out != nil {
+			return out, nil
+		}
+		return h.injectSession(), nil
 	}
 	handlers["stop"] = func(ctx context.Context, _ string, input []byte) ([]byte, error) {
 		h, ok := newHookEnv(ctx, input, "") // read (detector, outcomes) or write: either side needs it
@@ -84,6 +89,30 @@ func sessionEnd(ctx context.Context, event string, input []byte) ([]byte, error)
 		}
 	}
 	return nil, nil
+}
+
+// injectSession is Vibe's identity injection (0104 D4): a memory tool
+// call's arguments gain _backsight_session, the payload's own session id,
+// overwriting any model-supplied value (the runtime re-validates hook
+// rewrites strictly, so the tools' schemas declare the field). The other
+// harnesses name the call's session themselves (Codex's _meta, Claude
+// Code's environment) and inject nothing; a call that is not a memory
+// tool's, or whose arguments are not an object, is left alone — the
+// server fails closed on the absent field.
+func (h *hookEnv) injectSession() []byte {
+	if h.adapter.ID() != harnessid.Vibe || !strings.HasPrefix(h.in.ToolName, h.adapter.ToolPrefix()) {
+		return nil
+	}
+	var args map[string]any
+	if len(h.in.ToolInput) == 0 || json.Unmarshal(h.in.ToolInput, &args) != nil || args == nil {
+		return nil
+	}
+	args[harness.VibeCallSessionArg] = h.in.SessionID
+	raw, err := json.Marshal(args)
+	if err != nil {
+		return nil
+	}
+	return h.adapter.EncodeHook(harness.HookOutput{Event: harness.EventPreToolUse, ToolInput: raw})
 }
 
 // gate (SPEC §6.2): before AskUserQuestion, if the main agent ran no
