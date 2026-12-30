@@ -158,7 +158,7 @@ func TestSetupWiresVibeAndUndoGivesItBack(t *testing.T) {
 
 // setup --undo meeting a foreign plugin directory (the user's own plugin
 // now lives where backsight's was) says what unblocks — removing the
-// directory by hand — and offers no rerun no rerun can finish (review
+// directory by hand — instead of offering a rerun no rerun can finish (review
 // round 2, residual NIT; the same wording as the two uninstalls).
 func TestSetupUndoForeignVibePluginDir(t *testing.T) {
 	if runtime.GOOS == "windows" {
