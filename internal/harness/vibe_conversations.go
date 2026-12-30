@@ -268,8 +268,8 @@ func vibeStream(dir string) ([]byte, error) {
 
 // vibeSizes caches a store's stream length by its CURRENT pointer: the
 // pointer is rewritten on every generation bump, so its size and mtime
-// validate the cache (Codex's contentSizes pattern, eviction included —
-// one entry per store dir for the process's life). Open reads the stream
+// validate the cache (Codex's contentSizes pattern, no eviction — one
+// entry per store dir for the process's life). Open reads the stream
 // fresh and never the cache, so only the Size hint can ever be stale, as
 // Codex's.
 var vibeSizes sync.Map // dir → vibeSizedStore
@@ -553,8 +553,6 @@ func readVibeLine(br *bufio.Reader) (line []byte, n int64, tooLong bool, err err
 	}
 }
 
-// vibeCWD is the store's working directory (meta.json's
-// environment.working_directory), "" when unreadable.
 // vibeCWD is the store's working directory: meta.json's
 // environment.working_directory, and when the folder has no meta.json —
 // a subagent child's, observed on b4-sub — the listing-summary's

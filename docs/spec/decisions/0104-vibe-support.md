@@ -343,14 +343,16 @@ that touch ruled text are marked **pending author sign-off**.
   `_meta.vibe.hookContext` / `vibe.injected`, which `joinVibeText` skips
   (verified on the b4-huge store: the user message holds one part, the
   prompt; 200 KB of hook context in notices, counted never turned). Role
-  assistant reads as a reply only when its `outcome.type` is "committed"
-  (discarded ones skipped); `type:"effect"` with `detail.kind:"tool"`
+  assistant reads as a reply when its `outcome.type` is "committed" or was
+  left out (the wheel restores such an entry settled — see the round-1
+  bullet; discarded ones skipped); `type:"effect"` with `detail.kind:"tool"`
   reads as one action with its name and input, its id preferring the
   entry's `toolCallId` (the id the hook payloads carry — block 5's
   correlation), the answer in `state.output` never read. Notices count as
   unknown, bad JSON as bad lines, unknown types counted — never fatal
   (doctor's row). Timestamps from `createdAt` (ms epoch), the cwd from
-  `meta.json`'s `environment.working_directory`, `Record.UUID` a
+  `meta.json`'s `environment.working_directory`, else the listing-summary's
+  `entry.metadata.cwd` (a child folder carries no meta.json), `Record.UUID` a
   UUID-shaped sha256 of the compacted line; `Size` cached by CURRENT's
   size+mtime.
 - **Findings that correct C15** (addendum there): the root's `meta.json`
