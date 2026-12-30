@@ -316,7 +316,8 @@ type HookInput struct {
 	// agent config name (Vibe's agent_name: the child's type in a
 	// subagent; the reserved alias main matches root sessions and forks
 	// but never subagents), a tool call's status (success or failure:
-	// the post-tool-use-failure row filters on it), and a pre_agent's
+	// the post-tool-use-failure handler filters on it — the row cannot,
+	// its hooks.toml cannot express the condition), and a pre_agent's
 	// input kind (a turn that starts on the user's typed text, or on
 	// machine context queued while idle — runtime notifications and the
 	// like, which no recall answers).

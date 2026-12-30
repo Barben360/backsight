@@ -142,7 +142,8 @@ func tomlBasic(s string) string {
 // The row filters the strict schema cannot express — VibeEvent's
 // ParentSession and ToolStatus guards — are not written here: the rows
 // they guard fire on every matching turn and the HANDLER filters on the
-// payload (block 4), so the two post_tool rows on mcp_backsight.* and the
+// payload (block 4 designed the split, block 10 enforced it in the
+// handlers), so the two post_tool rows on mcp_backsight.* and the
 // "*" subagent rows are distinguished only by their command's last word.
 // The windows argument is hardcoded false because vibeTree refuses to
 // generate on Windows at all (below), so no Windows form is ever written.
