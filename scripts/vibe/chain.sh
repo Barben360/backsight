@@ -42,7 +42,9 @@
 #             plugin's version; a new session runs the new plugin and the
 #             hooks still run
 #   undo      setup --undo: the plugin gone, the tools keys removed
-#   uninstall uninstall: nothing of backsight left in config.toml
+#   uninstall Vibe wired again, then the full uninstall: it unwires Vibe
+#             itself (the plugin, the tools keys, the state entry), and
+#             nothing of backsight is left in config.toml
 # One line per step in /out/chain/results.txt; the files each step read are
 # kept beside it.
 set -euo pipefail
@@ -110,18 +112,19 @@ sid_of() { jq -r '.session_id // empty' "$fx/$1/export.json" 2>/dev/null || true
 # requests (Vibe answers a run_typescript call with a role=tool message).
 tool_results() {
   jq -r '.request.messages[]? | select(.role=="tool") | .content |
-    if type == "string" then . else (map(.text // empty) | join("\n")) end' "$1" 2>/dev/null
+    if type == "string" then . else (map(.text // empty) | join("\n")) end' "$1" 2>/dev/null || true
 }
 # said <name>: the model's last answer of the turn, on its stdout (the
 # answer to the last request never appears in a later request's messages).
-said() { tail -n 1 "$fx/$1/stdout.txt" 2>/dev/null; }
+said() { tail -n 1 "$fx/$1/stdout.txt" 2>/dev/null || true; }
 # events <sid> <name>: what backsight recorded for that session (its
 # telemetry), to <name>.events.jsonl; prints the event names, counted.
 events() {
   local state
-  state=$(backsight paths --json | jq -r .data.state)
+  state=$(backsight paths --json 2>/dev/null | jq -r .data.state 2>/dev/null) || state=
+  [ -n "$state" ] || return 0
   cat "$state"/telemetry/events-*.jsonl 2>/dev/null | jq -c --arg s "$1" 'select(.session == $s)' > "$fx/$2.events.jsonl" || true
-  jq -r '.client + ":" + .event' "$fx/$2.events.jsonl" 2>/dev/null | sort | uniq -c | tr -s ' \n' ' '
+  jq -r '.client + ":" + .event' "$fx/$2.events.jsonl" 2>/dev/null | sort | uniq -c | tr -s ' \n' ' ' || true
 }
 # docs_of <memory id>: the documents a memory comes from, one a line: its
 # own, or its source facts' (an observation has none of its own).
@@ -139,7 +142,8 @@ step=setup
 backsight setup --answer tools=vibe --answer scheduler=off --answer consent=yes --non-interactive --json \
   > "$fx/setup.json" 2> "$fx/setup.err" || fail "setup exited $?"
 jq -e '.ok' "$fx/setup.json" > /dev/null || fail "setup: $(jq -c '.error' "$fx/setup.json")"
-st=$(jq -r '[.data.steps[] | select(.name=="client" or .name=="vibe" or .name=="verify") | .name + "=" + .status] | join(" ")' "$fx/setup.json")
+st=$(jq -r '[.data.steps[] | select(.name=="client" or .name=="vibe" or .name=="verify") | .name + "=" + .status] | join(" ")' "$fx/setup.json") \
+  || fail "setup.json holds no steps: $(head -c 200 "$fx/setup.json")"
 [ "$st" = "client=skipped vibe=done verify=done" ] || fail "steps $st, want client skipped, vibe and verify done"
 [ -f "$plugin/plugin.json" ] || fail "no plugin at $plugin"
 jq -e '.name=="backsight" and (.extensions["ai.mistral.vibe"] != null)' "$plugin/plugin.json" > /dev/null \
@@ -147,7 +151,8 @@ jq -e '.name=="backsight" and (.extensions["ai.mistral.vibe"] != null)' "$plugin
 [ -f "$plugin/ai.mistral.vibe/hooks.toml" ] && [ -f "$plugin/mcp.json" ] || fail "the plugin tree is incomplete: $(ls "$plugin")"
 for t in memory_search memory_read memory_store memory_credit; do
   grep -q "^\[tools\.backsight_$t\]" "$VIBE_HOME/config.toml" || fail "no [tools.backsight_$t] key in config.toml"
-  grep -A1 "^\[tools\.backsight_$t\]" "$VIBE_HOME/config.toml" | grep -q 'permission = "always"' \
+  block=$(grep -A1 "^\[tools\.backsight_$t\]" "$VIBE_HOME/config.toml" || true)
+  grep -q 'permission = "always"' <<< "$block" \
     || fail "[tools.backsight_$t] is not permission always"
 done
 vibe --version > "$fx/setup.version.txt" 2>&1 || fail "vibe --version failed"
@@ -162,7 +167,8 @@ step=verify
   || fail "setup's verify step: $(jq -c '.data.steps[] | select(.name=="verify")' "$fx/setup.json")"
 backsight verify --vibe --no-round-trip --json > "$fx/verify.json" 2> "$fx/verify.err" \
   || fail "verify --vibe exited $?: $(jq -c '[.data.checks[]? | select(.status=="fail")]' "$fx/verify.json")"
-mcp=$(jq -r '.data.checks[] | select(.id=="mcp") | .summary' "$fx/verify.json")
+mcp=$(jq -r '.data.checks[] | select(.id=="mcp") | .summary' "$fx/verify.json") \
+  || fail "verify.json holds no mcp check: $(head -c 200 "$fx/verify.json")"
 [[ $mcp == *"_backsight_session"* ]] || fail "mcp: $mcp"
 pass "setup ran verify --vibe; again: $(jq -r '[.data.checks[] | select(.status=="ok")] | length' "$fx/verify.json") checks ok, $mcp"
 
@@ -220,7 +226,7 @@ ids=$(grep -oE '[0-9a-f-]{36}' <<< "$shown" | sort -u || true)
 [ -n "$ids" ] || fail "memory_search showed no memory: $(head -n 5 <<< "$shown")"
 from=
 for id in $ids; do
-  if docs_of "$id" | grep -qxF "$note"; then
+  if grep -qxF "$note" <<< "$(docs_of "$id")"; then
     from=$id
     break
   fi
@@ -242,7 +248,7 @@ vibe_turn hold "$(prompt "$query" "$(jq -cn --arg q "$query" \
   '[{call:"memory_search",args:{queries:[$q],min_score:0}},{say:"NO-CREDIT"}]')")"
 s3=$(sid_of hold)
 [ -n "$s3" ] || fail "no session id for the hold turn"
-state=$(backsight paths --json | jq -r .data.state)
+state=$(backsight paths --json | jq -r .data.state) || fail "backsight paths failed"
 out=$(cat "$state"/telemetry/events-*.jsonl 2>/dev/null |
   jq -r --arg s "$s3" 'select(.client=="vibe" and .event=="credit_check" and .session==$s and .outcome!="check_skipped") | .outcome' | tr '\n' ' ' || true)
 [ "$out" = "blocked undeclared " ] || fail "the hold turn's credit checks: '$out', want blocked then undeclared"
@@ -255,6 +261,9 @@ step=flush
 key=$(sed -n "s/^api_key *= *[\"']\(.*\)[\"']$/\1/p" "$BACKSIGHT_HOME/config/secrets.toml")
 url=$(sed -n 's/^url *= *"\(.*\)"$/\1/p' "$BACKSIGHT_HOME/config/config.toml" | head -n 1)
 bank=$(sed -n 's/^bank *= *"\(.*\)"$/\1/p' "$BACKSIGHT_HOME/config/config.toml" | head -n 1)
+[ -n "$key" ] || fail "no api_key in $BACKSIGHT_HOME/config/secrets.toml"
+[ -n "$url" ] || fail "no url in $BACKSIGHT_HOME/config/config.toml"
+[ -n "$bank" ] || fail "no bank in $BACKSIGHT_HOME/config/config.toml"
 # doc <session>: HTTP status of its conversation document, the body to
 # flush.doc.json.
 doc() { curl -sS -o "$fx/flush.doc.json" -w '%{http_code}' -K <(printf 'header = "Authorization: Bearer %s"\n' "$key") "$url/v1/default/banks/$bank/documents/conversation:$1"; }
@@ -282,7 +291,7 @@ for h in codex claude-code; do
   [ -n "$ids" ] || fail "the $h-harness server showed no memory: $(head -c 300 "$fx/cross.$h.jsonl")"
   from=
   for id in $ids; do
-    if docs_of "$id" | grep -qxF "$note"; then
+    if grep -qxF "$note" <<< "$(docs_of "$id")"; then
       from=$id
       break
     fi
@@ -306,7 +315,7 @@ ids=$(tool_results "$fx/cross.recall.requests.jsonl" | grep -oE '[0-9a-f-]{36}' 
 [ -n "$ids" ] || fail "the Vibe turn was shown no memory"
 from=
 for id in $ids; do
-  if docs_of "$id" | grep -qxF "$note2"; then
+  if grep -qxF "$note2" <<< "$(docs_of "$id")"; then
     from=$id
     break
   fi
@@ -316,13 +325,13 @@ pass "Vibe's $note recalled through Codex's server ($from_codex) and Claude Code
 
 # --- update ----------------------------------------------------------------
 step=update
-before=$(jq -r '.version // empty' "$plugin/plugin.json")
+before=$(jq -r '.version // empty' "$plugin/plugin.json") || fail "plugin.json is not JSON: $(head -c 200 "$plugin/plugin.json")"
 mkdir -p "$pc/next"
 cp /opt/bs-build/backsight-next "$pc/next/backsight"
 "$pc/next/backsight" client install --vibe --json > "$fx/update.json" 2> "$fx/update.err" \
   || fail "client install --vibe of the new build exited $?"
 jq -e '.ok' "$fx/update.json" > /dev/null || fail "update: $(jq -c .error "$fx/update.json")"
-after=$(jq -r '.version // empty' "$plugin/plugin.json")
+after=$(jq -r '.version // empty' "$plugin/plugin.json") || fail "plugin.json is not JSON after the update: $(head -c 200 "$plugin/plugin.json")"
 case $after in 0.0.1-next*) ;; *) fail "plugin.json is $after, want the new build's 0.0.1-next" ;; esac
 [ "$after" != "$before" ] || fail "the plugin version did not change ($before)"
 vibe_turn update.session "$(prompt "After the update, say hello." '[{say:"U-DONE"}]')"
@@ -343,11 +352,29 @@ jq -e '.ok' "$fx/undo.json" > /dev/null || fail "undo: $(jq -c .error "$fx/undo.
 pass "plugin removed, the tools keys gone from config.toml"
 
 # --- uninstall -------------------------------------------------------------
+# The full uninstall meets Vibe WIRED, as a user's machine is: setup's
+# undo above removed the plugin, so wire it again first (review round 1,
+# BLOCKER 1 — until now the chain ran the full uninstall only after
+# setup --undo had unwired Vibe, and the uninstall's own Vibe section
+# was never exercised end to end).
 step=uninstall
+backsight client install --vibe --json > "$fx/rewire.json" 2> "$fx/rewire.err" \
+  || fail "the re-wire before the uninstall exited $?: $(tail -n 3 "$fx/rewire.err")"
+jq -e '.ok' "$fx/rewire.json" > /dev/null || fail "rewire: $(jq -c .error "$fx/rewire.json")"
+[ -f "$plugin/plugin.json" ] || fail "the re-wire left no plugin at $plugin"
+grep -q "^\[tools\.backsight_memory_search\]" "$VIBE_HOME/config.toml" \
+  || fail "the re-wire wrote no [tools.backsight_*] key in config.toml"
 backsight uninstall --json > "$fx/uninstall.json" 2> "$fx/uninstall.err" || fail "uninstall exited $?"
 jq -e '.ok' "$fx/uninstall.json" > /dev/null || fail "uninstall: $(jq -c .error "$fx/uninstall.json")"
 [ ! -e "$plugin" ] || fail "the plugin directory is left: $plugin"
 ! grep -q 'backsight' "$VIBE_HOME/config.toml" || fail "config.toml names backsight"
+# The uninstall unwired Vibe itself: its own vibe step ran, done, and
+# the state entry is gone — nothing reads this home's conversations.
+jq -e '[.data.steps[]? | select(.name | startswith("vibe ")) | .status == "done"] | any' "$fx/uninstall.json" > /dev/null \
+  || fail "the uninstall ran no done vibe step: $(jq -c '[.data.steps[]? | select(.name | startswith("vibe"))]' "$fx/uninstall.json")"
+state=$(backsight paths --json | jq -r .data.state) || fail "backsight paths failed after the uninstall"
+jq -e '(.clients // {}) | has("vibe") | not' "$state/state.json" > /dev/null \
+  || fail "the state still names Vibe: $(jq -c '.clients' "$state/state.json")"
 diff "$fx/config-start.toml" "$VIBE_HOME/config.toml" > "$fx/uninstall.diff" || true
-pass "config.toml as it started but for what Vibe wrote itself ($(grep -c '^>' "$fx/uninstall.diff" || true) line(s): $(grep '^> \[' "$fx/uninstall.diff" | cut -c3- | tr '\n' ' '))"
+pass "re-wired, then the full uninstall unwired Vibe itself (plugin, tools keys, state entry); config.toml as it started but for what Vibe wrote itself ($(grep -c '^>' "$fx/uninstall.diff" || true) line(s): $(grep '^> \[' "$fx/uninstall.diff" | cut -c3- | tr '\n' ' '))"
 log "every step passed ($results)"

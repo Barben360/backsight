@@ -242,7 +242,8 @@ func runSetupUndo(ctx context.Context, f setupFlags, force bool) (undoResult, er
 	}
 
 	// Mistral Vibe, where setup added the plugin: it goes with the approval
-	// keys (Vibe's config came back with the config runs above).
+	// keys, which removeVibe takes out of config.toml surgically (no config
+	// run restores them — review round 1, MINOR 1).
 	for _, dir := range append([]string(nil), rec.Undo.VibeHomes...) {
 		name := "vibe " + dir
 		if !f.plan {

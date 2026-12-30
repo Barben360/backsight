@@ -105,6 +105,15 @@ func TestToolsAnswerCanonicalizes(t *testing.T) {
 	if err := ToolsAnswer("cursor"); err == nil {
 		t.Error("ToolsAnswer(cursor) accepted")
 	}
+	// A non-empty answer naming no tool is refused, not silently nothing.
+	for _, v := range []string{",", " , ", ",,"} {
+		if err := ToolsAnswer(v); err == nil {
+			t.Errorf("ToolsAnswer(%q) accepted", v)
+		}
+		if _, _, err := Resolve(Inputs{Answers: map[string]string{"tools": v}}); err == nil {
+			t.Errorf("Resolve accepted tools=%q", v)
+		}
+	}
 	// An unknown id is refused at Resolve too, not silently ignored.
 	if _, _, err := Resolve(Inputs{Answers: map[string]string{"tools": "cursor"}}); err == nil {
 		t.Error("Resolve accepted tools=cursor")

@@ -144,13 +144,18 @@ func TestIndexDirs(t *testing.T) {
 // server, which forwards only the MCP SDK's inherited variables) still
 // resolves, BACKSIGHT_HOME alone putting everything under one directory.
 func TestDefaultNeedsNoHomeWithBacksightHome(t *testing.T) {
-	t.Setenv("HOME", "")
-	t.Setenv("BACKSIGHT_HOME", "/b")
+	// A tempdir root: absolute on every OS (a POSIX literal is not
+	// absolute on Windows, where this test also runs).
+	root := t.TempDir()
+	for _, k := range []string{"HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH"} {
+		t.Setenv(k, "")
+	}
+	t.Setenv("BACKSIGHT_HOME", root)
 	d, err := Default()
 	if err != nil {
-		t.Fatalf("Default with BACKSIGHT_HOME and no HOME: %v", err)
+		t.Fatalf("Default with BACKSIGHT_HOME and no home directory: %v", err)
 	}
-	if d.Data != "/b/data" || d.Config != "/b/config" || d.State != "/b/state" {
+	if d.Data != filepath.Join(root, "data") || d.Config != filepath.Join(root, "config") || d.State != filepath.Join(root, "state") {
 		t.Errorf("%+v", d)
 	}
 }

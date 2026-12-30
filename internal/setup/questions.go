@@ -231,7 +231,9 @@ func Tools(answers map[string]string) (claude, codex, vibe bool) {
 	return claude, codex, vibe
 }
 
-// ToolsAnswer refuses a tools answer naming an id setup does not know,
+// ToolsAnswer refuses a tools answer naming an id setup does not know, or
+// naming none (a non-empty answer whose canonical form is empty, such as
+// ",": silently selecting no tool would install nothing without a word),
 // naming the ones it does. "" is no answer (Claude Code alone).
 func ToolsAnswer(v string) error {
 	if v == "" {
@@ -243,6 +245,9 @@ func ToolsAnswer(v string) error {
 		default:
 			return &UsageError{"tools=" + v + ": setup knows " + ToolsClaude + ", " + ToolsCodex + ", " + ToolsVibe + " (comma-separated for several)"}
 		}
+	}
+	if canonicalToolsAnswer(v) == "" {
+		return &UsageError{"tools=" + v + ": name at least one of " + ToolsClaude + ", " + ToolsCodex + ", " + ToolsVibe}
 	}
 	return nil
 }

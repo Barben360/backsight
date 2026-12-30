@@ -79,9 +79,45 @@ func verifyVibeChecks(ctx context.Context, sd paths.Dirs, shim string, env []str
 			continue
 		}
 		seen[e.Event] = true
-		add(runVerifyHook(ctx, sd, shim, env, vibe.HookArgs(e.Event), e.Name, e.Event, e.Timeout, vibeSyntheticInput(e, sid, turn, work), sid, work))
+		var inspect []func([]byte) string
+		if e.Event == harness.EventPreToolUse {
+			// The row's own contract beyond a clean answer: the identity
+			// injection (0104 D4) in the answer itself.
+			inspect = append(inspect, vibePreToolAnswer(sid))
+		}
+		add(runVerifyHook(ctx, sd, shim, env, vibe.HookArgs(e.Event), e.Name, e.Event, e.Timeout, vibeSyntheticInput(e, sid, turn, work), sid, work, inspect...))
 	}
 	add(verifyVibeMCP(ctx, shim, env, work, cfg.Feedback.Enabled, sid))
+}
+
+// vibePreToolAnswer checks a pre_tool answer against the identity
+// injection's contract (0104 D4): hook_specific_output.tool_input gains
+// _backsight_session naming the payload's own session, overwriting any
+// model-supplied value, every other argument preserved. An answer
+// without it would let every memory call fail closed on the absent
+// field while verify still reported ok.
+func vibePreToolAnswer(sid string) func([]byte) string {
+	return func(raw []byte) string {
+		if len(raw) == 0 {
+			return "the pre_tool answer is empty: no _backsight_session injected"
+		}
+		var answer struct {
+			HookSpecificOutput struct {
+				ToolInput map[string]any `json:"tool_input"`
+			} `json:"hook_specific_output"`
+		}
+		if err := json.Unmarshal(raw, &answer); err != nil {
+			return "the pre_tool answer does not decode: " + err.Error()
+		}
+		got, _ := answer.HookSpecificOutput.ToolInput[harness.VibeCallSessionArg].(string)
+		if got != sid {
+			return fmt.Sprintf("the pre_tool answer injects _backsight_session=%q, want the payload's session %q", got, sid)
+		}
+		if q, _ := answer.HookSpecificOutput.ToolInput["query"].(string); q != "verify" {
+			return fmt.Sprintf("the pre_tool answer altered the call's own arguments (query=%q)", q)
+		}
+		return ""
+	}
 }
 
 // verifyVibeMCP starts the memory server as Vibe does and expects every

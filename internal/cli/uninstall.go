@@ -385,6 +385,13 @@ func runUninstall(ctx context.Context, e *env, f uninstallFlags) (uninstallResul
 	add := func(a undoAction) { res.Steps = append(res.Steps, a) }
 	fail := func(name string, err error) (uninstallResult, error) {
 		add(undoAction{Name: name, Status: "failed", Detail: errMessage(err)})
+		var foreign harness.ForeignPluginError
+		if errors.As(err, &foreign) {
+			// No rerun can finish while the directory is not backsight's:
+			// say what unblocks instead of offering one (review round 1,
+			// MINOR 2).
+			return res, &output.Error{Code: output.Partial, Message: name + ": " + errMessage(err) + "; remove that directory by hand, then rerun"}
+		}
 		return res, &output.Error{Code: output.Partial, Message: name + ": " + errMessage(err) + " (rerun to finish)", Resume: f.resume()}
 	}
 	saveRecord := func(change func(u *setup.Undo)) {
@@ -519,6 +526,30 @@ func runUninstall(ctx context.Context, e *env, f uninstallFlags) (uninstallResul
 	}
 	saveRecord(func(u *setup.Undo) { u.CodexHomes = nil })
 
+	// 3c. Mistral Vibe, where backsight wired it: the plugin directory and
+	// the [tools.backsight_*] approval keys, and the state entry that would
+	// keep reading this home's conversations (review round 1, BLOCKER 1:
+	// the full uninstall left every Vibe trace behind).
+	vibeRemoved := false
+	for _, dir := range vibeHomes(home, st, rec) {
+		name := "vibe " + dir
+		if f.plan {
+			add(undoAction{Name: name, Status: "planned", Detail: "the plugin and the [tools.backsight_*] approval keys removed; this Vibe home's conversations no longer read"})
+			continue
+		}
+		detail, warnings, err := removeVibe(ctx, d, home, dir, "uninstall")
+		if err != nil {
+			return fail(name, err)
+		}
+		res.Warnings = append(res.Warnings, warnings...)
+		if err := forgetVibeHome(d, home, dir, "uninstall", rec); err != nil {
+			return fail(name, err)
+		}
+		add(undoAction{Name: name, Status: "done", Detail: vibeRemovedDetail(detail)})
+		vibeRemoved = true
+	}
+	saveRecord(func(u *setup.Undo) { u.VibeHomes = nil })
+
 	// This machine's shared counts, with the machine id they are named
 	// after: before the server stops.
 	if f.purgeLocal {
@@ -642,6 +673,9 @@ func runUninstall(ctx context.Context, e *env, f uninstallFlags) (uninstallResul
 	}
 	if codexRemoved {
 		res.NextSteps = append(res.NextSteps, "restart Codex: its open sessions still run the removed plugins")
+	}
+	if vibeRemoved {
+		res.NextSteps = append(res.NextSteps, "restart Mistral Vibe so it unloads backsight's plugin")
 	}
 	return res, nil
 }

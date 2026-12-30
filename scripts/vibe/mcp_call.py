@@ -17,8 +17,15 @@ handshake or the transport fails.
 import argparse
 import json
 import os
+import queue
 import subprocess
 import sys
+import threading
+
+# Seconds the server may take to answer one message before the transport
+# is declared failed: a hung server must fail the chain step, not hang it
+# until the job's timeout (review round 1, NIT 2).
+LINE_TIMEOUT = 60
 
 
 def main():
@@ -44,10 +51,27 @@ def main():
         proc.stdin.write(json.dumps(obj) + '\n')
         proc.stdin.flush()
 
+    # A pump thread puts the server's lines in a queue: recv waits on the
+    # queue with a deadline, where a bare readline() would block forever
+    # on a server that never answers.
+    lines = queue.Queue()
+
+    def pump():
+        for line in proc.stdout:
+            lines.put(line)
+        lines.put(None)
+
+    threading.Thread(target=pump, daemon=True).start()
+
     def recv(want):
         while True:
-            line = proc.stdout.readline()
-            if not line:
+            try:
+                line = lines.get(timeout=LINE_TIMEOUT)
+            except queue.Empty:
+                proc.kill()
+                sys.stderr.write('no answer within %ds; server killed\n' % LINE_TIMEOUT)
+                sys.exit(2)
+            if line is None:
                 err = proc.stderr.read()
                 sys.stderr.write('server closed stdout; stderr tail: %s\n' % err[-2000:])
                 sys.exit(2)

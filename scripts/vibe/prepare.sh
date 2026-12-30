@@ -30,6 +30,18 @@ cp /opt/bs-build/backsight "$HOME/bin/backsight"
 # accept-edits (the default): setup writes the [tools.backsight_*] keys
 # that let the memory tools run headless, and the chain proves that path.
 python3 /opt/harness/fake_model.py --addr "127.0.0.1:$fake_port" --log /out/model > /out/fake-model.log 2>&1 &
+# Wait for the fake model to answer before the command runs: a turn
+# started before it listens fails with a connection error, not with the
+# chain's own FAIL line (review round 1, NIT 3).
+ready=
+for _ in $(seq 1 50); do
+  if curl -sf -o /dev/null "http://127.0.0.1:$fake_port/v1/models"; then
+    ready=1
+    break
+  fi
+  sleep 0.2
+done
+[ -n "$ready" ] || { echo "the fake model never answered on port $fake_port: $(tail -n 5 /out/fake-model.log)" >&2; exit 1; }
 cat > "$VIBE_HOME/config.toml" <<TOML
 active_model = "fake"
 enable_telemetry = false

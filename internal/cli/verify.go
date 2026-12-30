@@ -247,8 +247,11 @@ func verifyHook(ctx context.Context, d paths.Dirs, shim string, env []string, h 
 }
 
 // runVerifyHook runs the shim with args, input on stdin, as the harness
-// runs its hook event (backsight's arg), within the hook's timeout.
-func runVerifyHook(ctx context.Context, d paths.Dirs, shim string, env, args []string, event, arg string, timeout int, input []byte, sid, dir string) verifyCheck {
+// runs its hook event (backsight's arg), within the hook's timeout. An
+// optional inspector checks the answer beyond the generic ones (a
+// harness's own contract, such as Vibe's identity injection) and returns
+// the failure summary, "" when the answer is right.
+func runVerifyHook(ctx context.Context, d paths.Dirs, shim string, env, args []string, event, arg string, timeout int, input []byte, sid, dir string, inspect ...func([]byte) string) verifyCheck {
 	c := verifyCheck{ID: "hook " + arg}
 	h := plugin.Hook{Event: event, Arg: arg}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(timeout)*time.Second+verifySlack)
@@ -271,6 +274,11 @@ func runVerifyHook(ctx context.Context, d paths.Dirs, shim string, env, args []s
 		c.Status, c.Summary = "fail", "the hook failed or ran out of time behind the supervisor (see backsight doctor)"
 	default:
 		c.Status, c.Summary = "ok", fmt.Sprintf("%s answered in %d ms", h.Event, c.MS)
+		for _, f := range inspect {
+			if why := f(trimmed); why != "" {
+				c.Status, c.Summary = "fail", why
+			}
+		}
 	}
 	return c
 }

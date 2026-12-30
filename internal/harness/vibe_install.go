@@ -165,18 +165,28 @@ func vibeExtra(have, want map[string][]byte) []string {
 	return out
 }
 
+// ForeignPluginError is Uninstall's refusal of a plugin directory that is
+// not backsight's generated one (vibeOurs false): the user's own plugin
+// lives there, and no rerun of an uninstall can remove it — the caller
+// words the hand-removal that unblocks instead of offering a rerun.
+type ForeignPluginError struct{ Dir string }
+
+func (e ForeignPluginError) Error() string {
+	return e.Dir + " holds a plugin that backsight did not generate: leaving it"
+}
+
 // Uninstall removes the plugin directory when it is backsight's generated
-// one (0104 D2); a foreign plugin there stays. The [tools.backsight_*]
-// keys are removed by the caller, through the config editor
-// (vibecfg.RemoveApprovalKeys), as Codex's [hooks.state] tables are. Vibe's
-// own plugin-data directory is Vibe's file and stays.
+// one (0104 D2); a foreign plugin there stays (ForeignPluginError). The
+// [tools.backsight_*] keys are removed by the caller, through the config
+// editor (vibecfg.RemoveApprovalKeys), as Codex's [hooks.state] tables are.
+// Vibe's own plugin-data directory is Vibe's file and stays.
 func (Vibe) Uninstall(ctx context.Context, env Env) error {
 	dir := VibePluginDir(Vibe{}.Locate(env).Dir)
 	if _, err := os.Stat(dir); err != nil {
 		return nil // nothing there
 	}
 	if !vibeOurs(dir) {
-		return fmt.Errorf("%s holds a plugin that backsight did not generate: leaving it", dir)
+		return ForeignPluginError{Dir: dir}
 	}
 	return os.RemoveAll(dir)
 }

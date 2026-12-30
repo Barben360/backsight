@@ -197,6 +197,59 @@ func TestVerifyVibeFailsAServerBlindToTheArgument(t *testing.T) {
 	}
 }
 
+// A pre_tool answer without the identity injection fails the check: the
+// shim running the supervisor in Claude Code's mode, which injects
+// nothing (0104 D4 is Vibe's own contract).
+func TestVerifyVibeFailsAHookBlindToTheInjection(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a sh script stands for the shim")
+	}
+	home := devInstall(t, true)
+	pointAt(t, home, fakeHindsight(t))
+	wireVibeRecord(t, home)
+	asShim(t)
+	exe, _ := os.Executable()
+	shim := filepath.Join(t.TempDir(), "backsight")
+	// hook --harness vibe <event> becomes hook <event>; the server stays
+	// in Vibe's mode, so only the hook rows change.
+	script := "#!/bin/sh\nif [ \"$1\" = hook ] && [ \"$2\" = --harness ]; then shift 3; set -- hook \"$@\"; fi\nexec '" + exe + "' \"$@\"\n"
+	if err := os.WriteFile(shim, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	withShim(t, shim)
+	code, out, _ := run(t, "verify", "--vibe", "--no-round-trip", "--json")
+	c := parseVerify(t, out)["hook pre-tool-use"]
+	if code != output.Blocked || c.Status != "fail" || !strings.Contains(c.Summary, "_backsight_session") {
+		t.Errorf("exit %d %+v", code, c)
+	}
+	if m := parseVerify(t, out)["mcp"]; m.Status != "ok" {
+		t.Errorf("the server was left in Vibe's mode: %+v", m)
+	}
+}
+
+// The pre_tool answer inspector: the injection naming the payload's
+// session, every other argument preserved; anything else refused.
+func TestVibePreToolAnswer(t *testing.T) {
+	sid := "backsight-verify-session-1"
+	check := vibePreToolAnswer(sid)
+	right := `{"hook_specific_output":{"tool_input":{"query":"verify","_backsight_session":"` + sid + `"}}}`
+	if why := check([]byte(right)); why != "" {
+		t.Errorf("the right answer refused: %s", why)
+	}
+	for name, raw := range map[string]string{
+		"empty":             "",
+		"not json":          "nope",
+		"no injection":      `{"hook_specific_output":{"tool_input":{"query":"verify"}}}`,
+		"another session":   `{"hook_specific_output":{"tool_input":{"query":"verify","_backsight_session":"other"}}}`,
+		"arguments altered": `{"hook_specific_output":{"tool_input":{"_backsight_session":"` + sid + `"}}}`,
+		"no tool_input":     `{"hook_specific_output":{"additional_context":"ctx"}}`,
+	} {
+		if why := check([]byte(raw)); why == "" {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
 // Broken hooks and server fail, named; with feedback off the server has no
 // memory_credit and the session is not checked, which is no failure.
 func TestVerifyVibeCatchesBrokenHooksAndFeedbackOff(t *testing.T) {

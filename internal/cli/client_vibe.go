@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 
 	"github.com/Barben360/backsight/internal/buildinfo"
@@ -269,10 +268,12 @@ func clientInstallVibe(ctx context.Context, flag string, plan bool) (clientInsta
 // installError does, but a Conflict that names the files the plugin
 // directory holds offers to remove exactly those (10, with the action):
 // nothing was written, and the user chooses. A Conflict that names none
-// (a foreign plugin directory) stays blocked, its text saying how.
+// (a foreign plugin directory) stays blocked, its text saying how. A plan
+// offers no action — it writes nothing — and stays blocked, as installError
+// maps it.
 func vibeInstallError(err error, plan bool) error {
 	var ie *harness.InstallError
-	if errors.As(err, &ie) && ie.Stage == harness.Conflict && len(ie.Files) > 0 {
+	if !plan && errors.As(err, &ie) && ie.Stage == harness.Conflict && len(ie.Files) > 0 {
 		quoted := make([]string, 0, len(ie.Files))
 		for _, f := range ie.Files {
 			quoted = append(quoted, resumeQuote(f))
@@ -337,6 +338,34 @@ func vibeHomes(home string, st state.State, rec *setup.Record) []string {
 	return out
 }
 
+// forgetVibeHome clears what the state and setup's record still hold for
+// dir once removeVibe removed the wiring: the state entry, the queued
+// backfill sessions of this home (nothing of it is read now, and the
+// backfill's total says so), and the record's VibeHomes entry.
+func forgetVibeHome(d paths.Dirs, home, dir, command string, rec *setup.Record) error {
+	if err := forgetVibe(d, home, dir, command); err != nil {
+		return err
+	}
+	if err := state.Update(d, command, func(s *state.State) error {
+		if b := s.Backfill; b != nil {
+			var keep []string
+			for _, p := range b.Sessions {
+				if !underDir(vibe.Locate(harness.Env{Home: home, Profile: vibeProfile(home, dir)}).Conversations, p) {
+					keep = append(keep, p)
+				}
+			}
+			b.Sessions, b.Total = keep, max(b.Total-(len(b.Sessions)-len(keep)), b.Done)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if rec != nil && forgetVibeInRecord(d, rec, dir) {
+		return rec.Save(d.SetupFile())
+	}
+	return nil
+}
+
 // forgetVibe clears the state's Vibe entry when it records dir.
 func forgetVibe(d paths.Dirs, home, dir, command string) error {
 	return state.Update(d, command, func(s *state.State) error {
@@ -347,9 +376,12 @@ func forgetVibe(d paths.Dirs, home, dir, command string) error {
 	})
 }
 
-// forgetVibeInRecord drops dir from setup's record (its VibeHomes and the
-// config-editor runs this uninstall's edits made there), so setup --undo
-// does not remove it twice. Reports whether anything changed.
+// forgetVibeInRecord drops dir from setup's record (its VibeHomes), so
+// setup --undo does not remove it twice. Reports whether anything changed.
+// The approval keys are not a config run here: removeVibe takes them out
+// surgically, and no flow records a "client install --vibe" run in
+// Undo.ConfigRuns (setup's vibe step does not wrap its subcommand in
+// withRuns — review round 1, MINOR 1).
 func forgetVibeInRecord(d paths.Dirs, rec *setup.Record, dir string) bool {
 	changed := false
 	var homes []string
@@ -361,18 +393,6 @@ func forgetVibeInRecord(d paths.Dirs, rec *setup.Record, dir string) bool {
 		homes = append(homes, h)
 	}
 	rec.Undo.VibeHomes = homes
-	settings := filepath.Join(dir, "config.toml")
-	var runs []string
-	for _, ts := range rec.Undo.ConfigRuns {
-		if m, err := claudecfg.LoadManifest(d.PreImagesDir(), ts); err == nil && m.Command == "client install --vibe" &&
-			slices.ContainsFunc(m.Files, func(f claudecfg.ManifestFile) bool { return filepath.Clean(f.Target) == settings }) {
-			changed = true
-			claudecfg.Unpin(d.PreImagesDir(), ts)
-			continue
-		}
-		runs = append(runs, ts)
-	}
-	rec.Undo.ConfigRuns = runs
 	return changed
 }
 
@@ -423,32 +443,20 @@ func clientUninstallVibe(ctx context.Context, flag string, plan bool) (clientUni
 		detail, warnings, err := removeVibe(ctx, d, home, dir, "client uninstall")
 		if err != nil {
 			res.Steps = append(res.Steps, undoAction{Name: name, Status: "failed", Detail: errMessage(err)})
+			var foreign harness.ForeignPluginError
+			if errors.As(err, &foreign) {
+				// No rerun can finish: the directory is not backsight's.
+				// Say what unblocks instead of offering one (review round 1,
+				// MINOR 2).
+				return res, &output.Error{Code: output.Partial, Message: name + ": " + errMessage(err) + "; remove that directory by hand, then rerun"}
+			}
 			return res, &output.Error{Code: output.Partial, Message: name + ": " + errMessage(err) + " (rerun to finish)", Resume: "backsight client uninstall --vibe"}
 		}
 		res.Warnings = append(res.Warnings, warnings...)
-		if err := forgetVibe(d, home, dir, "client uninstall"); err != nil {
+		// The state entry, its queued past sessions and the setup record go
+		// too: nothing of this home is read now.
+		if err := forgetVibeHome(d, home, dir, "client uninstall", rec); err != nil {
 			return res, partialError(err)
-		}
-		// Its queued past sessions go too: nothing of this home is read now,
-		// and the backfill's total says so.
-		if err := state.Update(d, "client uninstall", func(s *state.State) error {
-			if b := s.Backfill; b != nil {
-				var keep []string
-				for _, p := range b.Sessions {
-					if !underDir(vibe.Locate(harness.Env{Home: home, Profile: vibeProfile(home, dir)}).Conversations, p) {
-						keep = append(keep, p)
-					}
-				}
-				b.Sessions, b.Total = keep, max(b.Total-(len(b.Sessions)-len(keep)), b.Done)
-			}
-			return nil
-		}); err != nil {
-			return res, partialError(err)
-		}
-		if rec != nil && forgetVibeInRecord(d, rec, dir) {
-			if err := rec.Save(d.SetupFile()); err != nil {
-				return res, partialError(err)
-			}
 		}
 		res.Steps = append(res.Steps, undoAction{Name: name, Status: "done", Detail: vibeRemovedDetail(detail)})
 	}

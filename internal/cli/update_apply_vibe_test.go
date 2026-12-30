@@ -136,6 +136,29 @@ func TestUpdateApplyVibeConflictOffersTheNamedFiles(t *testing.T) {
 	}
 }
 
+// The same conflict in a plan offers no removal: a plan writes nothing
+// and proposes no action, and stays blocked naming the file.
+func TestClientInstallVibePlanConflictOffersNoAction(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the Vibe plugin's Windows form is not ruled yet")
+	}
+	home := devInstall(t, true)
+	withClaude(t)
+	withVibeRunner(t, "3.2.9")
+	installVibe(t)
+	extra := filepath.Join(home, ".vibe", "plugins", "backsight", "notes.txt")
+	if err := os.WriteFile(extra, []byte("mine"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ := run(t, "client", "install", "--vibe", "--plan", "--json")
+	if code != output.Blocked || !strings.Contains(out, "notes.txt") || strings.Contains(out, "rm -- ") {
+		t.Errorf("exit %d %s", code, out)
+	}
+	if raw, _ := os.ReadFile(extra); string(raw) != "mine" {
+		t.Error("the extra file was deleted")
+	}
+}
+
 // client install --vibe over a plugin directory holding a file this
 // generation did not produce refuses, naming the file and offering to
 // remove exactly it; the file stays.
