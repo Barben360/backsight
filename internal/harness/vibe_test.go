@@ -235,6 +235,9 @@ func TestVibeEventMap(t *testing.T) {
 		{Name: "session_end", Matcher: "re:exit|clear|other", Event: EventSessionEnd, Timeout: 1},
 	}
 	got := Vibe{}.Events()
+	if len(got) == 0 {
+		t.Fatal("no events")
+	}
 	if !slices.Equal(got, want) {
 		for i := range want {
 			if i >= len(got) {
