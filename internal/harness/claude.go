@@ -327,6 +327,7 @@ type claudeHookInput struct {
 	ParentSessionID string `json:"-"`
 	AgentName       string `json:"-"`
 	ToolStatus      string `json:"-"`
+	InputKind       string `json:"-"`
 }
 
 func (Claude) DecodeHook(_ string, raw []byte) (HookInput, error) {

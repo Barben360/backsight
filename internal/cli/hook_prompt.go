@@ -330,16 +330,22 @@ func (h *hookEnv) userPrompt() []byte {
 	prompt := h.in.Prompt
 	promptAt := now()
 	ev := telemetry.Prompt{Plen: len([]rune(prompt)), IDs: []string{}, Lang: promptLang(prompt)}
-	if h.in.AgentID != "" && h.adapter.ID() == harnessid.Codex {
-		// A subagent's task (Codex fires the prompt hook for it, 0085 D3):
-		// SubagentStart gave it the short guide; it is no prompt of the
-		// session, and the turn stays its parent's, whose end is checked.
-		// Codex's only: Claude Code's prompt path stays as it was.
+	if (h.in.AgentID != "" && h.adapter.ID() == harnessid.Codex) || h.in.ParentSessionID != "" {
+		// A subagent's task: it is no prompt of the session, and the turn
+		// stays its parent's, whose end is checked. Codex fires the prompt
+		// hook for it (0085 D3) and SubagentStart gave it the short guide;
+		// Vibe routes a child's pre_agent to the subagent-start row (the
+		// main matcher never matches a subagent, 0104 D3), and this guard
+		// keeps even a misrouted child payload from recalling.
 		ev.Decision, ev.Reason = "skip", "subagent"
 		h.tw.Emit(ev)
 		return nil
 	}
-	if machineRE.MatchString(prompt) || harnessMachinePrompt(h.adapter, prompt) {
+	if machineRE.MatchString(prompt) || harnessMachinePrompt(h.adapter, prompt) || h.in.InputKind == harness.InputKindContext {
+		// A machine-written prompt: machineRE's and the harness's own
+		// (Codex's and Vibe's MachinePrompt), or a Vibe turn that started
+		// on queued context (input_kind context, 0104 D3) — runtime
+		// notifications and the like, which no recall answers.
 		h.beginTurn(0, true) // not a prompt, but its hooks journal under a turn of their own
 		// the next human prompt does not answer the last injection
 		h.updateSession(func(s *session.State) error { s.MachineAfter = s.Prompts; return nil })
@@ -801,7 +807,9 @@ func selectHits(hits []recall.Hit, rc config.Recall, skip func(recall.Hit) bool)
 }
 
 var (
-	memoryToolRE = regexp.MustCompile(`__memory_(?:search|read|store|credit)$`)
+	// Both name forms: Claude Code's and Codex's mcp__backsight__memory_*
+	// and Vibe's qualified mcp_backsight.memory_* (0104 D3).
+	memoryToolRE = regexp.MustCompile(`(?:__|\.)memory_(?:search|read|store|credit)$`)
 	uuidRE       = regexp.MustCompile(`\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`)
 	noteRE       = regexp.MustCompile(`\bnote:[0-9a-f-]{36}\b`)
 )

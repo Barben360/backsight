@@ -299,12 +299,22 @@ type HookInput struct {
 	// carry parent_session_id, and the subagent rows guard on it), the
 	// agent config name (Vibe's agent_name: the child's type in a
 	// subagent; the reserved alias main matches root sessions and forks
-	// but never subagents), and a tool call's status (success or failure:
-	// the post-tool-use-failure row filters on it).
+	// but never subagents), a tool call's status (success or failure:
+	// the post-tool-use-failure row filters on it), and a pre_agent's
+	// input kind (a turn that starts on the user's typed text, or on
+	// machine context queued while idle — runtime notifications and the
+	// like, which no recall answers).
 	ParentSessionID string
 	AgentName       string
 	ToolStatus      string
+	InputKind       string
 }
+
+// InputKindContext is Vibe's pre_agent input_kind for a turn that starts
+// on context rather than a typed prompt (protocol.py's RustTurnInputKind:
+// "user" or "context"). Such a turn's input is machine-written, so the
+// prompt handler skips it like any machine prompt.
+const InputKindContext = "context"
 
 // HookOutput is a hook's answer before encoding. At most one of Block and
 // Deny is set; either one wins over Context and Banner.

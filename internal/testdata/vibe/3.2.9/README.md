@@ -91,6 +91,16 @@ per-run environment scrub, policy mutation and `--approval-policy` flag.
 - `notification.approval_requested.json`, `notification.turn_completed.json` —
   `approve-edits-nokeys` run.
 - `session_end.json` — `reason: "exit"` (`basic` run).
+- `pre_agent.subagent.json`, `post_agent.subagent.json` — the `b4-sub` run's
+  **child** payloads (block 4): `parent_session_id` set to the parent's id,
+  `session_id` the child's own (`child-…` prefixed), `agent_name` the child's
+  type (`explore`), turn id namespaced `<child-session>:turn:1`. A child
+  session fires pre_agent/post_agent only — no session_start, no session_end.
+- `pre_tool.spawn.json` — the `b4-sub` run's parent `pre_tool` for the
+  built-in `agents.spawn` call made inside `run_typescript`: hook `tool_name`
+  is the qualified protocol name of the executed tool (inner sandbox calls
+  fire hooks; the outer `run_typescript` call fires none), composite
+  `tool_call_id`, no `turn_id`/`agent_name`.
 
 ## hooks/answers/ — synthetic examples + the real injector
 
@@ -170,6 +180,21 @@ per-run environment scrub, policy mutation and `--approval-policy` flag.
 - `tool-result-strict-validation.txt` — the runtime's strict re-validation
   refusal when a **hook** injects a field the tool's schema does not declare
   (`strict-denied` run; the probe never received the call).
+- `agent-types.json` — the `b4-sub` run's `checkpoint_capabilities`
+  `agent_types`, verbatim from the session journal chunk: the agent-type
+  enumeration 0104 D3's deviation (b) defers to block 4 (`explore`,
+  "Read-only subagent for codebase exploration"; the built-in profiles are
+  `default` and `explore`, `vibe/core/agents/models.py`'s BUILTIN_AGENTS).
+- `post-agent-deny-retries.json` — the `b4-deny` run (block 4): every
+  request's non-system messages, verbatim. The denied answer is never
+  re-sent, each deny injects its reason as a new user message and the turn
+  continues; the per-turn retry budget is 3
+  (`_MAX_POST_AGENT_RETRIES`, `LH/vibe/_local_actions.py:498-500`), past
+  which the completion is force-accepted (the run's stdout is request 3's
+  answer).
+- `hook-output-cap.txt` — the block-4 injected-text cap measurement: 200 KB
+  lands verbatim, ~1 MB auto-compacts the session away, ≥ 1,000,000 bytes
+  of hook stdout is truncated and dropped silently; hence `VibeTextMax`.
 - `version.txt` — `vibe --version` output (`vibe 3.2.9`).
 
 ## session/ — one whole session folder (verbatim, locks excluded)
@@ -224,3 +249,21 @@ hooks register, its server starts through the generated wrapper, and the
 ruled approval keys gate the real tools (denied without them under
 `accept-edits`, allowed with them). The runs are the `gen-*` entries of
 `runs.json`.
+
+## block 4 recordings (issue #506)
+
+The `b4-*` entries of `runs.json` are block 4's runs on the same stock wheel
+and fake model, with user `hooks.toml` variants under `harness/b4/` (the run
+script `run_b4.sh`, the tap and huge-answer hook scripts): the subagent spawn
+(`b4-sub`), the post_agent deny ladder (`b4-deny`), the question-tool probe
+(`b4-ask`) and the injected-text cap ladder (`b4-huge`, `b4-hugexl`,
+`b4-n9800`, `b4-n9900`, `b4-n10000`, `b4-n10400`). Their evidence is the
+fixtures named above plus `model/hook-output-cap.txt`, which states the
+measured behavior and the cap it rules into `EncodeHook`. Unlike the block-1
+runs, these carry no MCP server (the config template's `[[mcp_servers]]` tail
+is stripped) — they measure the hook wire layer alone.
+
+The cap ladder's scripts are parameterized (`huge_context_n.sh <tag> <lines>`,
+one `hooks-hugen-<n>.toml` per rung) and were re-run after review round 1 as
+`b4-n9800-r2`, `b4-n9900-r2` and `b4-huge-r2`, reproducing each rung (see
+`model/hook-output-cap.txt`).

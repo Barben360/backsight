@@ -269,5 +269,101 @@
   "plugin": "plugin-path/generated/tree",
   "tools_keys_mode": "keys",
   "note": "block-3 generated-plugin run: allowed with the keys, the call reached the real server; hooks registered (hook-bindings.json)"
+ },
+ "b4-sub": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "tap (b4: every wired event tapped)",
+  "policy": "auto-approve",
+  "scenario": "spawn",
+  "session_id": "1da1eefb-ae6d-8504-aa5b-51a30828f0b7",
+  "note": "block-4 subagent run: parent spawns an explore child via tools.agents.spawn in run_typescript; child session child-64fc103b3a23033621ccd38e; no [[mcp_servers]] (config-base.toml with the mcp_servers tail stripped)"
+ },
+ "b4-deny": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "deny (b4: post_agent answers decision deny with a reason)",
+  "policy": "auto-approve",
+  "scenario": "basic",
+  "session_id": "4b8727bc-6a27-1bec-45f8-d161bb1a7ba3",
+  "note": "block-4 post_agent deny run: 4 requests, 4 denies, the 3-retry budget then force-accept; stdout 'hello from the fake model (request 3)'"
+ },
+ "b4-ask": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "tap (b4)",
+  "policy": "auto-approve",
+  "scenario": "callfull:ui.ask_user_question",
+  "session_id": "b0750c9d-edc2-a742-1e65-267781f7e823",
+  "note": "block-4 question-tool probe: tools.ui undefined in the headless sandbox, no question tool in the model's list, no pre_tool fired"
+ },
+ "b4-huge": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "huge (b4: session_start + pre_agent answer 200 KB each)",
+  "policy": "auto-approve",
+  "scenario": "basic",
+  "session_id": "bf3b6424-9635-e9dc-2398-ffc7199df0e9",
+  "note": "block-4 cap run: 404,037-char user message, all 4,000 markers verbatim, order prompt -> pre_agent -> session_start. Reproduced by b4-huge-r2 (404,040 chars; the 3-char delta is the run name in the prompt)"
+ },
+ "b4-hugexl": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "hugexl (b4: 1.2 MB answer)",
+  "policy": "auto-approve",
+  "scenario": "basic",
+  "session_id": "05f995a0-4f4a-bb01-f969-c94732a5360a",
+  "note": "block-4 cap run: over the 1,000,000-byte hook-stdout cap, answer truncated, context dropped silently"
+ },
+ "b4-n9800": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "hugen-9800 (b4: 999,650-byte answer, just under the cap)",
+  "policy": "auto-approve",
+  "scenario": "basic",
+  "session_id": "79204bed-5793-8350-5558-14104d13f548",
+  "note": "block-4 cap run: hook layer accepts, then Core auto-compacts before the first real request (summarizer request 0, <conversation_transcript> 942,345 chars with a middle gap); the injected text is destroyed. Reproduced by b4-n9800-r2 with the committed parameterized scripts"
+ },
+ "b4-n9900": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "hugen-9900 (b4: 1,009,850-byte answer)",
+  "policy": "auto-approve",
+  "scenario": "basic",
+  "session_id": "ef5b6d8b-bca6-0686-b9b1-df766e3094d9",
+  "note": "block-4 cap run: over the 1,000,000-byte hook-stdout cap, dropped silently. Reproduced by b4-n9900-r2"
+ },
+ "b4-n10000": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "hugen-10000 (b4: 1,020,050-byte answer)",
+  "policy": "auto-approve",
+  "scenario": "basic",
+  "session_id": "442e8a76-50d4-d46d-042e-1a9f122107a6",
+  "note": "block-4 cap run: over the cap, dropped silently"
+ },
+ "b4-n10400": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "hugen-10400 (b4: 1,060,850-byte answer)",
+  "policy": "auto-approve",
+  "scenario": "basic",
+  "session_id": "833a09ed-5f74-63bc-fe3e-f52f7df581f1",
+  "note": "block-4 cap run: over the cap, dropped silently"
+ },
+ "b4-n9800-r2": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "hugen-9800 (committed parameterized scripts)",
+  "policy": "auto-approve",
+  "scenario": "basic",
+  "session_id": "54ac6d35-9080-9750-aae5-b3d64a546e47",
+  "note": "block-4 review-round-1 verification re-run of b4-n9800 with the committed harness/b4 scripts: reproduced the auto-compaction (2 requests)"
+ },
+ "b4-n9900-r2": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "hugen-9900 (committed parameterized scripts)",
+  "policy": "auto-approve",
+  "scenario": "basic",
+  "session_id": "ea7b0f02-d59d-a898-fb9e-ac41968f9eac",
+  "note": "block-4 review-round-1 verification re-run of b4-n9900: reproduced the silent over-cap drop (1 request)"
+ },
+ "b4-huge-r2": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "huge (committed scripts)",
+  "policy": "auto-approve",
+  "scenario": "basic",
+  "session_id": "cc67a378-0eae-2452-fda4-f324e4900113",
+  "note": "block-4 review-round-1 verification re-run of b4-huge: reproduced the verbatim landing (404,040-char user message, all 4,000 markers)"
  }
 }

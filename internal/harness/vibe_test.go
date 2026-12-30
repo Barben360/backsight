@@ -39,19 +39,7 @@ func init() {
 	vibeOwns("vibe.go", vibePart{done: []string{
 		"ID", "Name", "Tag", "ToolPrefix", "ToolNames", "HookArgs", "MCPArgs", "MCPEnv"}})
 	// vibe_install.go is block 3's, declared in vibe_install_test.go.
-	vibeOwns("vibe_hooks.go", vibePart{
-		done: []string{"Events"},
-		stubs: map[string]func() bool{
-			"DecodeHook": func() bool {
-				_, err := Vibe{}.DecodeHook(EventStop, []byte(`{"session_id":"s"}`))
-				return notImplemented(err)
-			},
-			"EncodeHook":     func() bool { return Vibe{}.EncodeHook(HookOutput{Event: EventStop, Block: "b"}) == nil },
-			"PairsBySession": func() bool { return !Vibe{}.PairsBySession("linux") },
-			"PairsByPID":     func() bool { return !Vibe{}.PairsByPID() },
-			"QuestionTool":   func() bool { return Vibe{}.QuestionTool() == "" },
-		},
-	})
+	// vibe_hooks.go is block 4's, declared in vibe_hooks_test.go.
 	vibeOwns("vibe_mcp.go", vibePart{stubs: map[string]func() bool{
 		"MCPCallSession": func() bool {
 			return Vibe{}.MCPCallSession(map[string]any{"_backsight_session": "s"}, func(string) string { return "s" }) == ""
@@ -300,7 +288,7 @@ func TestVibeDetect(t *testing.T) {
 // would show; the recorded fixtures carry null/absent keys and cannot
 // catch that (claude_seams_test.go's pattern for the Codex fields).
 func TestVibeFieldsStayZeroInOtherDecoders(t *testing.T) {
-	raw := []byte(`{"session_id":"s","error":"e","parent_session_id":"p","agent_name":"a","tool_status":"failure","tool_error":"e"}`)
+	raw := []byte(`{"session_id":"s","error":"e","parent_session_id":"p","agent_name":"a","tool_status":"failure","tool_error":"e","input_kind":"context","context":"c"}`)
 	claude, err := Claude{}.DecodeHook(EventPostToolUseFailure, raw)
 	if err != nil {
 		t.Fatal(err)
@@ -310,7 +298,7 @@ func TestVibeFieldsStayZeroInOtherDecoders(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, in := range map[string]HookInput{"claude": claude, "codex": codex} {
-		if in.ParentSessionID != "" || in.AgentName != "" || in.ToolStatus != "" {
+		if in.ParentSessionID != "" || in.AgentName != "" || in.ToolStatus != "" || in.InputKind != "" {
 			t.Errorf("%s: Vibe fields leaked: %+v", name, in)
 		}
 		if in.SessionID != "s" {
