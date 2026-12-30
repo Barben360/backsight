@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -122,8 +123,8 @@ func TestVibeInstall(t *testing.T) {
 
 // errorsAsInstallError reports err is an *InstallError at stage.
 func errorsAsInstallError(err error, stage Stage) bool {
-	ie, ok := err.(*InstallError)
-	return ok && ie.Stage == stage
+	var ie *InstallError
+	return errors.As(err, &ie) && ie.Stage == stage
 }
 
 // Uninstall and Installed: nothing there is a no-op; the generated plugin

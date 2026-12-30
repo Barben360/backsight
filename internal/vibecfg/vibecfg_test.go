@@ -7,8 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Barben360/backsight/internal/claudecfg"
 	"github.com/pelletier/go-toml/v2"
+
+	"github.com/Barben360/backsight/internal/claudecfg"
 )
 
 // decode rounds a document through a full TOML decode, the way Vibe reads
