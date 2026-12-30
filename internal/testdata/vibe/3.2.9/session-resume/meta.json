@@ -1,0 +1,62 @@
+{
+  "session_id": "b6e50000-0000-4000-8000-000000000006",
+  "parent_session_id": null,
+  "start_time": "2026-12-30T10:34:29.886000+00:00",
+  "end_time": "2026-12-30T10:34:33.207000+00:00",
+  "git_commit": null,
+  "git_branch": null,
+  "environment": {
+    "working_directory": "/tmp/vibe-spike/project"
+  },
+  "origin_directory": "/tmp/vibe-spike/project",
+  "username": "jduff",
+  "child_sessions": [],
+  "loops": [],
+  "title": null,
+  "title_source": "auto",
+  "bumped_at": "2026-12-30T10:34:33.176456+00:00",
+  "pinned_at": null,
+  "archived_at": null,
+  "unseen_at": "2026-12-30T10:34:33.210715+00:00",
+  "seen_at": null,
+  "experiments": null,
+  "config": {
+    "active_model": "fake",
+    "model_name": "fake-model"
+  },
+  "runtime_path": "session_api",
+  "context_tokens": 110,
+  "context_tokens_position": 3,
+  "runtime": "local",
+  "first_prompt_preview": null,
+  "import_provenance": null,
+  "created_worktree": null,
+  "project": null,
+  "artifacts": [],
+  "dismissed_artifacts": [],
+  "worktrees": [],
+  "owed_replies": [],
+  "retried_turn_ids": [],
+  "awaiting_answer_from": null,
+  "spawned_by_session_id": null,
+  "started_by_session_id": null,
+  "earlier_session_ids": [],
+  "cleared_into": null,
+  "started_session_ids": [],
+  "pending_context_notes": [],
+  "repository_root": null,
+  "checkout_root": null,
+  "skill_pins": [],
+  "token_usage": {
+    "input_tokens": 200,
+    "output_tokens": 20,
+    "total_tokens": 220,
+    "cached_input_tokens": 0
+  },
+  "context_usage": {
+    "input_tokens": 110,
+    "output_tokens": 0,
+    "total_tokens": 110,
+    "cached_input_tokens": 0
+  }
+}

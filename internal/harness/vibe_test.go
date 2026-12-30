@@ -41,16 +41,7 @@ func init() {
 	// vibe_install.go is block 3's, declared in vibe_install_test.go.
 	// vibe_hooks.go is block 4's, declared in vibe_hooks_test.go.
 	// vibe_mcp.go is block 5's, declared in vibe_mcp_test.go.
-	vibeOwns("vibe_conversations.go", vibePart{stubs: map[string]func() bool{
-		"Conversations": func() bool { return Vibe{}.Conversations(Env{Home: "/home/u"}) == nil },
-		"SessionOf":     func() bool { return Vibe{}.SessionOf("/x/unified/s") == "" },
-		"Size":          func() bool { _, err := Vibe{}.Size("/x"); return notImplemented(err) },
-		"Open":          func() bool { _, err := Vibe{}.Open("/x", 0); return notImplemented(err) },
-		"ReadConversation": func() bool {
-			_, _, err := Vibe{}.ReadConversation(strings.NewReader(""), 0)
-			return notImplemented(err)
-		},
-	}})
+	// vibe_conversations.go is block 6's, declared in vibe_conversations_test.go.
 	// vibe_texts.go is shared: block 3 implemented Skills (the plugin
 	// carries skills/ from the start), block 7 owns Texts and the wording
 	// dispatch inside instructions.
@@ -120,18 +111,27 @@ func TestVibeStubErrorText(t *testing.T) {
 	}
 }
 
-// Vibe is known by its id but off: nothing iterates it, nothing defaults
-// to it, and its id cannot be registered again (0104 D1: in known first,
-// moving to adapters once blocks 3 and 6 land).
-func TestVibeIsKnownButOff(t *testing.T) {
+// Vibe is known by its id and on since block 6: its install (block 3) and
+// conversations (block 6) having landed, it moved from known to adapters
+// (0104 D1, as Codex did), so the flush loop and every per-harness pass
+// run it — gated by the wiring consent (a HomeRecorder read only once
+// wired). Its id still cannot be registered again.
+func TestVibeIsKnownAndOn(t *testing.T) {
 	a, ok := ByID(harnessid.Vibe)
 	if !ok || reflect.TypeOf(a) != reflect.TypeOf(Vibe{}) || Of(harnessid.Vibe).ID() != harnessid.Vibe || TagOf(harnessid.Vibe) != "harness:vibe" {
 		t.Fatalf("ByID(vibe) = %v %v", a, ok)
 	}
+	found := false
 	for _, b := range All() {
 		if b.ID() == harnessid.Vibe {
-			t.Error("Vibe is in All: the flush loop and every per-harness pass would run it")
+			found = true
 		}
+	}
+	if !found {
+		t.Error("Vibe is not in All since block 6 landed (0104 D1)")
+	}
+	if All()[0].ID() != ClaudeCode {
+		t.Error("Claude Code is not first")
 	}
 	if Default().ID() != ClaudeCode || FromContext(context.Background()).ID() != ClaudeCode {
 		t.Error("the default is not Claude Code's")

@@ -207,6 +207,16 @@ entries): `CURRENT`, `meta.json`, `journal/` (hash-chained records incl.
 `chunks/` (content-addressed), `listing-summary.json`. `layout.txt` lists every
 file. Block 6 parses this folder.
 
+## session-resume/ — one whole session folder, two turns (verbatim)
+
+The `b6-resume` run's `$VIBE_HOME/logs/session/unified/b6e50000-…/`: started
+under `--session-id`, then continued by `--resume <id>` with a second prompt —
+TWO turns in ONE folder (journal segments `0000000000000009` and
+`0000000000000017`, generations `0000000000000008` and `0000000000000016`;
+the current generation's projection timeline holds both turns). 21 store
+files, no `layout.txt`. Recorded by `harness/b6/run_b6_resume.sh` (the
+command record, as run); block 6's resume-is-one-document test reads it.
+
 ## approvals/ — the isolated 2×2 (verbatim + derived)
 
 - `matrix.json` — **derived** from the four cells' probe logs, stderr and
