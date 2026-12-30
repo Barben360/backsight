@@ -701,14 +701,65 @@ text are marked **pending author sign-off**.
   Vibe turn).
 - **Tests that bite** — mutation-checked per slice, each mutation
   making its test fail: verify 10/10, setup 17/17, update apply 8/8,
-  connect 10/10, the env fix 4/4, plus the chain's own bite (the env
-  bug re-introduced fails the session step with the server's
-  connection error as evidence).
+  connect 10/10, the env fix 4/4, the review round 1 fixes 10/10
+  (below), plus the chain's own bite (the env bug re-introduced fails
+  the session step with the server's connection error as evidence).
 - **Enforced conventions satisfied**: the publictext scan passes over
   every new literal; the docs-commands scan over the new flags;
   `scripts/workflows_test.go` conventions hold for the `vibe-chain`
   job (pinned actions, go 1.27.5, docs-only gate listed, stack-job
   disk check extended to `vibe/run`).
+
+### Review round 1 (independent reviewer, 2026-12-30) and its resolutions
+
+The independent reviewer found 2 blockers, 1 major, 4 minors and 5
+nits; every one is addressed in ee520028, each fix mutation-checked
+(10/10 mutations make their test fail) and the chain re-run green
+end to end with the new coverage:
+
+- **BLOCKER — the full uninstall left every Vibe trace behind**:
+  `runUninstall` gains section 3c (mirroring Codex's 3b): each wired
+  Vibe home is unwired through `removeVibe` and the new
+  `forgetVibeHome` (the state entry, its queued backfill sessions,
+  the setup record), with the Mistral Vibe restart hint.
+  `TestUninstallUnwiresVibe` pins it, and the chain now re-wires Vibe
+  (`client install --vibe`) before the full uninstall, asserting the
+  uninstall's own done `vibe <dir>` step and the state entry gone —
+  the section runs end to end against a real Vibe.
+- **BLOCKER (stale diff)**: the reviewer's patch predated d4b364c7 and
+  omitted the doctor's `Recorded.Home` wiring; that fix was already
+  committed. The round also exposed that d4b364c7 had broken
+  `TestDoctorOnAVibeInstall` — its `wireVibe` fixture installed
+  without the home root the drift check now rebuilds with; the
+  fixture now names it.
+- **MAJOR — a POSIX literal in the paths test**: now a tempdir root
+  with every home variable cleared, OS-native.
+- **MINOR — dead `ConfigRuns` loop** in `forgetVibeInRecord`: removed
+  (no flow records a `client install --vibe` run there).
+- **MINOR — an unfinishable rerun offer on a foreign plugin
+  directory**: a typed `harness.ForeignPluginError`; both uninstalls
+  say "remove that directory by hand, then rerun" instead, with tests
+  (including that the rerun after the hand removal finishes).
+- **MINOR — verify did not assert the pre_tool injection itself**:
+  `runVerifyHook` takes an optional answer inspector and `verify
+  --vibe` decodes the pre_tool answer, asserting
+  `hook_specific_output.tool_input._backsight_session` names the
+  payload's session and the call's own arguments survive; a
+  blind-hook test (the shim running the supervisor in Claude Code's
+  mode, which injects nothing) proves the check fails without it.
+- **MINOR — BACKSIGHT_STATE_DIR** reaches no Vibe server env either:
+  noted in D2's known-limit note above.
+- **NITS — the chain's silent `set -e` exits and `grep -q` SIGPIPE
+  pipes** (guarded extractions, herestrings), **`mcp_call.py`'s
+  deadline-less readline** (a pump thread, 60 s per answer),
+  **`prepare.sh` not waiting for the fake model** (a `/v1/models`
+  loop), **an empty tools answer** (`,,` refused: a non-empty answer
+  whose canonical form is empty names no tool), **the `rm --` action
+  offered in a `--plan`** (gated on `!plan`; a plan offers no action).
+- **Reviewer risk suggestions, not implemented**: a mutation proving
+  update rollback still runs when a post-write step exits 10/2, and
+  one chain run without BACKSIGHT_HOME (the default-home no-literal
+  path end to end) — candidates for block 10's conformance review.
 
 ## Out of scope
 - The `target` runtime (external `mistralai.vibe.harness`) and the ACP/desktop clients beyond what the CLI plugin model gives them.
