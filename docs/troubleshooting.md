@@ -389,6 +389,13 @@ After installing an older backsight by hand, every command stops on `config.toml
 
 The same goes for `projects.aliases`, which `backsight projects fold` writes: an older backsight names it as an unknown key under `projects`, and its hooks stop recording. Remove the `aliases = …` line (keep a copy) before installing the older version; what that version sends from a folded project's directories then goes under the old name again, until you put the line back after the next update.
 
+## Going back to an older backsight after wiring Vibe
+
+If you installed an older backsight by hand after wiring Mistral Vibe, two things of the newer version's remain, and the older binary refuses both:
+
+1. **A `[clients.vibe]` table in `config.toml`, if you added one.** This version accepts the table, empty (nothing writes it yet); the older binary names it as an unknown key under `clients` and stops on every command. Remove the whole table first — unlike `[clients.claude_code]`, there is no old name to rename it back to ([an older backsight refuses config.toml](#an-older-backsight-refuses-configtoml)).
+2. **The Vibe plugin and its approval keys.** `<vibe home>/plugins/backsight/` still runs the newer shim, and the older binary answers its memory-server command with `--harness: no coding tool "vibe"`, so Vibe's memory tools fail and its hooks record nothing. Remove the plugin directory and the four `[tools.backsight_*]` keys from Vibe's own `config.toml` by hand: the older binary knows neither the `--vibe` flag nor Vibe, so `backsight client uninstall --vibe` cannot do it. After the next update, `backsight client install --vibe` puts them back.
+
 ## Memories are not recalled
 
 1. Restart Claude Code, or run `/reload-plugins`: a session started before setup or an update has no plugin, or the old one.
