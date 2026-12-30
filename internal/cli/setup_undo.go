@@ -241,6 +241,27 @@ func runSetupUndo(ctx context.Context, f setupFlags, force bool) (undoResult, er
 		add(undoAction{Name: name, Status: "planned", Detail: codexRemovedDetail("")})
 	}
 
+	// Mistral Vibe, where setup added the plugin: it goes with the approval
+	// keys (Vibe's config came back with the config runs above).
+	for _, dir := range append([]string(nil), rec.Undo.VibeHomes...) {
+		name := "vibe " + dir
+		if !f.plan {
+			detail, warnings, err := removeVibe(ctx, d, home, dir, "setup --undo")
+			if err != nil {
+				return fail(name, err)
+			}
+			res.Kept = append(res.Kept, warnings...) // what is left for the user to remove by hand
+			if err := forgetVibe(d, home, dir, "setup --undo"); err != nil {
+				return fail(name, err)
+			}
+			rec.Undo.VibeHomes = without(rec.Undo.VibeHomes, dir)
+			save()
+			add(undoAction{Name: name, Status: "done", Detail: vibeRemovedDetail(detail)})
+			continue
+		}
+		add(undoAction{Name: name, Status: "planned", Detail: vibeRemovedDetail("")})
+	}
+
 	if rec.Undo.ServerStarted {
 		if !f.plan {
 			if out := subcommand(ctx, "server", "stop"); out.Err != nil {
