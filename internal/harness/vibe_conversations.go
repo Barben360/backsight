@@ -385,14 +385,15 @@ func (Vibe) Open(path string, from int64) (io.ReadCloser, error) {
 // vibeEntry is one projection timeline entry (the wire shape verified on
 // the b3-*, b4-* and b6-* stores).
 type vibeEntry struct {
-	Type      string            `json:"type"`
-	ID        string            `json:"id"`
-	Role      string            `json:"role"`
-	Content   []vibeContentPart `json:"content"`
-	CreatedAt int64             `json:"createdAt"`
-	SessionID string            `json:"sessionId"`
-	TurnID    string            `json:"turnId"`
-	Outcome   *struct {
+	Type       string            `json:"type"`
+	ID         string            `json:"id"`
+	Role       string            `json:"role"`
+	Content    []vibeContentPart `json:"content"`
+	CreatedAt  int64             `json:"createdAt"`
+	SessionID  string            `json:"sessionId"`
+	TurnID     string            `json:"turnId"`
+	ToolCallID string            `json:"toolCallId"`
+	Outcome    *struct {
 		Type string `json:"type"`
 	} `json:"outcome"`
 	Detail *struct {
@@ -614,6 +615,11 @@ func (Vibe) ReadConversation(r io.Reader, from int64) ([]transcript.Record, tran
 				continue
 			}
 			tu := transcript.ToolUse{ID: e.ID, Name: e.Detail.ToolName, Input: e.Detail.Input}
+			if e.ToolCallID != "" {
+				// the call id the hook payloads carry (tool_call_id), so a
+				// call's conversation record and its hook records correlate
+				tu.ID = e.ToolCallID
+			}
 			if tu.Input == nil {
 				tu.Input = map[string]json.RawMessage{}
 			}

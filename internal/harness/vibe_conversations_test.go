@@ -211,6 +211,222 @@ func TestVibeResumeIsOneDocument(t *testing.T) {
 	}
 }
 
+// The b3-callruled store (session-toolcall/): the model's memory_search
+// call through run_typescript reads as ONE action with its input for
+// attribution, correlated by the toolCallId the hook payloads carry; the
+// answer (state.output) never becomes a turn; the hook notices are
+// counted, not turned.
+func TestVibeReadsTheToolCallStore(t *testing.T) {
+	dir := vibeStoreAt(t, "../testdata/vibe/3.2.9/session-toolcall", "b5d8e80f-aa12-ac92-d1b9-b8e005da67d8")
+	v := Vibe{}
+	rc, err := v.Open(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rc.Close() }()
+	recs, st, err := v.ReadConversation(rc, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recs) != 3 {
+		t.Fatalf("%d records, want 3 (user, action, assistant): %+v", len(recs), recs)
+	}
+	if st.Unknown["notice"] != 8 {
+		t.Errorf("notices %d, want 8", st.Unknown["notice"])
+	}
+	if len(st.UnknownLines) != 0 || st.BadLines != 0 {
+		t.Errorf("stats %+v", st)
+	}
+	if recs[0].Turns[0].Content != "B3 run b3-callruled: say hello and stop." {
+		t.Errorf("user turn %+v", recs[0].Turns)
+	}
+	eff := recs[1]
+	if len(eff.Turns) != 1 || eff.Turns[0].Role != "action" || eff.Turns[0].Content != "mcp_backsight.memory_search spike" {
+		t.Errorf("action turn %+v", eff.Turns)
+	}
+	if len(eff.Tools) != 1 {
+		t.Fatalf("tools %+v", eff.Tools)
+	}
+	tu := eff.Tools[0]
+	if tu.Name != "mcp_backsight.memory_search" {
+		t.Errorf("tool name %q", tu.Name)
+	}
+	if tu.ID != "typescript:3:call_fake_ts:0:tool:0" {
+		t.Errorf("tool id %q, want the hook payloads' tool_call_id", tu.ID)
+	}
+	if string(tu.Input["query"]) != `"spike"` {
+		t.Errorf("input %v", tu.Input)
+	}
+	if recs[2].Turns[0].Content != "done after callfull" {
+		t.Errorf("assistant turn %+v", recs[2].Turns)
+	}
+	for _, r := range recs {
+		for _, turn := range r.Turns {
+			if strings.Contains(turn.Content, "probe result") {
+				t.Errorf("a tool output became a turn: %q", turn.Content)
+			}
+		}
+	}
+}
+
+// The b4-sub store (session-sub/): the root lists as a conversation, the
+// child folder does not (it is the root's report), Subagents finds it by
+// its own listing-summary marker, and the child reads as its own
+// conversation.
+func TestVibeReadsTheSubagentStore(t *testing.T) {
+	const rootID = "1da1eefb-ae6d-8504-aa5b-51a30828f0b7"
+	const childID = "child-64fc103b3a23033621ccd38e"
+	// lay the two sibling folders under one unified dir
+	unified := filepath.Join(t.TempDir(), "logs", "session", "unified")
+	copyDir(t, "../testdata/vibe/3.2.9/session-sub", unified)
+	home := filepath.Dir(filepath.Dir(filepath.Dir(unified)))
+	v := Vibe{}
+	root := filepath.Join(unified, rootID)
+	child := filepath.Join(unified, childID)
+
+	got := v.Conversations(Env{Profile: home})
+	if len(got) != 1 || got[0] != root {
+		t.Errorf("conversations %v, want only the root %s", got, root)
+	}
+	subs := v.Subagents(root)
+	if len(subs) != 1 || subs[0] != child {
+		t.Errorf("subagents %v, want [%s]", subs, child)
+	}
+	if got := v.Subagents(child); len(got) != 0 {
+		t.Errorf("the child has no children: %v", got)
+	}
+	if got := v.AgentType(child); got != "" {
+		t.Errorf("agent type %q, want \"\" (known edge, #508)", got)
+	}
+
+	// the child reads as its own conversation: its report
+	rc, err := v.Open(child, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rc.Close() }()
+	recs, st, err := v.ReadConversation(rc, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recs) != 2 {
+		t.Fatalf("child records %d, want 2 (user, assistant): %+v", len(recs), recs)
+	}
+	if recs[0].SessionID != childID || recs[1].SessionID != childID {
+		t.Errorf("child session ids %q, %q", recs[0].SessionID, recs[1].SessionID)
+	}
+	if recs[0].Turns[0].Content != "Say hello and stop." || recs[1].Turns[0].Content != "done after spawn" {
+		t.Errorf("child turns %+v, %+v", recs[0].Turns, recs[1].Turns)
+	}
+	if st.Unknown["notice"] != 4 {
+		t.Errorf("child notices %d, want 4", st.Unknown["notice"])
+	}
+
+	// the root reads as its own conversation too
+	rc2, err := v.Open(root, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rc2.Close() }()
+	rootRecs, _, err := v.ReadConversation(rc2, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rootRecs) == 0 || rootRecs[0].SessionID != rootID {
+		t.Errorf("root records %+v", rootRecs)
+	}
+}
+
+// The b4-huge store (session-huge/, minimal derived): the user message
+// holds ONLY the prompt — the 200 KB of hook context lives in notice
+// entries (counted, never turned) and in the checkpoint chunks (not
+// read). This is the attribution contract on recorded evidence.
+func TestVibeReadsTheHugeStoreRedaction(t *testing.T) {
+	dir := vibeStoreAt(t, "../testdata/vibe/3.2.9/session-huge", "bf3b6424-9635-e9dc-2398-ffc7199df0e9")
+	v := Vibe{}
+	rc, err := v.Open(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rc.Close() }()
+	recs, st, err := v.ReadConversation(rc, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recs) != 2 {
+		t.Fatalf("%d records, want 2 (user, assistant): %+v", len(recs), recs)
+	}
+	if recs[0].Turns[0].Content != "B4 run b4-huge: say hello and stop." {
+		t.Errorf("user turn %+v", recs[0].Turns)
+	}
+	if recs[1].Turns[0].Content != "hello from the fake model (request 0)" {
+		t.Errorf("assistant turn %+v", recs[1].Turns)
+	}
+	if st.Unknown["notice"] != 3 {
+		t.Errorf("notices %d, want 3 (the hook context's trace)", st.Unknown["notice"])
+	}
+	for _, r := range recs {
+		for _, turn := range r.Turns {
+			if strings.Contains(turn.Content, "LINE PA") || strings.Contains(turn.Content, "Added context") {
+				t.Errorf("hook context became a turn: %.80q", turn.Content)
+			}
+		}
+	}
+}
+
+// The derived gzip store (session-gzip/): reads exactly like the plain
+// session/ store, from 0 and mid-stream — the done-when's compressed
+// fixture row on shipped evidence.
+func TestVibeReadsTheGzipFixture(t *testing.T) {
+	plain := vibeStoreAt(t, vibeStoreFixture, vibeFixtureSession)
+	gz := vibeStoreAt(t, "../testdata/vibe/3.2.9/session-gzip", vibeFixtureSession)
+	v := Vibe{}
+	wantN, err := v.Size(plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotN, err := v.Size(gz)
+	if err != nil {
+		t.Fatalf("gzip fixture Size: %v", err)
+	}
+	if gotN != wantN {
+		t.Errorf("gzip size %d, plain %d", gotN, wantN)
+	}
+	read := func(dir string, from int64) []transcript.Record {
+		rc, err := v.Open(dir, from)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = rc.Close() }()
+		recs, _, err := v.ReadConversation(rc, from)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return recs
+	}
+	all := read(plain, 0)
+	if len(all) != 2 {
+		t.Fatalf("plain records %d", len(all))
+	}
+	for _, tc := range []struct {
+		name string
+		from int64
+		want int
+	}{{"from 0", 0, 2}, {"mid-stream", all[1].Start, 1}} {
+		got := read(gz, tc.from)
+		want := read(plain, tc.from)
+		if len(got) != tc.want || len(got) != len(want) {
+			t.Errorf("%s: %d records, want %d", tc.name, len(got), tc.want)
+			continue
+		}
+		for i := range got {
+			if got[i].Turns[0].Content != want[i].Turns[0].Content || got[i].Start != want[i].Start || got[i].End != want[i].End {
+				t.Errorf("%s record %d differs: %+v vs %+v", tc.name, i, got[i], want[i])
+			}
+		}
+	}
+}
+
 // A store whose CURRENT names a format or minor this reader does not
 // understand is refused, never misread (0104 D6).
 func TestVibeRefusesUnknownStoreMinors(t *testing.T) {
