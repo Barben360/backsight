@@ -184,7 +184,7 @@ skip_entrypoints = ["sdk-*", "codex_sdk_*", "codex-app-server-sdk", "codex_mcp_s
 
 ## All three tools on one memory
 
-Wire two or three of the tools and they share one memory: a decision made in a Claude Code session is recalled in a Codex or Vibe session the next day, in the same project. Projects, the transverse pool, `.backsight.toml`, privacy rules, pause by project and `backsight search` are the same for both.
+Wire two or three of the tools and they share one memory: a decision made in a Claude Code session is recalled in a Codex or Vibe session the next day, in the same project. Projects, the transverse pool, `.backsight.toml`, privacy rules, pause by project and `backsight search` are the same for all three.
 
 Each session's document keeps which tool it came from (`harness:claude-code`, `harness:codex` or `harness:vibe`), and so does this PC's usage record:
 

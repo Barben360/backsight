@@ -273,11 +273,14 @@ func TestVibeHooksTOMLMatchers(t *testing.T) {
 		delete(counts, match)
 	}
 	if len(counts) != 1 {
-		t.Errorf("unexpected matchers left: %v", counts)
+		t.Fatalf("unexpected matchers left: %v", counts)
 	}
 	for m := range counts {
-		if !strings.Contains(m, "ask_user_question") {
-			t.Errorf("unexpected matcher %q", m)
+		// The question row's matcher, pinned exactly: dropping one of its
+		// alternation forms would still fire through another candidate
+		// name, so the behavior assertions above cannot catch it.
+		if m != `re:ui\.ask_user_question|ask_user_question|ui_ask_user_question` {
+			t.Errorf("the question row's matcher %q, want the ruled literal", m)
 		}
 	}
 	if !postTool {
