@@ -1,0 +1,6 @@
+# b4 experiment C: post_agent answers deny with a reason (done-when row:
+# the deny rejects the completion, injects the reason, the turn continues).
+[[hooks]]
+name = "b4-post-agent-deny"
+type = "post_agent"
+command = "/tmp/vibe-spike/tap.sh b4-post_agent '{\"decision\":\"deny\",\"reason\":\"B4 deny reason: revise\"}'"

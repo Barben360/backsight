@@ -269,5 +269,77 @@
   "plugin": "plugin-path/generated/tree",
   "tools_keys_mode": "keys",
   "note": "block-3 generated-plugin run: allowed with the keys, the call reached the real server; hooks registered (hook-bindings.json)"
+ },
+ "b4-sub": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "tap (b4: every wired event tapped)",
+  "policy": "auto-approve",
+  "scenario": "spawn",
+  "session_id": "1da1eefb-ae6d-8504-aa5b-51a30828f0b7",
+  "note": "block-4 subagent run: parent spawns an explore child via tools.agents.spawn in run_typescript; child session child-64fc103b3a23033621ccd38e; no [[mcp_servers]] (config-base.toml with the mcp_servers tail stripped)"
+ },
+ "b4-deny": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "deny (b4: post_agent answers decision deny with a reason)",
+  "policy": "auto-approve",
+  "scenario": "basic",
+  "session_id": "4b8727bc-6a27-1bec-45f8-d161bb1a7ba3",
+  "note": "block-4 post_agent deny run: 4 requests, 4 denies, the 3-retry budget then force-accept; stdout 'hello from the fake model (request 3)'"
+ },
+ "b4-ask": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "tap (b4)",
+  "policy": "auto-approve",
+  "scenario": "callfull:ui.ask_user_question",
+  "session_id": "b0750c9d-edc2-a742-1e65-267781f7e823",
+  "note": "block-4 question-tool probe: tools.ui undefined in the headless sandbox, no question tool in the model's list, no pre_tool fired"
+ },
+ "b4-huge": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "huge (b4: session_start + pre_agent answer 200 KB each)",
+  "policy": "auto-approve",
+  "scenario": "basic",
+  "session_id": "bf3b6424-9635-e9dc-2398-ffc7199df0e9",
+  "note": "block-4 cap run: 404,037-char user message, all 4,000 markers verbatim, order prompt -> pre_agent -> session_start"
+ },
+ "b4-hugexl": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "hugexl (b4: 1.2 MB answer)",
+  "policy": "auto-approve",
+  "scenario": "basic",
+  "session_id": "05f995a0-4f4a-bb01-f969-c94732a5360a",
+  "note": "block-4 cap run: over the 1,000,000-byte hook-stdout cap, answer truncated, context dropped silently"
+ },
+ "b4-n9800": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "hugen (b4: 999,649-byte answer, just under the cap)",
+  "policy": "auto-approve",
+  "scenario": "basic",
+  "session_id": "79204bed-5793-8350-5558-14104d13f548",
+  "note": "block-4 cap run: hook layer accepts, then Core auto-compacts before the first real request (summarizer request 0, <conversation_transcript> 942,345 chars with a middle gap); the injected text is destroyed"
+ },
+ "b4-n9900": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "hugen (b4: ~1.01 MB answer)",
+  "policy": "auto-approve",
+  "scenario": "basic",
+  "session_id": "ef5b6d8b-bca6-0686-b9b1-df766e3094d9",
+  "note": "block-4 cap run: over the 1,000,000-byte hook-stdout cap, dropped silently"
+ },
+ "b4-n10000": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "hugen (b4: ~1.02 MB answer)",
+  "policy": "auto-approve",
+  "scenario": "basic",
+  "session_id": "442e8a76-50d4-d46d-042e-1a9f122107a6",
+  "note": "block-4 cap run: over the cap, dropped silently"
+ },
+ "b4-n10400": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "hugen (b4: ~1.06 MB answer)",
+  "policy": "auto-approve",
+  "scenario": "basic",
+  "session_id": "833a09ed-5f74-63bc-fe3e-f52f7df581f1",
+  "note": "block-4 cap run: over the cap, dropped silently"
  }
 }

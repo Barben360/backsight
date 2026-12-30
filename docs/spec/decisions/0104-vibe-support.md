@@ -99,7 +99,7 @@ Skills invoked `/backsight:<name>` (plugin-namespaced, Vibe's `/plugin:skill` sy
 
 ## Tests that must bite
 - **Generator** (block 3): the plugin's `ai.mistral.vibe/hooks.toml` passes Vibe's strict plugin validation; every handler's command ends with `hook --harness vibe <event>`; the post-tool matcher is `mcp_backsight.*` and matches `mcp_backsight.memory_search`, not `mcp__backsight__memory_search`; the identity row's `pre_tool` handler on `mcp_backsight.*` is present (added after the independent review, M3).
-- **Hook input** (block 4): each fixture of `internal/testdata/vibe/3.2.9/hooks/` decodes; `pre_tool`/`post_tool` leave `TurnID` zero; the `session_start` fixture pair shares one session id with `source` startup/resume; a payload with `parent_session_id` set gets no prompt recall (fixture to be recorded in block 4 — source-only today, C15 §4).
+- **Hook input** (block 4): each fixture of `internal/testdata/vibe/3.2.9/hooks/` decodes; `pre_tool`/`post_tool` leave `TurnID` zero; the `session_start` fixture pair shares one session id with `source` startup/resume; a payload with `parent_session_id` set gets no prompt recall (fixture recorded in block 4: `hooks/pre_agent.subagent.json`, run `b4-sub`).
 - **Identity** (block 5): a call without the injected field is refused where the session matters; the hook's rewrite reaches the server with the payload's real session id (fixtures `mcp/tools-call.hook-injected-session.json` + `hooks/pre_tool.inject-real.json` + `runs.json`; injector `hooks/answers/inject_session.py`); a model-supplied `_backsight_session` is overwritten by the hook when hooks run, and when hooks do not run the server cannot distinguish it — accepted residual risk, stated in D4 (best-effort attribution, not a security boundary); model-originated arguments bypass strict schema validation, so the server validates session-scoped decisions itself (fixture `model/messages-model-extra-args.json`); an undeclared field in a **hook rewrite** is refused by the runtime (fixture `model/tool-result-strict-validation.txt`).
 - **Approvals** (blocks 3, 5): the effective config carries the four `[tools.backsight_*]` keys; the 2×2 matrix holds — under `accept-edits`, denied without the keys and allowed with them (fixture `approvals/matrix.json`); under `auto-approve`, allowed either way.
 - **Context and stop** (block 4): the `session_start` + `pre_agent` `additional_context` answers land in the user message, in the observed order (fixture `model/messages-context.json`); a `post_agent` deny rejects the completion — the rejected answer is neither printed nor re-sent — injects its reason as a user message and the turn continues (fixtures `model/messages-post-agent-deny.json`, full untruncated list, and `model/post-agent-deny-stdout.txt`).
@@ -124,6 +124,94 @@ Skills invoked `/backsight:<name>` (plugin-namespaced, Vibe's `/plugin:skill` sy
 
 Block 2 can start once the author accepts this decision; blocks 3–6 run in parallel once it merges. The D3 subagent deviation list, the D4 restated threat model and the D5 conditionality were **ruled by the author 2026-12-29** — blocks 4/5 implement them as written.
 
+## Block 4 implementation notes (2026-12-30, issue #506)
+
+Recorded on the same stock wheel and fake model (the `b4-*` runs of
+`internal/testdata/vibe/3.2.9/runs.json`; evidence in `model/hook-output-cap.txt`
+and the fixtures named below). Items that amend ruled text are marked
+**pending author sign-off**.
+
+- **The cap is measured** (the D3 open point above). 200 KB of
+  `additional_context` lands verbatim in the user message, in the order
+  prompt → pre_agent context → session_start context (`b4-huge`); a ~1 MB user
+  message makes Core **auto-compact** before the first real request and the
+  injected text is summarized away (`b4-n9800`: a summarizer request reading a
+  `<conversation_transcript>` wrapper with the middle elided, then the real
+  request carrying only the compaction notice, the raw prompt and a lossy
+  `<compaction_summary>`; journal checkpoint `trigger: "automatic"`); at
+  ≥ 1,000,000 bytes of hook stdout `_read_capped` truncates the answer, the
+  JSON stops parsing and the hook fails open, dropping the text silently
+  (`b4-n9900`, `b4-n10000`, `b4-n10400`, `b4-hugexl`;
+  `_MAX_HOOK_OUTPUT_BYTES`, `_hook_process.py:20`). **VibeTextMax = 100,000
+  bytes** per injected text, cut at the last fitting line then `"\n…"`
+  (Codex's `fitCodex` pattern) — **pending author sign-off**.
+- **`post_agent` fires once per assistant text message**, not once per turn: a
+  tool-call message fires none, and a turn extended by a steer fires again
+  (`b4-sub`: two identical post_agent payloads, same `turn_id`). The stop row
+  therefore runs once per completion — each is a stop opportunity. The
+  per-turn retry budget is confirmed: `_MAX_POST_AGENT_RETRIES = 3`
+  (`LH/vibe/_local_actions.py:498-500`), past which a retry is force-accepted
+  (`b4-deny`: 4 requests, 4 denies, the last answer committed; fixture
+  `model/post-agent-deny-retries.json`).
+- **The deny semantics are confirmed** (the "Context and stop" row): the
+  rejected answer is neither printed nor re-sent, the reason is injected as a
+  user message and the turn continues (`b4-deny`; fixtures
+  `model/messages-post-agent-deny.json`, `model/post-agent-deny-retries.json`,
+  `model/post-agent-deny-stdout.txt`).
+- **Subagent payloads are recorded** (the deviation list's "no fixture yet"):
+  `hooks/pre_agent.subagent.json`, `hooks/post_agent.subagent.json`,
+  `hooks/pre_tool.spawn.json`, `model/agent-types.json` (`b4-sub`). Confirmed:
+  a child session fires pre_agent/post_agent only (no session_start, no
+  session_end); its `session_id` is its own (`child-…` prefixed),
+  `parent_session_id` the parent's, `agent_name` the child's type
+  (`explore`), turn ids namespaced `<child-session>:turn:<n>`; the parent
+  receives the child's completion as a user message
+  `Runtime notification: {"id":"subagent:<child-session>:<agent>:<turn>:<status>",…}`
+  merged with the child's final text. Agent types enumerated from
+  `checkpoint_capabilities`: `explore` (the built-in profiles are `default`
+  and `explore`, `vibe/core/agents/models.py`'s `BUILTIN_AGENTS`).
+  **The skip-list re-basing (deviation (b)) proposes re-basing
+  `hooks.subagent_skip` on Vibe's types (`explore` for the built-in helper) —
+  pending author sign-off**; block 4 maps `agent_name` to `AgentName` only,
+  so the skip list does not fire on Vibe yet.
+- **The subagent handler mechanics split** (the scoping note on #506): block 4
+  delivers the wire layer, the recordings, and the guards that need no
+  conversation reading — the prompt handler skips a payload with
+  `parent_session_id` set (no recall), the subagent-start row's parent guard
+  (the `*` matcher fires on main turns too) with the guide answered only on
+  the child's first pre_agent (dedupe mark `SubagentGuided` in the child's own
+  state), the question gate, machine-written prompts, and the cap. The
+  mechanics that read the child's conversation — report attribution, per-child
+  journal filtering, the end-of-turn check from the child's journal position,
+  and the (a) recording re-keyed to the parent's state — are designed with the
+  block-6 read path (D6) — **pending author sign-off**.
+- **`input_kind`** (new, source + observed): `RustTurnInputKind` is
+  `Literal["user", "context"]` (`protocol.py:1318`). A turn that starts on
+  context queued while idle fires pre_agent with `input_kind: "context"`,
+  `prompt: ""` and `context: <the machine text>`; a steered context extends
+  the running turn and fires no pre_agent. Decoded into `HookInput.InputKind`;
+  the prompt handler skips a context turn as machine-written.
+- **Tool names**: model-facing names are unqualified (`read_file`); hook
+  payloads carry the qualified protocol name of the executed tool, inner
+  sandbox calls included (`agents.spawn` inside `run_typescript`; the outer
+  call fires no hook). `memoryToolRE` now matches both the `mcp__…__memory_*`
+  and the `mcp_backsight.memory_*` forms, so post-tool-use journaling works on
+  Vibe.
+- **A post_tool's result text** is `tool_output_text` (`tool_output` is null on
+  an MCP call, `hooks/post_tool.mcp.json`); `DecodeHook` maps it to
+  `ToolResponse`, falling back to the structured `tool_output`.
+- **The question tool** is absent from the local runtime by default (confirmed:
+  `tools.ui` undefined in a headless run's sandbox, `b4-ask`; the recorded
+  effective config lists `ask_user_question` in `disabled_tools`).
+  `QuestionTool` returns the qualified `ui.ask_user_question`
+  (`_provided_tools.py`'s `USER_QUESTION`); the gate may never fire — the
+  to-confirm item below stays for block 10.
+- **Pairing**: `PairsBySession` true (the hook records the live record under
+  the payload's session id, where the server finds it from the call's injected
+  identity, D4), `PairsByPID` false (no pid variable reaches a Vibe hook's
+  environment — the recorded hook env carries `VIBE_HOME` and
+  `VIBE_APP_SERVER_BIN` only).
+
 ## Out of scope
 - The `target` runtime (external `mistralai.vibe.harness`) and the ACP/desktop clients beyond what the CLI plugin model gives them.
 - Remote/registry plugins and account-scoped features.
@@ -133,6 +221,5 @@ Block 2 can start once the author accepts this decision; blocks 3–6 run in par
 ## To confirm with a real model (the author, block 10)
 - A real model discovers and calls `mcp_backsight.memory_search` via `search_tool_functions` + `run_typescript` as the guide asks, and answers the post_agent credit nudge with `memory_credit`.
 - The question gate with `ask_user_question` enabled.
-- Subagents end-to-end (spawn, hook payloads, report) — source-only so far.
-- The per-handler injected-text cap on Vibe.
+- Subagents end-to-end (spawn, report, end-of-turn check) — hook payloads recorded in block 4, the report mechanics with block 6's read path.
 - Tokens per session, for the live-proof budget.

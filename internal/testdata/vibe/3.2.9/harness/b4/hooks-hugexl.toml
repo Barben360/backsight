@@ -1,0 +1,5 @@
+# b4 experiment A2: ~1.2 MB additional_context on session_start only.
+[[hooks]]
+name = "b4-hugexl-session-start"
+type = "session_start"
+command = "/tmp/vibe-spike/b4/huge_context_xl.sh XL"

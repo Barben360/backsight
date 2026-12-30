@@ -123,17 +123,56 @@ A second independent reviewer (fresh context, read-only) re-reviewed the fixed v
 
 A third independent reviewer (fresh context, read-only) verified every round-2 fix (all FIXED, with evidence), re-verified the round-1 fixes, byte-verified the working tree against the diff (36/36 git blob hashes), programmatically audited the fixtures (effective configs vs matrix vs runs.json; payload session_id attributions; the identity triple `pre_tool.inject-real.json` = `runs.json` inject-real = `_backsight_session`), spot-checked ~45 further source citations against the wheel (all exact except the N2 line-range drift, fixed below), and checked privacy (clean). Verdict: **converged — no blockers, no unfixed majors; done-when (a)(b)(c) all YES**. The three design amendments were assessed SOUND (D4 restated threat model, D3 deviation list, D5 conditionality) and **ruled by the author 2026-12-29**. New findings, all fixed in the follow-up commit: **N1** (minor) — the `VIBE_SESSION=1` shell-command marker existed but the grep evidence missed it (§5 corrected; it is a constant, not an identity, and explains `allowed_environment_names`; 0104 D4's pause note nuanced); **N2–N7** (nits) — a citation line range (§7), a `matrix.sh` comment, the run count in README, the "line-exact" wording, the `descriptors.json` attribution, and the real-subagent signal in 0104 D3(c).
 
+## Block 4 addendum (2026-12-30, issue #506) — observed on the same stock wheel
+
+New observations, each marked observed (run `b4-*` of
+`internal/testdata/vibe/3.2.9/runs.json`) or source:
+
+1. **Injected-text cap** (observed, `model/hook-output-cap.txt`): 200 KB of
+   `additional_context` lands verbatim (`b4-huge`); a ~1 MB user message
+   triggers Core's **automatic compaction** before the first real request and
+   the text is summarized away (`b4-n9800`); ≥ 1,000,000 bytes of hook stdout
+   is truncated by `_read_capped` and the hook fails open, dropping the text
+   silently (`b4-n9900`…`b4-hugexl`; source: `_MAX_HOOK_OUTPUT_BYTES = 1_000_000`,
+   `_hook_process.py:20,83-93`). No spill-to-file exists on Vibe.
+2. **post_agent fires per assistant text message** (observed, `b4-sub`): a
+   tool-call message fires none; a steer-extended turn fires again with the
+   same `turn_id`. Retry budget 3 per turn, then force-accept (observed
+   `b4-deny`; source: `_MAX_POST_AGENT_RETRIES`, `_local_actions.py:498-500`).
+3. **Subagent payloads** (observed, `b4-sub`; fixtures `hooks/*.subagent.json`,
+   `hooks/pre_tool.spawn.json`, `model/agent-types.json`): child `session_id`
+   `child-…`-prefixed and its own, `parent_session_id` the parent's,
+   `agent_name` the child's type, turn ids `<child-session>:turn:<n>`; child
+   sessions fire no session_start/session_end; the parent gets a
+   `Runtime notification:` user message (id `subagent:<child>:<agent>:<turn>:<status>`)
+   merged with the child's final text. Agent types from
+   `checkpoint_capabilities`: `explore` only (source: built-in profiles
+   `default` + `explore`, `vibe/core/agents/models.py`).
+4. **input_kind** (source + observed): `Literal["user", "context"]`
+   (`protocol.py:1318`); a context-queued turn fires pre_agent with
+   `prompt: ""` and `context: <machine text>`; a steer fires no pre_agent.
+5. **Tool names** (observed): model-facing names unqualified; hook payloads
+   carry the qualified name of the executed tool, inner sandbox calls
+   included (`agents.spawn`); the outer `run_typescript` call fires no hook.
+   A post_tool's result text is `tool_output_text` (`tool_output` null on MCP
+   calls).
+6. **Question tool** (observed, `b4-ask`): `tools.ui` undefined in a headless
+   run's sandbox, no question tool in the model's list; qualified name
+   `ui.ask_user_question` (source: `_provided_tools.py`'s `USER_QUESTION`).
+7. **Hook env** (observed): no pid variable reaches a Vibe hook (`VIBE_HOME`,
+   `VIBE_APP_SERVER_BIN`, `VIBE_AUTH_MECHANISM` only).
+
 ## Open problems for the decision (0104)
 
 1. **Session identity for the memory server** — solved on 3.2.9 by hook-injected `tool_input` (§5), with the threat model restated in 0104 D4 (best-effort attribution, not a security boundary; **ruled by the author 2026-12-29**); the clean fix is upstream (session `_meta` on stdio calls, as Codex has; follow-up in #513 task 4).
 2. **Headless filtering** — ruled in 0104 D7 (record as interactive); #513 tracks a reliable signal.
 3. **The transcript read path** for block 6 — parse the unified store (now shipped whole in `session/`) vs the `--output-dir` export vs an app-server client; to be settled with fixtures in block 6.
 4. **The question gate** — target tool disabled by default in the local runtime (§7).
-5. **Subagent payloads** (guide, report, end-of-turn check, show journaling) — source-only so far (§4); block 4 records them.
+5. **Subagent payloads** — recorded in block 4 (addendum above); the report/end-of-turn mechanics remain for block 6's read path.
 
 ## To confirm with a real model (the author)
 
 - Whether a real model discovers and calls `mcp_backsight.memory_search` through `search_tool_functions` + `run_typescript` as the guide asks, and when it calls `memory_credit` after a post_agent deny nudge.
 - The question gate with `ask_user_question` enabled.
-- Subagent runs end-to-end (spawn, hook payloads, report) — source-only so far (§4).
+- Subagent runs end-to-end (spawn, report) — hook payloads recorded in block 4 (addendum above).
 - Tokens per session, for the live-proof budget.
