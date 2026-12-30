@@ -23,6 +23,7 @@ import (
 	"github.com/Barben360/backsight/internal/claudecode"
 	"github.com/Barben360/backsight/internal/config"
 	"github.com/Barben360/backsight/internal/fsutil"
+	"github.com/Barben360/backsight/internal/harness"
 	"github.com/Barben360/backsight/internal/harnessid"
 	"github.com/Barben360/backsight/internal/hindsight"
 	"github.com/Barben360/backsight/internal/livecheck"
@@ -62,7 +63,7 @@ type verifyResult struct {
 
 func newVerifyCmd(e *env) *cobra.Command {
 	var configDir string
-	var noRoundTrip, live, codexOn bool
+	var noRoundTrip, live, codexOn, vibeOn bool
 	cmd := &cobra.Command{
 		Use:   "verify",
 		Short: "Run every hook and the MCP server as Claude Code would, then a retain/recall round trip in a scratch bank",
@@ -70,15 +71,25 @@ func newVerifyCmd(e *env) *cobra.Command {
 			"With --live, check the real pipeline instead, read-only: this machine's latest settled session reached the\n" +
 			"configured server and an observation was consolidated from it. Exit 0 pass, 40 pending (rerun after wait_s),\n" +
 			"20 fail.\n\n" +
-			"With --codex, run Codex's hooks and memory server as Codex would instead (Codex must be wired: backsight client install --codex).",
+			"With --codex, run Codex's hooks and memory server as Codex would instead (Codex must be wired: backsight client install --codex).\n\n" +
+			"With --vibe, run Mistral Vibe's hooks and memory server as Vibe would instead (Vibe must be wired: backsight client install --vibe).",
 		Args: usageArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if codexOn && configDir != "" {
-				return &output.Error{Code: output.Usage, Message: "--config-dir is Claude Code's directory: --codex runs Codex's hooks"}
+			var tool harness.Adapter = claudeCode
+			switch {
+			case codexOn && vibeOn:
+				return &output.Error{Code: output.Usage, Message: "--codex and --vibe name two tools: run verify once for each"}
+			case codexOn:
+				tool = codex
+			case vibeOn:
+				tool = vibe
+			}
+			if tool.ID() != harnessid.ClaudeCode && configDir != "" {
+				return &output.Error{Code: output.Usage, Message: "--config-dir is Claude Code's directory: --" + tool.ID() + " runs " + tool.Name() + "'s hooks"}
 			}
 			if live {
-				if codexOn {
-					return &output.Error{Code: output.Usage, Message: "--live checks the latest settled session of every wired tool, Codex's too: drop --codex"}
+				if tool.ID() != harnessid.ClaudeCode {
+					return &output.Error{Code: output.Usage, Message: "--live checks the latest settled session of every wired tool, " + tool.Name() + "'s too: drop --" + tool.ID()}
 				}
 				if noRoundTrip {
 					return &output.Error{Code: output.Usage, Message: "--live reads the real bank and makes no round trip: drop --no-round-trip"}
@@ -86,7 +97,7 @@ func newVerifyCmd(e *env) *cobra.Command {
 				res, err := runVerifyLive(cmd.Context(), configDir)
 				return e.report("verify", res, func() string { return liveText(res, liveResume(configDir)) }, err)
 			}
-			res, err := runVerify(cmd.Context(), configDir, noRoundTrip, codexOn)
+			res, err := runVerify(cmd.Context(), configDir, noRoundTrip, tool)
 			if err == nil && res.Failed > 0 {
 				err = shownError{&output.Error{Code: output.Blocked, Message: fmt.Sprintf("%d check(s) failed", res.Failed)}}
 			}
@@ -97,15 +108,23 @@ func newVerifyCmd(e *env) *cobra.Command {
 	cmd.Flags().BoolVar(&noRoundTrip, "no-round-trip", false, "skip the retain/recall round trip (no LLM call)")
 	cmd.Flags().BoolVar(&live, "live", false, "check, read-only, that this machine's latest settled session was sent and consolidated")
 	cmd.Flags().BoolVar(&codexOn, "codex", false, "run Codex's hooks and memory server as Codex would, instead of Claude Code's")
+	cmd.Flags().BoolVar(&vibeOn, "vibe", false, "run Mistral Vibe's hooks and memory server as Vibe would, instead of Claude Code's")
 	return cmd
 }
 
-func runVerify(ctx context.Context, configDir string, noRoundTrip, codexOn bool) (verifyResult, error) {
+// onRecord reports that client install recorded the tool id's integration
+// in st: its state entry names a plugin version.
+func onRecord(st state.State, id string) bool {
+	c := st.ClientOf(id)
+	return c != nil && c.PluginVersion != ""
+}
+
+func runVerify(ctx context.Context, configDir string, noRoundTrip bool, a harness.Adapter) (verifyResult, error) {
 	res := verifyResult{Checks: []verifyCheck{}}
-	if codexOn {
-		res.Client = harnessid.Codex
+	if a.ID() != harnessid.ClaudeCode {
+		res.Client = a.ID()
 	}
-	d, home, err := machine()
+	d, _, err := machine()
 	if err != nil {
 		return res, err
 	}
@@ -121,20 +140,20 @@ func runVerify(ctx context.Context, configDir string, noRoundTrip, codexOn bool)
 			res.Failed++
 		}
 	}
-	if codexOn {
-		if st, err := state.Load(d.StateFile()); err != nil || !codexOnRecord(home, st) {
-			return res, &output.Error{Code: output.NeedsUser, Message: "Codex is not wired on this machine: nothing of backsight's runs in it",
-				Actions: []output.Action{{Kind: "run_as_user", Cmd: "backsight client install --codex", Why: "wires Codex: its hooks and memory server"}}}
+	if a.ID() != harnessid.ClaudeCode {
+		if st, err := state.Load(d.StateFile()); err != nil || !onRecord(st, a.ID()) {
+			return res, &output.Error{Code: output.NeedsUser, Message: a.Name() + " is not wired on this machine: nothing of backsight's runs in it",
+				Actions: []output.Action{{Kind: "run_as_user", Cmd: "backsight client install --" + a.ID(), Why: "wires " + a.Name() + ": its hooks and memory server"}}}
 		}
 	}
 	shim := verifyShim(d)
 	if _, err := os.Stat(shim); err != nil {
-		if codexOn {
-			return res, &output.Error{Code: output.NeedsUser, Message: "no backsight shim at " + shim + ": Codex has nothing to run",
-				Actions: []output.Action{{Kind: "run_as_user", Cmd: "backsight client install --codex", Why: "installs the shim Codex's plugins run for their hooks and memory server"}}}
+		if a.ID() == harnessid.ClaudeCode {
+			return res, &output.Error{Code: output.NeedsUser, Message: "no backsight shim at " + shim + ": Claude Code has nothing to run",
+				Actions: []output.Action{{Kind: "run_as_user", Cmd: "backsight client install", Why: "installs the shim the plugin's hooks and MCP server run"}}}
 		}
-		return res, &output.Error{Code: output.NeedsUser, Message: "no backsight shim at " + shim + ": Claude Code has nothing to run",
-			Actions: []output.Action{{Kind: "run_as_user", Cmd: "backsight client install", Why: "installs the shim the plugin's hooks and MCP server run"}}}
+		return res, &output.Error{Code: output.NeedsUser, Message: "no backsight shim at " + shim + ": " + a.Name() + " has nothing to run",
+			Actions: []output.Action{{Kind: "run_as_user", Cmd: "backsight client install --" + a.ID(), Why: "installs the shim " + a.Name() + "'s plugins run for their hooks and memory server"}}}
 	}
 	sid := "backsight-verify-" + randomHex(6)
 	scratch, err := os.MkdirTemp("", "backsight-verify-")
@@ -161,7 +180,8 @@ func runVerify(ctx context.Context, configDir string, noRoundTrip, codexOn bool)
 	if configDir != "" {
 		env = append(env, "CLAUDE_CONFIG_DIR="+configDir)
 	}
-	if codexOn {
+	switch a.ID() {
+	case harnessid.Codex:
 		turn := "backsight-verify-turn-" + randomHex(4)
 		seen := map[string]bool{}
 		for _, e := range codex.Events() {
@@ -172,7 +192,9 @@ func runVerify(ctx context.Context, configDir string, noRoundTrip, codexOn bool)
 			add(runVerifyHook(ctx, sd, shim, env, codex.HookArgs(e.Event), e.Name, e.Event, e.Timeout, codexSyntheticInput(e, sid, turn, work), sid, work))
 		}
 		add(verifyCodexMCP(ctx, shim, env, work, cfg.Feedback.Enabled, sid, turn))
-	} else {
+	case harnessid.Vibe:
+		verifyVibeChecks(ctx, sd, shim, env, work, cfg, sid, add)
+	default:
 		for _, h := range plugin.Hooks(plugin.WiringOf(cfg)) {
 			add(verifyHook(ctx, sd, shim, env, h, sid, work))
 		}
