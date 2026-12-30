@@ -52,3 +52,6 @@ not).
   fake model **as extended for blocks 3 and 4** (adds the
   `callfull:<group>.<tool>[:<jsonargs>]` and `spawn` scenarios; the
   top-level `fake_model.py` is the block-1 snapshot).
+- `b6/run_b6_resume.sh` — the block-6 resume pair: run 1 starts a session under a fixed
+  `--session-id`, run 2 continues it with `--resume <id>` and a second prompt; the same
+  folder gains the second turn (fixture `session-resume/`).

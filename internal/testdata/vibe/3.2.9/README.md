@@ -207,6 +207,53 @@ entries): `CURRENT`, `meta.json`, `journal/` (hash-chained records incl.
 `chunks/` (content-addressed), `listing-summary.json`. `layout.txt` lists every
 file. Block 6 parses this folder.
 
+## session-resume/ — one whole session folder, two turns (verbatim)
+
+The `b6-resume` run's `$VIBE_HOME/logs/session/unified/b6e50000-…/`: started
+under `--session-id`, then continued by `--resume <id>` with a second prompt —
+TWO turns in ONE folder (journal segments `0000000000000009` and
+`0000000000000017`, generations `0000000000000008` and `0000000000000016`;
+the current generation's projection timeline holds both turns). 21 store
+files, no `layout.txt`. Recorded by `harness/b6/run_b6_resume.sh` (the
+command record, as run); block 6's resume-is-one-document test reads it.
+
+## session-toolcall/ — one whole session folder with a tool call (verbatim)
+
+The `b3-callruled` run's store (session `b5d8e80f-…`): the model called
+`mcp_backsight.memory_search` through `run_typescript`; the projection
+timeline holds the call as one `effect` entry (`detail.kind: "tool"`,
+`toolName`, `input`) whose `state.output` is the answer — never read. 20
+store files. Block 6's tool-call test reads it.
+
+## session-sub/ — a root and its subagent child, side by side (verbatim)
+
+The `b4-sub` run's unified store as two sibling folders: the root
+`1da1eefb-…` and the child `child-64fc…`. The root's `meta.json`
+`child_sessions` stays **empty** — the child is found by its own
+`listing-summary.json` (`parent_session_id`, `root_session_id`,
+`subagent_spawn_key`); the child folder has **no `meta.json`**. 43 store
+files. Block 6's subagent tests read them.
+
+## session-huge/ — the redaction evidence, minimal derived
+
+Only the files the reader reads, from the `b4-huge` store (session
+`bf3b6424-…`): `CURRENT`, `meta.json`, `listing-summary.json`, the
+generation-15 `manifest.json` and the projection chunk `836f55cf…` (the
+user message holds **only** the prompt; the 200 KB of hook context lives
+in `notice` entries and in the checkpoint chunks, which are **not**
+shipped — the full 1.4 MB store stays in the spike stash). **Derived**
+(omission), marked in `fixture-index.json`. Block 6's redaction test
+reads it.
+
+## session-gzip/ — a gzip-chunk store, derived
+
+A copy of `session/` with `CURRENT`'s minor bumped to 11 and the
+projection chunk `7806e097…` replaced by its gzip form under the same
+digest name (the digest is of the uncompressed bytes, `_storage.py`'s
+naming invariant); every other file verbatim. **Derived**, marked in
+`fixture-index.json`. Block 6's gzip test reads it from 0 and mid-stream
+and compares with `session/`.
+
 ## approvals/ — the isolated 2×2 (verbatim + derived)
 
 - `matrix.json` — **derived** from the four cells' probe logs, stderr and

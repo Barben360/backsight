@@ -196,6 +196,14 @@ func (h *hookEnv) stop() []byte {
 // blocked subagent goes on, still running for memory_search, and its next
 // stop is checked from its start again.
 func (h *hookEnv) subagentStop(lockDeadline time.Time) []byte {
+	if h.adapter.ID() == harnessid.Vibe && !h.vibeChild() {
+		// Not a subagent's event. Vibe wires the child's post_agent with a
+		// * matcher, which fires on the main session's and a fork's turns
+		// too (0104 D3): only a child's payload is a subagent's
+		// (vibeChild). Claude Code and Codex fire SubagentStop for a
+		// subagent only.
+		return nil
+	}
 	if !subagentRan(h.in) {
 		// An internal helper agent (a tool-call summary): no transcript, no
 		// result, no report; but its start was recorded.

@@ -276,3 +276,134 @@ func slicesContains(s []string, v string) bool {
 	}
 	return false
 }
+
+// A fork is a main session, not a subagent (block 6, source-verified: the
+// wheel sets a fork's parent_session_id to its source's — its _host.py's
+// fork path — so the parent field alone does not identify a child; a
+// child's session id always carries the child- prefix its
+// _subagents/_operations.py derives it with, which no UUID-shaped root or
+// fork id has). A fork's prompt recalls, and neither subagent row answers
+// it. 0104 D3's parent guard, amended — pending author sign-off.
+func TestVibeForkIsAMainSession(t *testing.T) {
+	home := hookHome(t)
+	fork := map[string]any{
+		"session_id":        "2bd7710c-9e4a-4f18-8c3d-5ee2a1b0c777",
+		"parent_session_id": "1da1eefb-ae6d-8504-aa5b-51a30828f0b7",
+		"cwd":               filepath.Join(home, "billing"),
+		"hook_event_name":   "pre_agent",
+		"agent_name":        "default",
+		"turn_id":           "turn-0000000000000001",
+		"input_kind":        "user",
+		"prompt":            "Say hello and stop.",
+	}
+	// The fork's prompt is a prompt of its own session: counted, not
+	// skipped as a subagent's task.
+	vibeFire(t, harness.EventUserPromptSubmit, fork)
+	st, _ := sessions(home).Load("2bd7710c-9e4a-4f18-8c3d-5ee2a1b0c777")
+	if st.Prompts != 1 {
+		t.Errorf("a fork's prompt was not counted: %d", st.Prompts)
+	}
+	if out := vibeFire(t, harness.EventSubagentStart, fork); out != nil {
+		t.Errorf("a fork's turn got the subagent guide: %s", out)
+	}
+	fork["hook_event_name"] = "post_agent"
+	fork["response_text"] = "done"
+	if out := vibeFire(t, harness.EventSubagentStop, fork); out != nil {
+		t.Errorf("a fork's post_agent got a subagent-stop answer: %s", out)
+	}
+	st, _ = sessions(home).Load("2bd7710c-9e4a-4f18-8c3d-5ee2a1b0c777")
+	if st.SubagentGuided {
+		t.Error("a fork's state carries the subagent guide mark")
+	}
+	if len(st.Subagents) != 0 {
+		t.Errorf("a fork was recorded as a running subagent: %v", st.Subagents)
+	}
+}
+
+// A Vibe child is recorded as running under its own session id (0104 D3's
+// deviation list: the child session id replaces agent_id, which Vibe
+// payloads never carry) — in its own state, which its payloads name — and
+// leaves it at its post_agent (block 6's re-keying of the AgentID-keyed
+// maps).
+func TestVibeChildSubagentRecordedAndStopped(t *testing.T) {
+	home := hookHome(t)
+	const childID = "child-64fc103b3a23033621ccd38e"
+	child := map[string]any{
+		"session_id":        childID,
+		"parent_session_id": "1da1eefb-ae6d-8504-aa5b-51a30828f0b7",
+		"cwd":               filepath.Join(home, "billing"),
+		"hook_event_name":   "pre_agent",
+		"agent_name":        "explore",
+		"turn_id":           childID + ":turn:1",
+		"input_kind":        "user",
+		"prompt":            "Say hello and stop.",
+	}
+	if out := vibeFire(t, harness.EventSubagentStart, child); out == nil {
+		t.Fatal("the child's first turn got no guide")
+	}
+	st, _ := sessions(home).Load(childID)
+	if _, ok := st.Subagents[childID]; !ok {
+		t.Errorf("the child was not recorded as running under its own session id: %v", st.Subagents)
+	}
+	if _, ok := st.SubagentFrom[childID]; !ok {
+		t.Errorf("the child's journal mark was not recorded: %v", st.SubagentFrom)
+	}
+	// The parent's state records nothing: on Vibe the child's payloads
+	// name the child's own session, and its calls reach the server under
+	// it (0104 D4) — per-child-session isolation, not the parent's maps.
+	pst, _ := sessions(home).Load("1da1eefb-ae6d-8504-aa5b-51a30828f0b7")
+	if len(pst.Subagents) != 0 {
+		t.Errorf("the parent's state records the child: %v", pst.Subagents)
+	}
+	// The child's post_agent stops it: the record goes.
+	child["hook_event_name"] = "post_agent"
+	child["response_text"] = "done after spawn"
+	vibeFire(t, harness.EventSubagentStop, child)
+	st, _ = sessions(home).Load(childID)
+	if len(st.Subagents) != 0 {
+		t.Errorf("the child still runs after its post_agent: %v", st.Subagents)
+	}
+	if len(st.SubagentFrom) != 0 {
+		t.Errorf("the child's journal mark outlived its stop: %v", st.SubagentFrom)
+	}
+}
+
+// A Vibe child's memory search is not the main thread's (block 6's
+// re-keying of postToolUse's AgentID-keyed flag): it marks no seen set
+// and no searched flag in the state its payload names, where the main
+// session's same call does.
+func TestVibeChildSearchIsNotTheMainThreads(t *testing.T) {
+	home := hookHome(t)
+	const id = "0b4c2a52-1111-2222-3333-444455556666"
+	const childID = "child-64fc103b3a23033621ccd38e"
+	search := func(sessionID string, parent any) map[string]any {
+		return map[string]any{
+			"session_id":        sessionID,
+			"parent_session_id": parent,
+			"cwd":               filepath.Join(home, "billing"),
+			"hook_event_name":   "post_tool",
+			"tool_name":         "mcp_backsight.memory_search",
+			"tool_call_id":      "typescript:3:call_fake_ts:0:tool:0",
+			"tool_input":        map[string]any{"queries": []any{"billing"}},
+			"tool_status":       "success",
+			"tool_output":       nil,
+			"tool_output_text":  "1. Billing keeps PostgreSQL 16 (" + id + ")",
+			"tool_error":        nil,
+			"duration_ms":       5,
+		}
+	}
+	vibeFire(t, harness.EventPostToolUse, search(childID, "1da1eefb-ae6d-8504-aa5b-51a30828f0b7"))
+	st, _ := sessions(home).Load(childID)
+	if slicesContains(st.Seen, id) {
+		t.Errorf("a child's search marked the seen set: %v", st.Seen)
+	}
+	if st.TurnSearched {
+		t.Error("a child's search set the searched flag")
+	}
+	// The control: the main session's same call marks both.
+	vibeFire(t, harness.EventPostToolUse, search("s1", nil))
+	mst, _ := sessions(home).Load("s1")
+	if !slicesContains(mst.Seen, id) || !mst.TurnSearched {
+		t.Errorf("the main session's search marked nothing: seen %v searched %v", mst.Seen, mst.TurnSearched)
+	}
+}

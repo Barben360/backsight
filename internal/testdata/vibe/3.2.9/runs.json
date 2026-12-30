@@ -365,5 +365,13 @@
   "scenario": "basic",
   "session_id": "cc67a378-0eae-2452-fda4-f324e4900113",
   "note": "block-4 review-round-1 verification re-run of b4-huge: reproduced the verbatim landing (404,040-char user message, all 4,000 markers)"
+ },
+ "b6-resume": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "none (no hooks.toml; config-base.toml with the mcp_servers tail stripped)",
+  "policy": "auto-approve",
+  "scenario": "basic, twice: started under --session-id b6e50000-…, then continued by --resume <id> with a second prompt",
+  "session_id": "b6e50000-0000-4000-8000-000000000006",
+  "note": "block-6 resume pair (b6/run_b6_resume.sh): two turns in ONE folder — journal segments 0000000000000009 and 0000000000000017, generations 0000000000000008 and 0000000000000016; the current generation's projection timeline holds both turns"
  }
 }

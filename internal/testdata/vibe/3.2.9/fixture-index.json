@@ -92,6 +92,12 @@
   "plugin-path/generated/runs/gen-nokeys3/denied.stderr.txt": {"runs": ["gen-nokeys3"], "via": "verbatim stderr: Tool call denied: mcp_backsight.memory_search (needs approval, which a headless run cannot give)"},
   "plugin-path/generated/runs/gen-keys3/call-result.txt": {"runs": ["gen-keys3"], "via": "verbatim tool result of the run's second model request (the real server's answer: hindsight server unreachable)"},
   "plugin-path/generated/runs/gen-keys3/stderr.txt": {"runs": ["gen-keys3"], "via": "verbatim stderr (empty: no config issues, no hook errors)"},
-  "plugin-path/generated/runs/gen-keys3/hook-bindings.json": {"runs": ["gen-keys3"], "via": "the session's own listing-summary.json hook_bindings excerpt (the generated hooks registered)"}
+  "plugin-path/generated/runs/gen-keys3/hook-bindings.json": {"runs": ["gen-keys3"], "via": "the session's own listing-summary.json hook_bindings excerpt (the generated hooks registered)"},
+  "session-resume/": {"runs": ["b6-resume"], "via": "the whole session folder of session b6e50000-… (b6-resume: started under --session-id, then continued by --resume with a second prompt; two turns in one folder); 21 store files"},
+  "harness/b6/*": {"runs": ["b6-resume"], "via": "the block-6 harness script as run (command record: run_b6_resume.sh, the resume pair); paths inside are the spike machine's /tmp/vibe-spike"},
+  "session-toolcall/": {"runs": ["b3-callruled"], "via": "the whole session folder of the b3-callruled run (a memory_search call via run_typescript); 20 store files"},
+  "session-sub/": {"runs": ["b4-sub"], "via": "the whole unified store of the b4-sub run as siblings: the root folder 1da1eefb-… and the child folder child-64fc… beside it; 43 store files"},
+  "session-huge/": {"runs": ["b4-huge"], "via": "derived minimal: only the files the reader reads (CURRENT, meta.json, listing-summary.json, the generation-15 manifest, the projection chunk 836f55cf…) from the b4-huge store; the full 1.4M store (the 200KB injected-context checkpoint chunks) stays in the spike stash"},
+  "session-gzip/": {"runs": ["basic", "resume"], "via": "derived from the shipped session/ store: CURRENT's minor bumped to 11 and the projection chunk 7806e097… replaced by its gzip form under the same digest name (the digest is of the uncompressed bytes); the other files verbatim"}
  }
 }
