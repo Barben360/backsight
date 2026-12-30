@@ -272,7 +272,8 @@ that touch ruled text are marked **pending author sign-off**.
   pre-tool-use handler — a Block or Deny wins over the rewrite, HookOutput's
   contract): Vibe only, `mcp_backsight.*` only, object arguments only; it
   sets `_backsight_session` to the payload's own session id, **overwriting
-  any model-supplied value**, and leaves every other argument untouched.
+  any model-supplied value**, and re-marshals every other argument
+  value-preserving (number literals byte-exact, `UseNumber`).
   `EncodeHook` emits it as `hook_specific_output.tool_input` (raw JSON).
   Another harness's pre-tool-use answers nothing (pinned with the fake
   adapter); a non-memory tool, absent or non-object arguments are left
