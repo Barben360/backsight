@@ -99,30 +99,45 @@ type clientInstallResult struct {
 }
 
 func newClientInstallCmd(e *env, configDir *string) *cobra.Command {
-	var plan, codex bool
-	var codexHome string
+	var plan, codexOn, vibeOn bool
+	var codexHome, vibeHome string
 	cmd := &cobra.Command{
 		Use:   "install",
-		Short: "Wire Claude Code to backsight: the plugin (hooks and memory tools) and its permission rule; --codex wires Codex",
+		Short: "Wire Claude Code to backsight: the plugin (hooks and memory tools) and its permission rule; --codex wires Codex, --vibe wires Mistral Vibe",
 		Args:  usageArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if !codex {
+			if codexOn && vibeOn {
+				return &output.Error{Code: output.Usage, Message: "--codex and --vibe do not go together: wire one tool per command"}
+			}
+			if !codexOn && !vibeOn {
 				if codexHome != "" {
 					return &output.Error{Code: output.Usage, Message: "--codex-home goes with --codex"}
+				}
+				if vibeHome != "" {
+					return &output.Error{Code: output.Usage, Message: "--vibe-home goes with --vibe"}
 				}
 				res, err := clientInstall(cmd.Context(), *configDir, plan)
 				return e.report("client install", res, func() string { return installText(res) }, err)
 			}
 			if *configDir != "" {
+				if vibeOn {
+					return &output.Error{Code: output.Usage, Message: "--config-dir is Claude Code's directory: give Mistral Vibe's with --vibe-home"}
+				}
 				return &output.Error{Code: output.Usage, Message: "--config-dir is Claude Code's directory: give Codex's with --codex-home"}
+			}
+			if vibeOn {
+				res, err := clientInstallVibe(cmd.Context(), vibeHome, plan)
+				return e.report("client install", res, func() string { return installText(res) }, err)
 			}
 			res, err := clientInstallCodex(cmd.Context(), codexHome, plan)
 			return e.report("client install", res, func() string { return installText(res) }, err)
 		},
 	}
 	cmd.Flags().BoolVar(&plan, "plan", false, "show what would be done without doing it")
-	cmd.Flags().BoolVar(&codex, "codex", false, "wire Codex instead: its two plugins (memory tools and skills, hooks), added with the codex command")
+	cmd.Flags().BoolVar(&codexOn, "codex", false, "wire Codex instead: its two plugins (memory tools and skills, hooks), added with the codex command")
 	cmd.Flags().StringVar(&codexHome, "codex-home", "", codexHomeFlag)
+	cmd.Flags().BoolVar(&vibeOn, "vibe", false, "wire Mistral Vibe instead: its plugin (memory tools, hooks, skills), generated in its home")
+	cmd.Flags().StringVar(&vibeHome, "vibe-home", "", vibe.Texts().ProfileFlag)
 	return cmd
 }
 
@@ -638,6 +653,10 @@ func installText(r clientInstallResult) string {
 		}
 		if !r.Plan && len(r.Steps) > 0 {
 			b.WriteString("restart Codex to load the plugins\n")
+		}
+	case r.Client == harnessid.Vibe:
+		if !r.Plan && len(r.Steps) > 0 {
+			b.WriteString("restart Mistral Vibe to load the plugin\n")
 		}
 	case !r.Plan && len(r.Steps) > 0:
 		b.WriteString("restart Claude Code (or /reload-plugins) to load the plugin\n")

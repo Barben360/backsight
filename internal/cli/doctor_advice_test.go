@@ -17,29 +17,9 @@ import (
 // Every backsight command doctor's checks name (a fix, a summary) exists:
 // the reattribution check once advised `jobs status`, which never did.
 //
-// The --vibe flag of client install is named ahead of its build: the Vibe
-// checks' fixes say it, and the flag lands with the setup wiring (issue
-// #511). It is accepted only while missing, and the test below asks for
-// the entry to be removed once built, as docsPending does for commands.
-func init() {
-	pendingFlags["client install"] = []string{"vibe"}
-}
-
-// A pending flag that is built now must leave the list.
-func TestDoctorPendingFlagsAreMissing(t *testing.T) {
-	root := docsRoot()
-	for path, flags := range pendingFlags {
-		cmd, _, err := root.Find(strings.Fields(path))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, f := range flags {
-			if cmd.Flag(f) != nil {
-				t.Errorf("backsight %s --%s is built now: remove it from pendingFlags", path, f)
-			}
-		}
-	}
-}
+// pendingFlags (docs_commands_test.go) held client install's --vibe while
+// block 9 had not built it; the flag exists now, so the entry is gone and
+// the Vibe checks' fix texts are checked like any other.
 func TestDoctorNamesOnlyExistingCommands(t *testing.T) {
 	root := docsRoot()
 	files, err := filepath.Glob("../doctor/*.go")
