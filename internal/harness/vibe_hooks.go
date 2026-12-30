@@ -178,16 +178,16 @@ const vibeCut = "\n…"
 
 // EncodeHook writes the answer Vibe reads (_hook_runner.py's
 // interpreters): hook_specific_output.additional_context for text added
-// to the model's context, system_message for a banner shown to the user,
-// and decision deny with a reason — which pre_tool reads as refusing the
+// to the model's context, hook_specific_output.tool_input for a pre-tool
+// rewrite (the identity injection, 0104 D4 — the only emitter is
+// injectSession), system_message for a banner shown to the user, and
+// decision deny with a reason — which pre_tool reads as refusing the
 // call and post_agent as rejecting the completion, injecting the reason
 // as a user message and continuing the turn (C15 §3, the recorded
 // messages-post-agent-deny.json). Like Claude's, a Block or Deny wins
-// over Context and Banner (HookOutput's contract): the answer is the
-// decision alone. Every injected text is cut to VibeTextMax bytes,
-// banner included. The pre_tool tool_input rewrite (0104 D4) is block
-// 5's injector's shape, hook_specific_output.tool_input; nothing here
-// emits it yet. An empty answer prints nothing, which passes.
+// over Context, Banner and ToolInput (HookOutput's contract): the answer
+// is the decision alone. Every injected text is cut to VibeTextMax
+// bytes, banner included. An empty answer prints nothing, which passes.
 func (Vibe) EncodeHook(out HookOutput) []byte {
 	out.Context, out.Block, out.Deny, out.Banner = fitVibe(out.Context), fitVibe(out.Block), fitVibe(out.Deny), fitVibe(out.Banner)
 	switch {
@@ -198,9 +198,16 @@ func (Vibe) EncodeHook(out HookOutput) []byte {
 		raw, _ := json.Marshal(map[string]string{"decision": "deny", "reason": out.Deny})
 		return raw
 	}
-	obj := map[string]any{}
+	hso := map[string]any{}
 	if out.Context != "" {
-		obj["hook_specific_output"] = map[string]string{"additional_context": out.Context}
+		hso["additional_context"] = out.Context
+	}
+	if len(out.ToolInput) > 0 {
+		hso["tool_input"] = out.ToolInput
+	}
+	obj := map[string]any{}
+	if len(hso) > 0 {
+		obj["hook_specific_output"] = hso
 	}
 	if out.Banner != "" {
 		obj["system_message"] = out.Banner
@@ -208,7 +215,13 @@ func (Vibe) EncodeHook(out HookOutput) []byte {
 	if len(obj) == 0 {
 		return nil
 	}
-	raw, _ := json.Marshal(obj)
+	raw, err := json.Marshal(obj)
+	if err != nil {
+		// A ToolInput holding invalid JSON cannot be printed: answer
+		// nothing, which passes. Unreachable today — injectSession only
+		// emits json.Marshal output — but deliberate, not ignored.
+		return nil
+	}
 	return raw
 }
 

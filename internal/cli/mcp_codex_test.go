@@ -546,3 +546,23 @@ func TestServedToolsCarryTheApprovalHints(t *testing.T) {
 		t.Errorf("Claude Code's tools/list differs:\n%v\n%v", claude, codex)
 	}
 }
+
+// The hook-injected argument (0104 D4) is Vibe's channel: a Codex call
+// carrying it still files under its own _meta session, never the
+// argument's — _meta names A, the argument names B, and A's show credits
+// while B's is refused.
+func TestACodexCallIgnoresTheInjectedArgument(t *testing.T) {
+	home := codexHome(t, map[string]string{codexChatA: "billing", codexChatB: "shop"})
+	cs := codexMCP(t, home)
+	showIn(t, home, codexChatA, creditA)
+	showIn(t, home, codexChatB, creditB)
+	memories[creditA] = `{"id":"` + creditA + `","text":"A's fact.","type":"observation","tags":["project:billing"]}`
+	memories[creditB] = `{"id":"` + creditB + `","text":"B's fact.","type":"observation","tags":["project:shop"]}`
+	meta := codexMeta(codexChatA, codexChatA)
+	if out, isErr := callMeta(t, cs, meta, "memory_credit", map[string]any{"ids": []string{"aaaaaaaa"}, "_backsight_session": codexChatB}); isErr || !strings.HasPrefix(out, instructions.CreditLinePrefix) {
+		t.Errorf("the argument overrode _meta: %v %s", isErr, out)
+	}
+	if out, isErr := callMeta(t, cs, meta, "memory_credit", map[string]any{"ids": []string{"bbbbbbbb"}, "_backsight_session": codexChatB}); !isErr || !strings.Contains(out, "not shown in this session") {
+		t.Errorf("the argument named the session: %v %s", isErr, out)
+	}
+}

@@ -195,11 +195,13 @@ func TestVibeEncodeHookShapes(t *testing.T) {
 	if got := withBanner["hook_specific_output"].(map[string]any)["additional_context"]; got != "c" {
 		t.Errorf("context with banner: %v", got)
 	}
-	// A Block or Deny wins over Context and Banner (HookOutput's contract,
-	// as Claude's EncodeHook reads it): the answer is the decision alone.
+	// A Block or Deny wins over Context, Banner and ToolInput
+	// (HookOutput's contract, as Claude's EncodeHook reads it): the
+	// answer is the decision alone.
 	for _, out := range []HookOutput{
 		{Event: EventStop, Context: "c", Banner: "b", Block: "blk"},
 		{Event: EventPreToolUse, Context: "c", Banner: "b", Deny: "dny"},
+		{Event: EventPreToolUse, Deny: "dny", ToolInput: json.RawMessage(`{"a":1}`)},
 	} {
 		got := encoded(out)
 		if len(got) != 2 || got["decision"] != "deny" {

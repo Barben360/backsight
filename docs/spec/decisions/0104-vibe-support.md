@@ -237,6 +237,76 @@ and the fixtures named below). Items that amend ruled text are marked
     `subagent := h.in.AgentID != ""` flag, `subagentStarted`/`subagentStopped`
     (the `Subagents`/`SubagentFrom` maps), and the subagent telemetry fields.
 
+## Block 5 implementation notes (2026-12-30, issue #507)
+
+No new recordings: block 1's identity fixtures (`mcp/tools-call.hook-injected-session.json`,
+`hooks/pre_tool.inject-real.json`, `hooks/answers/inject_session.py`) are the
+end-to-end evidence; block 5 wires them into the server and the hook. Items
+that touch ruled text are marked **pending author sign-off**.
+
+- **The interface gained the arguments channel**: `MCPCallSession(meta, args,
+  getenv)` — the call's `_meta`, its arguments (raw JSON on the wire, nil
+  when absent or not an object) and the server's environment. Each harness
+  reads the sources it trusts and ignores the others: Claude Code its
+  environment, Codex its `_meta`, Vibe the arguments. **A model-supplied
+  argument never overrides a harness's own channel** — pinned for Codex at
+  both levels (`TestCodexCallSessionIgnoresTheInjectedArgument`,
+  `TestACodexCallIgnoresTheInjectedArgument`): a call whose `_meta` names A
+  and whose arguments name B files under A.
+- **The server reads the raw arguments**, not the typed structs
+  (`forCall` unmarshals `req.Params.Arguments`; the structs' `Session`
+  field is never read). The four args structs declare `_backsight_session`
+  as an optional string so the runtime's strict re-validation of hook
+  rewrites accepts it (D4) — and so the Go SDK's own validation accepts
+  it: observed in the new tests, the SDK refuses an undeclared property
+  and a wrong-typed value **before the handler** ("unexpected additional
+  properties", "want string"), which is fail-closed all the same.
+- **The field carries no served description** — the static context's cap
+  is ruled (0103: 5 650 characters) and four descriptions would break it;
+  D4 rules the declaration, not a wording. The model sees the property
+  undescribed; the ruled threat model already covers model-supplied
+  values (overwritten when hooks run, best-effort attribution otherwise).
+  **If the author wants a wording, the cap amendment is his to rule** —
+  pending author sign-off, flagged on #507.
+- **The injector** (`injectSession`, wired after the question gate in the
+  pre-tool-use handler — a Block or Deny wins over the rewrite, HookOutput's
+  contract): Vibe only, `mcp_backsight.*` only, object arguments only; it
+  sets `_backsight_session` to the payload's own session id, **overwriting
+  any model-supplied value**, and re-marshals every other argument
+  value-preserving (number literals byte-exact, `UseNumber`).
+  `EncodeHook` emits it as `hook_specific_output.tool_input` (raw JSON).
+  Another harness's pre-tool-use answers nothing (pinned with the fake
+  adapter); a non-memory tool, absent or non-object arguments are left
+  alone — the server fails closed on the absent field.
+- **Known edge, safe direction**: the rewrite echoes the model's arguments
+  plus one field, so a pathological ~1 MB argument object would push the
+  answer past the 1,000,000-byte hook-stdout cap (block 4's measurement)
+  and the runtime would drop it fail-open — the call then reaches the
+  server without the **injected** field and is **refused** where the
+  session matters (a model-supplied value of its own would stand, per the
+  threat model above). `fitVibe` does not cut `ToolInput`: cutting JSON
+  would corrupt it.
+- **For blocks 8/9's checklist** (the scoping note's §3 deferral): the
+  injector's prefix match covers any `mcp_backsight.*` tool — a user's own
+  MCP server named `backsight` included — so the name-clash check (setup
+  refuses, doctor warns) must cover the injection surface too, not only
+  the server name.
+- **Tests that bite** (new): `internal/harness/vibe_mcp_test.go` (the
+  ledger move, valid/absent/invalid argument, meta and environment never
+  read even when they name valid sessions); `internal/cli/mcp_vibe_test.go`
+  (the recorded fixture's id resolves — its shows, short ids, record's
+  project; two sessions on one server never see each other's shows, turns,
+  projects or pauses, recall lines under `harness:vibe`; a call without a
+  valid field fails closed — credit refused, short ids unresolved, store
+  refused with the no-session reason, no recall journaled, telemetry
+  `live:"none"`, whatever the by-pid record, environment or start session
+  hold; a valid but unrecorded session keeps its own — Codex's ruling;
+  the served schemas declare the optional string and carry the recorded
+  approval hints; the injector overwrites, preserves, and stays silent
+  where it must); `TestShellSessionIgnoresVibesMarker` (a Vibe shell's
+  constant `VIBE_SESSION=1` — a valid id's shape — names no session;
+  the shell UX that surfaces the id is block 7's, D4).
+
 ## Out of scope
 - The `target` runtime (external `mistralai.vibe.harness`) and the ACP/desktop clients beyond what the CLI plugin model gives them.
 - Remote/registry plugins and account-scoped features.
