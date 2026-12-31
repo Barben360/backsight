@@ -91,7 +91,7 @@ Setup pulls each image up to 3 times before it stops, and says what Docker's las
 
 Setup's `claude` check needs Claude Code 2.1.309 or newer, with `claude` on your PATH: `claude update`, or [install Claude Code](https://code.claude.com/docs/en/setup). A host that only serves the memory for your other PCs needs no Claude Code: run `backsight setup --role server` there, and setup does not look for `claude`.
 
-Setup's `codex` check runs when you wire Codex: it needs Codex 0.167.0 or newer, with `codex` on your PATH (`npm install -g @openai/codex@latest`). Its `vibe` check runs when you wire Vibe: Mistral Vibe 3.2.9 or newer, with `vibe` on your PATH (`pip install mistral-vibe`), and refuses on Windows. Setup wires Claude Code only when you pick it, and skips its `claude` check otherwise.
+Setup's `codex` check runs when you wire Codex: it needs Codex 0.167.0 or newer, with `codex` on your PATH (`npm install -g @openai/codex@latest`). Its `vibe` check runs when you wire Vibe: Mistral Vibe 3.2.9 or newer, with `vibe` on your PATH (`pip install mistral-vibe`); on Windows it also needs discoverable Git Bash, and the install refuses without it with a `winget install --id Git.Git` action. Setup wires Claude Code only when you pick it, and skips its `claude` check otherwise.
 
 ## The server is down
 
@@ -351,10 +351,11 @@ It does not check that Codex trusts the hooks: doctor's `codex-hooks` check does
 
 Symptoms, in Mistral Vibe: no `🧠 backsight` line when the session opens, no memories added to prompts, while the memory tools answer. `backsight doctor`'s `vibe-hooks` and `vibe-plugin` checks say which case it is ([the Vibe checks](#other-doctor-warnings)). Vibe asks no trust review, so the causes are:
 
-1. **The plugin is missing.** `<vibe home>/plugins/backsight/` should hold backsight's generated files (`plugin.json`, `ai.mistral.vibe/hooks.toml`, `mcp.json`, the `backsight-shim` wrapper, `skills/`). If not, `backsight client install --vibe` generates them again.
+1. **The plugin is missing.** `<vibe home>/plugins/backsight/` should hold backsight's generated files (`plugin.json`, `ai.mistral.vibe/hooks.toml`, `mcp.json`, the `backsight-shim` wrapper on Linux and macOS or the `current.exe` binary wrapper on Windows, `skills/`). If not, `backsight client install --vibe` generates them again.
 2. **A session opened before setup or an update** pinned the old plugin set, or none: restart Vibe (sessions pin the plugin set they started with).
 3. **Another Vibe home.** backsight wired the Vibe home it recorded at install. A Vibe started with another `VIBE_HOME` does not have its plugin: run Vibe with the home backsight wired, or wire the other one with `--vibe-home <dir>` ([Mistral Vibe](vibe.md#install)).
-4. **The wrapper lost its exec bit.** `mcp.json` runs the plugin's `./` wrapper as a program; a restore or a sync can drop the bit while the contents stay identical, and the server then never starts. doctor's `vibe-drift` check names it; `backsight client install --vibe` repairs it.
+4. **The wrapper lost its exec bit (Linux and macOS).** `mcp.json` runs the plugin's `./` wrapper as a program; a restore or a sync can drop the bit while the contents stay identical, and the server then never starts. doctor's `vibe-drift` check names it; `backsight client install --vibe` repairs it.
+5. **Git Bash is unavailable (Windows).** The hook commands are sh-form; without a discoverable `bash.exe`, Vibe falls back to PowerShell and they fail. Install Git for Windows (`winget install --id Git.Git`), then restart Vibe. `backsight client install --vibe` checks the same discovery and names the fix if it is still missing.
 
 ## verify --vibe fails
 
