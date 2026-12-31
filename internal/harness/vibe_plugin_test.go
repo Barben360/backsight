@@ -17,7 +17,7 @@ import (
 // nil: these tests pin the Unix form, whose wrapper is the script.
 func genVibeTree(t *testing.T, shim, binary, home string, skills map[string][]byte) map[string][]byte {
 	t.Helper()
-	tree, err := vibeTree(shim, nil, binary, home, skills)
+	tree, err := vibeTree(shim, nil, binary, home, skills, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -441,7 +441,7 @@ func TestVibeTreeWindowsForm(t *testing.T) {
 	vibeGOOS = "windows"
 	shim := `C:\Users\bstest\data\bin\current.exe`
 	bin := []byte("MZ-fake-shim-binary")
-	tree, err := vibeTree(shim, bin, "1.0.0", `C:\Users\bstest`, map[string][]byte{"skills/pause/SKILL.md": []byte("one")})
+	tree, err := vibeTree(shim, bin, "1.0.0", `C:\Users\bstest`, map[string][]byte{"skills/pause/SKILL.md": []byte("one")}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -484,8 +484,16 @@ func TestVibeTreeWindowsForm(t *testing.T) {
 		}
 	}
 	// No shim binary: the form refuses, rather than write an empty wrapper.
-	if _, err := vibeTree(shim, nil, "1.0.0", "", nil); err == nil || !strings.Contains(err.Error(), "copy of the shim") {
+	if _, err := vibeTree(shim, nil, "1.0.0", "", nil, false); err == nil || !strings.Contains(err.Error(), "copy of the shim") {
 		t.Errorf("the Windows form without the shim binary: %v", err)
+	}
+	// A plan tolerates the missing binary (a first install's shim step has
+	// not run yet): the tree generates, the wrapper entry present but empty.
+	plan, err := vibeTree(shim, nil, "1.0.0", "", nil, true)
+	if err != nil {
+		t.Errorf("the Windows form in a plan without the shim binary: %v", err)
+	} else if raw, ok := plan["current.exe"]; !ok || len(raw) != 0 {
+		t.Errorf("plan wrapper entry %q present=%v, want present and empty", raw, ok)
 	}
 }
 

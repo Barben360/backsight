@@ -589,3 +589,44 @@ func TestVibeInstallWindowsForm(t *testing.T) {
 		t.Errorf("the failed install touched the tree: %q", raw)
 	}
 }
+
+// A plan on a Windows FIRST install, with no shim on disk (the shim step of
+// the same run has not installed it yet): the plan must not error — it
+// writes nothing and has no existing tree to compare — and must report the
+// plugin step. The real install without the binary still refuses.
+func TestVibeInstallWindowsPlanFirstInstall(t *testing.T) {
+	defer func(old string) { vibeGOOS = old }(vibeGOOS)
+	vibeGOOS = "windows"
+	home := t.TempDir()
+	data := filepath.Join(home, "data")
+	// No shim on disk: nothing has installed it yet.
+	in := Integration{Data: data, Home: filepath.Dir(data), Shim: filepath.Join(data, "bin", plugin.ShimName("windows")), BinaryVersion: "1.0.0"}
+	env := Env{Home: home}
+	v := Vibe{}
+	dir := VibePluginDir(filepath.Join(home, ".vibe"))
+	ctx := context.Background()
+
+	res, err := v.Install(ctx, env, in, true)
+	if err != nil {
+		t.Fatalf("plan without the shim on disk: %v", err)
+	}
+	if !hasStep(res, "plugin") {
+		t.Errorf("the plan reports no plugin step: %+v", res)
+	}
+	if res.Version != VibeVersion("1.0.0", in.Shim) {
+		t.Errorf("plan version %q", res.Version)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("the plan wrote the plugin: %v", err)
+	}
+
+	// The real install without the shim binary still refuses, loudly.
+	if _, err := v.Install(ctx, env, in, false); err == nil || !strings.Contains(err.Error(), "copy of the shim") {
+		t.Errorf("the real install without the shim binary: %v", err)
+	} else if !errorsAsInstallError(err, Prepared) {
+		t.Errorf("the refusal is not a Prepared InstallError: %v", err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("the refused install wrote the plugin: %v", err)
+	}
+}

@@ -100,10 +100,16 @@ func (Vibe) Locate(env Env) Location {
 // directory. So is a file inside backsight's own directory that this
 // generation did not produce (a user's file, or one an older generation
 // left): refused and named, never deleted silently.
+//
+// A plan writes nothing and reports the steps. On Windows the wrapper is a
+// copy of the shim binary, which a first install's plan cannot read (the
+// shim step of the same run has not installed it yet): the plan tolerates
+// that (vibeShimBin) since it writes nothing and has no existing tree to
+// compare; the real install still refuses without the binary.
 func (Vibe) Install(ctx context.Context, env Env, in Integration, plan bool) (InstallResult, error) {
 	var res InstallResult
 	dir := VibePluginDir(Vibe{}.Locate(env).Dir)
-	want, err := vibeTreeRead(in.Shim, in.BinaryVersion, in.Home, Vibe{}.Skills(in.Shim))
+	want, err := vibeTreeRead(in.Shim, in.BinaryVersion, in.Home, Vibe{}.Skills(in.Shim), plan)
 	if err != nil {
 		return res, &InstallError{Stage: Prepared, Err: err}
 	}
@@ -222,7 +228,7 @@ func (Vibe) Drift(env Env, rec Recorded, cfg *config.Config) []string {
 	shim := filepath.Join(rec.Data, "bin", plugin.ShimName(vibeGOOS))
 	if want := VibeVersion(rec.BinaryVersion, shim); want != rec.Version {
 		out = append(out, "Vibe plugin "+rec.Version+" is not this binary's ("+want+")")
-	} else if want, err := vibeTreeRead(shim, rec.BinaryVersion, rec.Home, Vibe{}.Skills(shim)); err == nil {
+	} else if want, err := vibeTreeRead(shim, rec.BinaryVersion, rec.Home, Vibe{}.Skills(shim), false); err == nil {
 		have, _ := vibeReadTree(dir)
 		if vibeChanged(have, want) {
 			msg := "the Vibe plugin files in " + dir + " are not this binary's"

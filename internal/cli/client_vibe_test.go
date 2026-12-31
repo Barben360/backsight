@@ -218,6 +218,51 @@ func TestClientInstallVibeWindowsGitBash(t *testing.T) {
 	}
 }
 
+// A plan on a Windows FIRST install, with no shim on disk (the shim step
+// only plans): the plan must not error — the Windows wrapper is a copy of
+// the shim binary, which does not exist yet — and must report the plugin
+// step as planned, writing nothing. On a Unix host the generator is the
+// Unix form and the shim is never read; on Windows this is the regression
+// test for the plan reading the not-yet-installed shim binary.
+func TestClientInstallVibeWindowsPlanFirstInstall(t *testing.T) {
+	defer func(old string) { clientVibeGOOS = old }(clientVibeGOOS)
+	defer func(old func() string) { vibeGitBash = old }(vibeGitBash)
+	clientVibeGOOS = "windows"
+	vibeGitBash = func() string { return `C:\Git\bin\bash.exe` }
+	home := devInstall(t, true)
+	withClaude(t)
+	withVibeRunner(t, "3.2.9")
+
+	code, out, errOut := run(t, "client", "install", "--vibe", "--plan", "--json")
+	if code != output.OK {
+		t.Fatalf("plan on a first install: exit %d\n%s%s", code, out, errOut)
+	}
+	var res clientInstallResult
+	jsonData(t, out, &res)
+	if !res.Plan {
+		t.Errorf("not a plan: %+v", res)
+	}
+	planned := false
+	for _, s := range res.Steps {
+		if s.Name == "plugin" {
+			planned = s.Status == "planned"
+			if !planned {
+				t.Errorf("plugin step status %q, want planned", s.Status)
+			}
+		}
+	}
+	if !planned {
+		t.Errorf("no plugin step reported: %+v", res.Steps)
+	}
+	// Nothing written: no plugin, no shim.
+	if _, err := os.Stat(filepath.Join(home, ".vibe", "plugins", "backsight")); !os.IsNotExist(err) {
+		t.Errorf("the plan wrote the plugin: %v", err)
+	}
+	if _, err := os.Stat(pathsOf(home).Bin); !os.IsNotExist(err) {
+		t.Errorf("the plan wrote the shim: %v", err)
+	}
+}
+
 // client install --vibe --plan writes nothing: no plugin, no config.toml,
 // no state entry, and says what it would do.
 func TestClientInstallVibePlan(t *testing.T) {
