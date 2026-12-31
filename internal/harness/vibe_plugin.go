@@ -39,8 +39,9 @@ import (
 // _mcp_command.py, independent of any shell), which cannot start an sh
 // script, so the wrapper is a copy of the shim binary itself, named
 // current.exe inside the plugin root. Hook commands keep the sh form,
-// run through Git Bash (Vibe's global command_environment="git_bash",
-// phase 3b), with the shim path in forward slashes.
+// run through Git Bash, which Vibe 3.2.10 auto-detects when a bash.exe is
+// discoverable (host_command_environment_mode, phase 3b), with the shim
+// path in forward slashes.
 
 const (
 	// VibePlugin is the generated plugin's name and directory name.

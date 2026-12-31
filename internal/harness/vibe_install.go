@@ -272,10 +272,10 @@ func (Vibe) Drift(env Env, rec Recorded, cfg *config.Config) []string {
 // HookCommand is the hook handler's command string for backsight's event:
 // the shim quoted for sh, then HookArgs(event) (vibe.go's contract); Vibe
 // runs handlers as `sh -c` in the session cwd (C15 §3). Windows takes the
-// sh form too: Vibe runs hook commands through the shell its GLOBAL config's
-// command_environment names (not a per-hook field), and backsight sets it
-// to git_bash (phase 3b), so bash.exe -c runs the command — and bash runs
-// a forward-slash path to the .exe directly (verified on the Windows VM).
+// sh form too: Vibe runs hook commands through the shell it auto-detects
+// (host_command_environment_mode): git_bash when a bash.exe is discoverable,
+// so bash.exe -c runs the command — and bash runs a forward-slash path to
+// the .exe directly (verified on the Windows VM).
 // The shim is therefore quoted for sh with forward slashes, never for cmd.
 // The slash conversion is strings.ReplaceAll, not filepath.ToSlash, which
 // is the host's: a Windows path generated on a Unix host (vibeGOOS is
