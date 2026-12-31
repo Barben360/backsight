@@ -515,8 +515,9 @@ func Resolve(in Inputs) ([]Question, map[string]string, error) {
 	// Which coding tools to wire, asked when Codex or Mistral Vibe is
 	// there: without either, setup wires Claude Code as it always did.
 	// The default is every tool found; the options offer each found tool
-	// alone, each found pair, and all found. Mistral Vibe is never
-	// offered on Windows (0104 D2), where VibeFound is false.
+	// alone, each found pair, and all found. On Windows, Vibe is offered
+	// when detectVibe found it; the wiring itself (client install --vibe)
+	// checks Git Bash is discoverable first (0104 D2, phase 3b).
 	claude, codex, vibe := !serverOnly, false, false
 	if (in.Codex || in.Vibe) && !serverOnly {
 		found := []string{}

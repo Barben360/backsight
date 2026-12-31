@@ -220,7 +220,8 @@ type setupEnv struct {
 	// codexMemories, Codex's own memories are on. codexTrust is what the
 	// codex step leaves the user to do, codexAdded that it added a plugin.
 	// vibeDir is Mistral Vibe's home on the same terms (block 9), "" when
-	// the vibe command does not answer there or on Windows.
+	// the vibe command does not answer there. On Windows the wiring itself
+	// (client install --vibe) checks Git Bash is discoverable first.
 	codexDir      string
 	vibeDir       string
 	claudeFound   bool

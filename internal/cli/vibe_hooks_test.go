@@ -317,10 +317,13 @@ func TestVibeFailureHandlerSkipsANonFailureCall(t *testing.T) {
 	}
 }
 
-// Both memory tool name forms match (Claude Code's and Codex's
-// mcp__backsight__memory_*, Vibe's mcp_backsight.memory_*).
+// Each harness's own memory tool names match (Claude Code's
+// mcp__plugin_backsight_memory__memory_*, Codex's mcp__backsight__memory_*,
+// Vibe's mcp_backsight.memory_*); a foreign server's memory_* tools, in
+// either name form, never do.
 func TestMemoryToolNameForms(t *testing.T) {
 	for _, name := range []string{
+		"mcp__plugin_backsight_memory__memory_search", "mcp__plugin_backsight_memory__memory_read", "mcp__plugin_backsight_memory__memory_store", "mcp__plugin_backsight_memory__memory_credit",
 		"mcp__backsight__memory_search", "mcp__backsight__memory_read", "mcp__backsight__memory_store", "mcp__backsight__memory_credit",
 		"mcp_backsight.memory_search", "mcp_backsight.memory_read", "mcp_backsight.memory_store", "mcp_backsight.memory_credit",
 	} {
@@ -328,7 +331,11 @@ func TestMemoryToolNameForms(t *testing.T) {
 			t.Errorf("%q does not match", name)
 		}
 	}
-	for _, name := range []string{"mcp_backsight.other", "memory_search", "mcp__backsight__memory", "mcp_backsight.memory_searchx"} {
+	for _, name := range []string{
+		"mcp_backsight.other", "memory_search", "mcp__backsight__memory", "mcp_backsight.memory_searchx",
+		// A foreign server's memory tools, in both name forms, never match.
+		"mcp__foo__memory_search", "mcp_foo.memory_search", "mcp__user-memory__memory_store", "mcp__plugin_other_memory__memory_credit", "fake__backsight__memory_search",
+	} {
 		if memoryToolRE.MatchString(name) {
 			t.Errorf("%q matches", name)
 		}

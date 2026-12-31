@@ -809,11 +809,20 @@ func selectHits(hits []recall.Hit, rc config.Recall, skip func(recall.Hit) bool)
 }
 
 var (
-	// Both name forms: Claude Code's and Codex's mcp__backsight__memory_*
-	// and Vibe's qualified mcp_backsight.memory_* (0104 D3).
-	memoryToolRE = regexp.MustCompile(`(?:__|\.)memory_(?:search|read|store|credit)$`)
-	uuidRE       = regexp.MustCompile(`\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`)
-	noteRE       = regexp.MustCompile(`\bnote:[0-9a-f-]{36}\b`)
+	// Each harness's own memory tool names only: Claude Code's
+	// mcp__plugin_backsight_memory__memory_*, Codex's mcp__backsight__memory_*
+	// and Vibe's qualified mcp_backsight.memory_* (0104 D3). Built from the
+	// adapters' ToolPrefix so a foreign server's memory_* tool, in either
+	// name form, never sets the postToolUse journaling and gate flags.
+	memoryToolRE = regexp.MustCompile(
+		`^(?:` +
+			regexp.QuoteMeta(harness.Claude{}.ToolPrefix()) + `|` +
+			regexp.QuoteMeta(harness.Codex{}.ToolPrefix()) + `|` +
+			regexp.QuoteMeta(harness.Vibe{}.ToolPrefix()) +
+			`)memory_(?:search|read|store|credit)$`,
+	)
+	uuidRE = regexp.MustCompile(`\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`)
+	noteRE = regexp.MustCompile(`\bnote:[0-9a-f-]{36}\b`)
 )
 
 // postToolUseLockWait is how long PostToolUse waits for the session lock.
