@@ -630,3 +630,59 @@ func TestVibeInstallWindowsPlanFirstInstall(t *testing.T) {
 		t.Errorf("the refused install wrote the plugin: %v", err)
 	}
 }
+
+// The first-install plan exception stops at an existing tree. With the shim
+// deleted after an install, both plan and real install fail at Prepared
+// rather than the plan reporting a wrapper change it cannot produce; the
+// installed wrapper stays byte-identical. The other boundary is
+// TestVibeInstallWindowsPlanFirstInstall: no tree and no shim, plan succeeds.
+func TestVibeInstallWindowsPlanExistingTreeMissingShim(t *testing.T) {
+	defer func(old string) { vibeGOOS = old }(vibeGOOS)
+	vibeGOOS = "windows"
+	home := t.TempDir()
+	data := filepath.Join(home, "data")
+	shim := filepath.Join(data, "bin", plugin.ShimName("windows"))
+	bin := []byte("MZ-fake-shim-binary")
+	if err := os.MkdirAll(filepath.Dir(shim), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(shim, bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	in := Integration{Data: data, Home: filepath.Dir(data), Shim: shim, BinaryVersion: "1.0.0"}
+	env := Env{Home: home}
+	v := Vibe{}
+	dir := VibePluginDir(filepath.Join(home, ".vibe"))
+	ctx := context.Background()
+	if _, err := v.Install(ctx, env, in, false); err != nil {
+		t.Fatalf("install the existing tree: %v", err)
+	}
+	wrapper := filepath.Join(dir, "current.exe")
+	before, err := os.ReadFile(wrapper)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(shim); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name string
+		plan bool
+	}{{"plan", true}, {"real install", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := v.Install(ctx, env, in, tc.plan); err == nil || !strings.Contains(err.Error(), "copy of the shim") {
+				t.Errorf("existing tree without the shim: %v", err)
+			} else if !errorsAsInstallError(err, Prepared) {
+				t.Errorf("the refusal is not a Prepared InstallError: %v", err)
+			}
+		})
+	}
+	after, err := os.ReadFile(wrapper)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(after, before) {
+		t.Errorf("the failed installs touched current.exe: before %q, after %q", before, after)
+	}
+}

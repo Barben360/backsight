@@ -487,7 +487,7 @@ func TestVibeTreeWindowsForm(t *testing.T) {
 	if _, err := vibeTree(shim, nil, "1.0.0", "", nil, false); err == nil || !strings.Contains(err.Error(), "copy of the shim") {
 		t.Errorf("the Windows form without the shim binary: %v", err)
 	}
-	// A plan tolerates the missing binary (a first install's shim step has
+	// A first-install plan tolerates the missing binary (its shim step has
 	// not run yet): the tree generates, the wrapper entry present but empty.
 	plan, err := vibeTree(shim, nil, "1.0.0", "", nil, true)
 	if err != nil {

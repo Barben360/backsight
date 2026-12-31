@@ -200,11 +200,12 @@ func vibeHooksTOML(shim string) ([]byte, error) {
 // a ./ command must resolve inside the plugin root. shimBin is that
 // binary, read by the caller (vibeTreeRead); it is ignored on Unix, and
 // the Windows form refuses to generate without it rather than write an
-// empty wrapper no check would flag — except in a plan (plan true), which
-// writes nothing: on a first install the shim step of the same run has not
-// put the binary on disk yet, and with no existing tree to compare the
-// wrapper's bytes cannot change what the plan reports.
-func vibeTree(shim string, shimBin []byte, binary, home string, skills map[string][]byte, plan bool) (map[string][]byte, error) {
+// empty wrapper no check would flag. allowMissingShim is true only for a
+// first install's plan (vibeTreeRead derives it from plan and the existing
+// tree): the shim step has not put the binary on disk yet, a plan writes
+// nothing, and with no existing tree to compare the wrapper's bytes cannot
+// change what the plan reports.
+func vibeTree(shim string, shimBin []byte, binary, home string, skills map[string][]byte, allowMissingShim bool) (map[string][]byte, error) {
 	windows := vibeGOOS == "windows"
 	hooks, err := vibeHooksTOML(shim)
 	if err != nil {
@@ -224,7 +225,7 @@ func vibeTree(shim string, shimBin []byte, binary, home string, skills map[strin
 		"ai.mistral.vibe/hooks.toml": hooks,
 	}
 	if windows {
-		if len(shimBin) == 0 && !plan {
+		if len(shimBin) == 0 && !allowMissingShim {
 			return nil, errors.New("the Windows wrapper is a copy of the shim binary (current.exe): no shim binary given")
 		}
 		out[vibeWrapperName()] = shimBin
@@ -239,18 +240,18 @@ func vibeTree(shim string, shimBin []byte, binary, home string, skills map[strin
 
 // vibeShimBin is the shim's binary for the Windows form, whose wrapper is
 // a copy of it: nil on Unix, whose wrapper is the sh script
-// vibeWrapperScript and never reads the shim. A plan tolerates a missing
-// shim (fs.ErrNotExist): on a first install the shim step of the same run
-// installs the binary after this plan, a plan writes nothing, and with no
-// existing tree there is nothing to compare the wrapper's bytes against.
-// Any other read error fails the plan too.
-func vibeShimBin(shim string, plan bool) ([]byte, error) {
+// vibeWrapperScript and never reads the shim. allowMissingShim is true only
+// for a first install's plan: the shim step of the same run installs the
+// binary after this plan, a plan writes nothing, and with no existing tree
+// there is nothing to compare the wrapper's bytes against. A missing shim
+// in every other case, and any other read error, fails.
+func vibeShimBin(shim string, allowMissingShim bool) ([]byte, error) {
 	if vibeGOOS != "windows" {
 		return nil, nil
 	}
 	raw, err := os.ReadFile(shim)
 	if err != nil {
-		if plan && errors.Is(err, fs.ErrNotExist) {
+		if allowMissingShim && errors.Is(err, fs.ErrNotExist) {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("the Windows wrapper is a copy of the shim binary: %w", err)
@@ -261,15 +262,16 @@ func vibeShimBin(shim string, plan bool) ([]byte, error) {
 // vibeTreeRead is vibeTree with the shim's binary read for the Windows
 // form (vibeShimBin); on Unix it reads nothing and generates the script
 // wrapper. Install and Drift both generate through it, so the tree they
-// compare and write always carries the wrapper's bytes; plan says whether
-// the generation is a plan (Install's), which alone tolerates a missing
-// shim binary.
-func vibeTreeRead(shim, binary, home string, skills map[string][]byte, plan bool) (map[string][]byte, error) {
-	shimBin, err := vibeShimBin(shim, plan)
+// compare and write always carries the wrapper's bytes. Only plan with no
+// existing tree is a first-install plan, the sole case that may generate
+// without the shim binary; Drift passes plan false.
+func vibeTreeRead(shim, binary, home string, skills map[string][]byte, plan, treeExists bool) (map[string][]byte, error) {
+	allowMissingShim := plan && !treeExists
+	shimBin, err := vibeShimBin(shim, allowMissingShim)
 	if err != nil {
 		return nil, err
 	}
-	return vibeTree(shim, shimBin, binary, home, skills, plan)
+	return vibeTree(shim, shimBin, binary, home, skills, allowMissingShim)
 }
 
 // vibeReadTree is the files under the plugin's directory (none when it is

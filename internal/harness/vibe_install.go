@@ -103,23 +103,24 @@ func (Vibe) Locate(env Env) Location {
 //
 // A plan writes nothing and reports the steps. On Windows the wrapper is a
 // copy of the shim binary, which a first install's plan cannot read (the
-// shim step of the same run has not installed it yet): the plan tolerates
-// that (vibeShimBin) since it writes nothing and has no existing tree to
-// compare; the real install still refuses without the binary.
+// shim step of the same run has not installed it yet): only with no existing
+// tree does the plan tolerate that (vibeTreeRead), since it writes nothing
+// and has nothing to compare; an existing tree and every real install still
+// refuse without the binary.
 func (Vibe) Install(ctx context.Context, env Env, in Integration, plan bool) (InstallResult, error) {
 	var res InstallResult
 	dir := VibePluginDir(Vibe{}.Locate(env).Dir)
-	want, err := vibeTreeRead(in.Shim, in.BinaryVersion, in.Home, Vibe{}.Skills(in.Shim), plan)
+	have, err := vibeReadTree(dir)
+	if err != nil {
+		return res, &InstallError{Stage: Prepared, Err: err}
+	}
+	want, err := vibeTreeRead(in.Shim, in.BinaryVersion, in.Home, Vibe{}.Skills(in.Shim), plan, len(have) > 0)
 	if err != nil {
 		return res, &InstallError{Stage: Prepared, Err: err}
 	}
 	res.Version = VibeVersion(in.BinaryVersion, in.Shim)
 	if entries, err := os.ReadDir(dir); err == nil && len(entries) > 0 && !vibeOurs(dir) {
 		return res, &InstallError{Stage: Conflict, Err: fmt.Errorf("%s holds a plugin that backsight did not generate: move it away, or give backsight its own Vibe home (--vibe-home)", dir)}
-	}
-	have, err := vibeReadTree(dir)
-	if err != nil {
-		return res, &InstallError{Stage: Prepared, Err: err}
 	}
 	if extra := vibeExtra(have, want); len(extra) > 0 {
 		abs := make([]string, 0, len(extra))
@@ -228,7 +229,7 @@ func (Vibe) Drift(env Env, rec Recorded, cfg *config.Config) []string {
 	shim := filepath.Join(rec.Data, "bin", plugin.ShimName(vibeGOOS))
 	if want := VibeVersion(rec.BinaryVersion, shim); want != rec.Version {
 		out = append(out, "Vibe plugin "+rec.Version+" is not this binary's ("+want+")")
-	} else if want, err := vibeTreeRead(shim, rec.BinaryVersion, rec.Home, Vibe{}.Skills(shim), false); err == nil {
+	} else if want, err := vibeTreeRead(shim, rec.BinaryVersion, rec.Home, Vibe{}.Skills(shim), false, true); err == nil {
 		have, _ := vibeReadTree(dir)
 		if vibeChanged(have, want) {
 			msg := "the Vibe plugin files in " + dir + " are not this binary's"
