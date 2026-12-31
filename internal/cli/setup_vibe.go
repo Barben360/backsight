@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/Barben360/backsight/internal/output"
 	"github.com/Barben360/backsight/internal/setup"
 )
 
@@ -16,15 +15,9 @@ import (
 // detectVibe finds Mistral Vibe in the home setup acts on (--vibe-home,
 // the one recorded, the shell's): there, the tools question offers it. A
 // missing vibe, or a home that is not there, leaves the other tools alone;
-// a --vibe-home that is not there is refused. Never offered on Windows
-// (0104 D2: the plugin's Windows form is not ruled).
+// a --vibe-home that is not there is refused. On Windows the wiring itself
+// (client install --vibe) checks Git Bash is discoverable first (phase 3b).
 func (s *setupEnv) detectVibe(ctx context.Context) error {
-	if setupGOOS == "windows" {
-		if s.f.vibeHome != "" {
-			return &output.Error{Code: output.Usage, Message: "--vibe-home is not offered on Windows yet: the plugin's Windows form is not ruled"}
-		}
-		return nil
-	}
 	dir, err := vibeHomeFor(s.dirs, s.home, s.f.vibeHome)
 	if err != nil {
 		if s.f.vibeHome != "" {

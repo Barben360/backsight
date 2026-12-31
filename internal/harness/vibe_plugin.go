@@ -32,9 +32,16 @@ import (
 // in block 3, fixtures internal/testdata/vibe/3.2.9/plugin-path/): the
 // wrapper lives inside the plugin root and execs the shim, so the server
 // does not depend on the launching environment's PATH. Its exec bit
-// survives the session's pinning copy (verified there). Windows is to
-// confirm (a .bat wrapper or a binary copy), as HookCommand's cmd quoting
-// is.
+// survives the session's pinning copy (verified there).
+//
+// The Windows form (0104 D2, ruled in phase 3a): Vibe spawns the MCP stdio
+// command directly with CreateProcess (verified in Vibe 3.2.10's
+// _mcp_command.py, independent of any shell), which cannot start an sh
+// script, so the wrapper is a copy of the shim binary itself, named
+// current.exe inside the plugin root. Hook commands keep the sh form,
+// run through Git Bash, which Vibe 3.2.10 auto-detects when a bash.exe is
+// discoverable (host_command_environment_mode, phase 3b), with the shim
+// path in forward slashes.
 
 const (
 	// VibePlugin is the generated plugin's name and directory name.
@@ -42,10 +49,20 @@ const (
 	// vibeLayout changes whenever the generated tree changes shape, so a
 	// development build gets a new plugin version.
 	vibeLayout = "1"
-	// vibeWrapper is the wrapper script inside the plugin root; mcp.json's
-	// command is "./" + vibeWrapper.
-	vibeWrapper = "backsight-shim"
 )
+
+// vibeWrapperName is the wrapper inside the plugin root; mcp.json's
+// command is "./" + vibeWrapperName(). On Unix it is the sh script
+// "backsight-shim" (vibeWrapperScript), which execs the shim. On Windows
+// it is a copy of the shim binary itself (vibeTree), under the shim's own
+// exec-form name (plugin.ShimName: current.exe) — CreateProcess runs a
+// binary, not a script.
+func vibeWrapperName() string {
+	if vibeGOOS == "windows" {
+		return plugin.ShimName(vibeGOOS)
+	}
+	return "backsight-shim"
+}
 
 // vibeGOOS is the system the plugin is generated for; tests replace it.
 var vibeGOOS = runtime.GOOS
@@ -99,7 +116,7 @@ func vibeManifest(version string) map[string]any {
 func vibeMCPJSON(home string) map[string]any {
 	srv := map[string]any{
 		"type":    "stdio",
-		"command": "./" + vibeWrapper,
+		"command": "./" + vibeWrapperName(),
 		"args":    Vibe{}.MCPArgs(),
 	}
 	if env := (Vibe{}).MCPEnv(home); len(env) > 0 {
@@ -113,9 +130,10 @@ func vibeMCPJSON(home string) map[string]any {
 	}
 }
 
-// vibeWrapperScript is the wrapper mcp.json runs: exec the shim with the
-// args mcp.json gives, so the server is whatever the shim currently points
-// to, whatever the launching environment's PATH holds.
+// vibeWrapperScript is the Unix wrapper mcp.json runs: exec the shim with
+// the args mcp.json gives, so the server is whatever the shim currently
+// points to, whatever the launching environment's PATH holds. Windows has
+// no script wrapper: its wrapper is a copy of the shim binary (vibeTree).
 func vibeWrapperScript(shim string) []byte {
 	return []byte("#!/bin/sh\nexec " + QuoteSh(shim) + " \"$@\"\n")
 }
@@ -145,13 +163,15 @@ func tomlBasic(s string) string {
 // payload (block 4 designed the split, block 10 enforced it in the
 // handlers), so the two post_tool rows on mcp_backsight.* and the
 // "*" subagent rows are distinguished only by their command's last word.
-// The windows argument is hardcoded false because vibeTree refuses to
-// generate on Windows at all (below), so no Windows form is ever written.
+// The commands take HookCommand's windows form when generating for
+// Windows (vibeGOOS): the sh form again, the shim in forward slashes, run
+// through Git Bash.
 func vibeHooksTOML(shim string) ([]byte, error) {
 	c := Vibe{}
+	windows := vibeGOOS == "windows"
 	var b strings.Builder
 	for i, e := range c.Events() {
-		cmd, err := c.HookCommand(shim, e.Event, false)
+		cmd, err := c.HookCommand(shim, e.Event, windows)
 		if err != nil {
 			return nil, err
 		}
@@ -173,16 +193,20 @@ func vibeHooksTOML(shim string) ([]byte, error) {
 // the install resolved ("" for the default home), written into mcp.json's
 // env (vibeMCPJSON).
 //
-// Windows is refused outright: the wrapper is an sh script and the hook
-// commands are sh-quoted, and which shell backend a Windows Vibe runs
-// hooks through (Git Bash or PowerShell) is unverified — 0104 D2 records
-// the Windows story as to confirm. Rather than install a plugin that may
-// not run and that no check would ever flag, generation refuses, as
-// Codex's generator refuses a form it cannot produce (codexHooksJSON).
-func vibeTree(shim, binary, home string, skills map[string][]byte) (map[string][]byte, error) {
-	if vibeGOOS == "windows" {
-		return nil, errors.New("the Vibe plugin's Windows form is not ruled yet (0104 D2: the wrapper and the hook shell backend are to confirm): refusing to generate a plugin that may not run")
-	}
+// The form is vibeGOOS's. On Unix the wrapper is the sh script
+// vibeWrapperScript. On Windows the wrapper is a copy of the shim binary
+// itself, named current.exe inside the plugin root: Vibe spawns the MCP
+// stdio command with CreateProcess, which cannot start an sh script, and
+// a ./ command must resolve inside the plugin root. shimBin is that
+// binary, read by the caller (vibeTreeRead); it is ignored on Unix, and
+// the Windows form refuses to generate without it rather than write an
+// empty wrapper no check would flag. allowMissingShim is true only for a
+// first install's plan (vibeTreeRead derives it from plan and the existing
+// tree): the shim step has not put the binary on disk yet, a plan writes
+// nothing, and with no existing tree to compare the wrapper's bytes cannot
+// change what the plan reports.
+func vibeTree(shim string, shimBin []byte, binary, home string, skills map[string][]byte, allowMissingShim bool) (map[string][]byte, error) {
+	windows := vibeGOOS == "windows"
 	hooks, err := vibeHooksTOML(shim)
 	if err != nil {
 		return nil, err
@@ -198,13 +222,56 @@ func vibeTree(shim, binary, home string, skills map[string][]byte) (map[string][
 	out := map[string][]byte{
 		"plugin.json":                manifest,
 		"mcp.json":                   mcp,
-		vibeWrapper:                  vibeWrapperScript(shim),
 		"ai.mistral.vibe/hooks.toml": hooks,
+	}
+	if windows {
+		if len(shimBin) == 0 && !allowMissingShim {
+			return nil, errors.New("the Windows wrapper is a copy of the shim binary (current.exe): no shim binary given")
+		}
+		out[vibeWrapperName()] = shimBin
+	} else {
+		out[vibeWrapperName()] = vibeWrapperScript(shim)
 	}
 	for p, raw := range skills {
 		out[p] = raw
 	}
 	return out, nil
+}
+
+// vibeShimBin is the shim's binary for the Windows form, whose wrapper is
+// a copy of it: nil on Unix, whose wrapper is the sh script
+// vibeWrapperScript and never reads the shim. allowMissingShim is true only
+// for a first install's plan: the shim step of the same run installs the
+// binary after this plan, a plan writes nothing, and with no existing tree
+// there is nothing to compare the wrapper's bytes against. A missing shim
+// in every other case, and any other read error, fails.
+func vibeShimBin(shim string, allowMissingShim bool) ([]byte, error) {
+	if vibeGOOS != "windows" {
+		return nil, nil
+	}
+	raw, err := os.ReadFile(shim)
+	if err != nil {
+		if allowMissingShim && errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("the Windows wrapper is a copy of the shim binary: %w", err)
+	}
+	return raw, nil
+}
+
+// vibeTreeRead is vibeTree with the shim's binary read for the Windows
+// form (vibeShimBin); on Unix it reads nothing and generates the script
+// wrapper. Install and Drift both generate through it, so the tree they
+// compare and write always carries the wrapper's bytes. Only plan with no
+// existing tree is a first-install plan, the sole case that may generate
+// without the shim binary; Drift passes plan false.
+func vibeTreeRead(shim, binary, home string, skills map[string][]byte, plan, treeExists bool) (map[string][]byte, error) {
+	allowMissingShim := plan && !treeExists
+	shimBin, err := vibeShimBin(shim, allowMissingShim)
+	if err != nil {
+		return nil, err
+	}
+	return vibeTree(shim, shimBin, binary, home, skills, allowMissingShim)
 }
 
 // vibeReadTree is the files under the plugin's directory (none when it is

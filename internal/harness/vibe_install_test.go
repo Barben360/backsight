@@ -1,7 +1,9 @@
 package harness
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -10,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/Barben360/backsight/internal/harnessid"
+	"github.com/Barben360/backsight/internal/plugin"
 	"github.com/Barben360/backsight/internal/state"
 	"github.com/Barben360/backsight/internal/vibecfg"
 )
@@ -18,7 +21,7 @@ import (
 // implemented here, with its tests below.
 func init() {
 	vibeOwns("vibe_install.go", vibePart{over: true,
-		done: []string{"MinVersion", "ProfileVar", "IsDefaultProfile", "Locate", "Detect", "Install", "Uninstall",
+		done: []string{"MinVersion", "MinVersionFor", "ProfileVar", "IsDefaultProfile", "Locate", "Detect", "Install", "Uninstall",
 			"Installed", "Drift", "HookCommand", "ShellHome", "RecordHome", "RecordedHome"}})
 }
 
@@ -35,7 +38,7 @@ func vibeIntegration(data, binary string) Integration {
 // plugin directory is a conflict, never overwritten.
 func TestVibeInstall(t *testing.T) {
 	defer func(old string) { vibeGOOS = old }(vibeGOOS)
-	vibeGOOS = "linux" // these tests pin the generator's linux form; the Windows refusal has TestVibeWindowsRefused
+	vibeGOOS = "linux" // these tests pin the generator's linux form; the Windows form has TestVibeInstallWindowsForm
 	home := t.TempDir()
 	data := filepath.Join(home, "data")
 	env := Env{Home: home}
@@ -63,13 +66,16 @@ func TestVibeInstall(t *testing.T) {
 	if !hasStep(res, "plugin") {
 		t.Errorf("first install: %+v", res)
 	}
-	for _, p := range []string{"plugin.json", "mcp.json", vibeWrapper, filepath.Join("ai.mistral.vibe", "hooks.toml")} {
+	for _, p := range []string{"plugin.json", "mcp.json", vibeWrapperName(), filepath.Join("ai.mistral.vibe", "hooks.toml")} {
 		if _, err := os.Stat(filepath.Join(dir, p)); err != nil {
 			t.Errorf("the tree is not written: %s: %v", p, err)
 		}
 	}
-	if fi, err := os.Stat(filepath.Join(dir, vibeWrapper)); err != nil || fi.Mode()&0o100 == 0 {
-		t.Errorf("the wrapper is not executable: %v %v", fi, err)
+	// The exec bit is a Unix filesystem property; Windows enforces none.
+	if runtime.GOOS != "windows" {
+		if fi, err := os.Stat(filepath.Join(dir, vibeWrapperName())); err != nil || fi.Mode()&0o100 == 0 {
+			t.Errorf("the wrapper is not executable: %v %v", fi, err)
+		}
 	}
 	if n := len(v.Skills(in.Shim)); n == 0 {
 		t.Error("no skills generated")
@@ -145,21 +151,24 @@ func TestVibeInstall(t *testing.T) {
 	}
 
 	// A lost exec bit with unchanged contents is repaired by a re-install,
-	// and the step says it changed something.
-	wrapper := filepath.Join(dir, vibeWrapper)
-	if err := os.Chmod(wrapper, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	res, err = v.Install(context.Background(), env, in111, false)
-	if err != nil || !hasStep(res, "plugin") {
-		t.Errorf("bit repair: %+v %v", res, err)
-	}
-	if fi, _ := os.Stat(wrapper); fi.Mode()&0o100 == 0 {
-		t.Error("the exec bit was not repaired")
-	}
-	// And a further install over the repaired tree changes nothing.
-	if res, err = v.Install(context.Background(), env, in111, false); err != nil || hasStep(res, "plugin") {
-		t.Errorf("after the repair: %+v %v", res, err)
+	// and the step says it changed something. Exec bits are a Unix filesystem
+	// property; Windows enforces none, so there is nothing to repair there.
+	if runtime.GOOS != "windows" {
+		wrapper := filepath.Join(dir, vibeWrapperName())
+		if err := os.Chmod(wrapper, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		res, err = v.Install(context.Background(), env, in111, false)
+		if err != nil || !hasStep(res, "plugin") {
+			t.Errorf("bit repair: %+v %v", res, err)
+		}
+		if fi, _ := os.Stat(wrapper); fi.Mode()&0o100 == 0 {
+			t.Error("the exec bit was not repaired")
+		}
+		// And a further install over the repaired tree changes nothing.
+		if res, err = v.Install(context.Background(), env, in111, false); err != nil || hasStep(res, "plugin") {
+			t.Errorf("after the repair: %+v %v", res, err)
+		}
 	}
 }
 
@@ -174,7 +183,7 @@ func errorsAsInstallError(err error, stage Stage) bool {
 // removed.
 func TestVibeUninstallAndInstalled(t *testing.T) {
 	defer func(old string) { vibeGOOS = old }(vibeGOOS)
-	vibeGOOS = "linux" // these tests pin the generator's linux form; the Windows refusal has TestVibeWindowsRefused
+	vibeGOOS = "linux" // these tests pin the generator's linux form; the Windows form has TestVibeInstallWindowsForm
 	home := t.TempDir()
 	data := filepath.Join(home, "data")
 	env := Env{Home: home}
@@ -323,6 +332,22 @@ func TestVibeHookCommand(t *testing.T) {
 			t.Errorf("%s: %q %v", e.Event, cmd, err)
 		}
 	}
+	// Windows: the sh form again (Vibe runs the command through Git Bash,
+	// which it auto-detects via host_command_environment_mode, phase 3b),
+	// the shim path in forward
+	// slashes — bash runs a C:/…/current.exe directly. The conversion must
+	// hold on any host, vibeGOOS being test-overridden.
+	win, err := v.HookCommand(`C:\Users\bstest\data\bin\current.exe`, EventStop, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if win != "'C:/Users/bstest/data/bin/current.exe' hook --harness vibe stop" {
+		t.Errorf("windows: %q", win)
+	}
+	// A shim already in forward slashes is left as is.
+	if win, err := v.HookCommand("C:/Users/bstest/data/bin/current.exe", EventStop, true); err != nil || win != "'C:/Users/bstest/data/bin/current.exe' hook --harness vibe stop" {
+		t.Errorf("windows, forward slashes already: %q %v", win, err)
+	}
 }
 
 // Drift: none for an install as recorded with the keys written; the
@@ -367,7 +392,7 @@ func TestVibeDrift(t *testing.T) {
 	}
 	// A lost exec bit with unchanged contents is reported, and restoring
 	// it clears the claim.
-	wrapper := filepath.Join(VibePluginDir(vibeHome), vibeWrapper)
+	wrapper := filepath.Join(VibePluginDir(vibeHome), vibeWrapperName())
 	if err := os.Chmod(wrapper, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -438,25 +463,227 @@ func TestVibeApprovalKeysMatchTheTools(t *testing.T) {
 	}
 }
 
-// Windows is refused outright until 0104 D2 rules the form (the wrapper
-// and the hook shell backend are to confirm): generation and Install fail
-// loudly rather than install a plugin that may not run and that no check
-// would flag — the Codex precedent (codexHooksJSON refuses a form it
-// cannot produce).
-func TestVibeWindowsRefused(t *testing.T) {
+// The Windows form (0104 D2, phase 3a): generation no longer refuses. The
+// wrapper is a copy of the shim binary named current.exe inside the plugin
+// root (Vibe spawns the MCP stdio command with CreateProcess, which cannot
+// start an sh script), mcp.json's command is "./current.exe", and the hook
+// commands take the sh form with the shim in forward slashes (Git Bash).
+// The shim here is a real file on disk: the wrapper's bytes are its bytes.
+func TestVibeInstallWindowsForm(t *testing.T) {
 	defer func(old string) { vibeGOOS = old }(vibeGOOS)
 	vibeGOOS = "windows"
-	if _, err := vibeTree("/d/bin/current", "1.0.0", "/d", nil); err == nil || !strings.Contains(err.Error(), "Windows") {
-		t.Errorf("vibeTree on windows: %v", err)
-	}
 	home := t.TempDir()
-	_, err := (Vibe{}).Install(context.Background(), Env{Home: home}, vibeIntegration(filepath.Join(home, "data"), "1.0.0"), false)
-	if err == nil || !strings.Contains(err.Error(), "Windows") {
-		t.Errorf("Install on windows: %v", err)
-	} else if !errorsAsInstallError(err, Prepared) {
-		t.Errorf("the windows refusal is not a Prepared InstallError: %v", err)
+	data := filepath.Join(home, "data")
+	shim := filepath.Join(data, "bin", plugin.ShimName("windows")) // current.exe
+	bin := []byte("MZ-fake-shim-binary-v1")
+	if err := os.MkdirAll(filepath.Dir(shim), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(VibePluginDir(filepath.Join(home, ".vibe"))); !os.IsNotExist(err) {
-		t.Errorf("the windows install wrote something: %v", err)
+	if err := os.WriteFile(shim, bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	in := Integration{Data: data, Home: filepath.Dir(data), Shim: shim, BinaryVersion: "1.0.0"}
+	env := Env{Home: home}
+	v := Vibe{}
+	dir := VibePluginDir(filepath.Join(home, ".vibe"))
+	ctx := context.Background()
+
+	// Plan: the step is reported, nothing is written.
+	res, err := v.Install(ctx, env, in, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasStep(res, "plugin") || res.Version != VibeVersion("1.0.0", shim) {
+		t.Errorf("plan: %+v", res)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("plan wrote the plugin: %v", err)
+	}
+
+	// The first install writes the tree, the wrapper a copy of the shim.
+	res, err = v.Install(ctx, env, in, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasStep(res, "plugin") {
+		t.Errorf("first install: %+v", res)
+	}
+	for _, p := range []string{"plugin.json", "mcp.json", "current.exe", filepath.Join("ai.mistral.vibe", "hooks.toml")} {
+		if _, err := os.Stat(filepath.Join(dir, p)); err != nil {
+			t.Errorf("the tree is not written: %s: %v", p, err)
+		}
+	}
+	if raw, err := os.ReadFile(filepath.Join(dir, "current.exe")); err != nil || !bytes.Equal(raw, bin) {
+		t.Errorf("current.exe is not a copy of the shim: %v %q", err, raw)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "backsight-shim")); !os.IsNotExist(err) {
+		t.Errorf("the Unix script wrapper is in the Windows tree: %v", err)
+	}
+	var mcp struct {
+		MCPServers map[string]struct {
+			Type    string            `json:"type"`
+			Command string            `json:"command"`
+			Args    []string          `json:"args"`
+			Env     map[string]string `json:"env"`
+		} `json:"mcpServers"`
+	}
+	if raw, err := os.ReadFile(filepath.Join(dir, "mcp.json")); err != nil {
+		t.Fatal(err)
+	} else if err := json.Unmarshal(raw, &mcp); err != nil {
+		t.Fatal(err)
+	}
+	srv := mcp.MCPServers[VibeServer]
+	if srv.Type != "stdio" || srv.Command != "./current.exe" || strings.Join(srv.Args, " ") != "mcp --harness vibe" {
+		t.Errorf("mcp.json server %+v", srv)
+	}
+	if srv.Env["BACKSIGHT_HOME"] != in.Home {
+		t.Errorf("env %v, want the home root %q", srv.Env, in.Home)
+	}
+	// The hook commands run the shim sh-quoted, in forward slashes.
+	raw, err := os.ReadFile(filepath.Join(dir, "ai.mistral.vibe", "hooks.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries := decodeHooks(t, raw)
+	if len(entries) != len(v.Events()) {
+		t.Fatalf("%d hook entries, %d ruled rows", len(entries), len(v.Events()))
+	}
+	prefix := "'" + strings.ReplaceAll(shim, `\`, "/") + "' "
+	for i, e := range entries {
+		if !strings.HasPrefix(e.Command, prefix) || !strings.HasSuffix(e.Command, " hook --harness vibe "+v.Events()[i].Event) {
+			t.Errorf("row %d: command %q, want the forward-slash shim then the event", i, e.Command)
+		}
+	}
+
+	// The second install changes nothing.
+	if res, err = v.Install(ctx, env, in, false); err != nil || hasStep(res, "plugin") {
+		t.Errorf("second install: %+v %v", res, err)
+	}
+
+	// A changed shim binary rewrites the wrapper copy (the byte compare
+	// sees it, though the path and the version did not move).
+	bin2 := []byte("MZ-fake-shim-binary-v2")
+	if err := os.WriteFile(shim, bin2, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if res, err = v.Install(ctx, env, in, false); err != nil || !hasStep(res, "plugin") {
+		t.Errorf("a changed shim: %+v %v", res, err)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(dir, "current.exe")); !bytes.Equal(raw, bin2) {
+		t.Errorf("current.exe was not rewritten: %q", raw)
+	}
+	if res, err = v.Install(ctx, env, in, false); err != nil || hasStep(res, "plugin") {
+		t.Errorf("after the rewrite: %+v %v", res, err)
+	}
+
+	// A missing shim fails the install at Prepared, loudly, and leaves
+	// the installed tree alone: the wrapper cannot be copied.
+	if err := os.Remove(shim); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := v.Install(ctx, env, in, false); err == nil || !strings.Contains(err.Error(), "copy of the shim") {
+		t.Errorf("a missing shim: %v", err)
+	} else if !errorsAsInstallError(err, Prepared) {
+		t.Errorf("a missing shim is not a Prepared InstallError: %v", err)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(dir, "current.exe")); !bytes.Equal(raw, bin2) {
+		t.Errorf("the failed install touched the tree: %q", raw)
+	}
+}
+
+// A plan on a Windows FIRST install, with no shim on disk (the shim step of
+// the same run has not installed it yet): the plan must not error — it
+// writes nothing and has no existing tree to compare — and must report the
+// plugin step. The real install without the binary still refuses.
+func TestVibeInstallWindowsPlanFirstInstall(t *testing.T) {
+	defer func(old string) { vibeGOOS = old }(vibeGOOS)
+	vibeGOOS = "windows"
+	home := t.TempDir()
+	data := filepath.Join(home, "data")
+	// No shim on disk: nothing has installed it yet.
+	in := Integration{Data: data, Home: filepath.Dir(data), Shim: filepath.Join(data, "bin", plugin.ShimName("windows")), BinaryVersion: "1.0.0"}
+	env := Env{Home: home}
+	v := Vibe{}
+	dir := VibePluginDir(filepath.Join(home, ".vibe"))
+	ctx := context.Background()
+
+	res, err := v.Install(ctx, env, in, true)
+	if err != nil {
+		t.Fatalf("plan without the shim on disk: %v", err)
+	}
+	if !hasStep(res, "plugin") {
+		t.Errorf("the plan reports no plugin step: %+v", res)
+	}
+	if res.Version != VibeVersion("1.0.0", in.Shim) {
+		t.Errorf("plan version %q", res.Version)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("the plan wrote the plugin: %v", err)
+	}
+
+	// The real install without the shim binary still refuses, loudly.
+	if _, err := v.Install(ctx, env, in, false); err == nil || !strings.Contains(err.Error(), "copy of the shim") {
+		t.Errorf("the real install without the shim binary: %v", err)
+	} else if !errorsAsInstallError(err, Prepared) {
+		t.Errorf("the refusal is not a Prepared InstallError: %v", err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("the refused install wrote the plugin: %v", err)
+	}
+}
+
+// The first-install plan exception stops at an existing tree. With the shim
+// deleted after an install, both plan and real install fail at Prepared
+// rather than the plan reporting a wrapper change it cannot produce; the
+// installed wrapper stays byte-identical. The other boundary is
+// TestVibeInstallWindowsPlanFirstInstall: no tree and no shim, plan succeeds.
+func TestVibeInstallWindowsPlanExistingTreeMissingShim(t *testing.T) {
+	defer func(old string) { vibeGOOS = old }(vibeGOOS)
+	vibeGOOS = "windows"
+	home := t.TempDir()
+	data := filepath.Join(home, "data")
+	shim := filepath.Join(data, "bin", plugin.ShimName("windows"))
+	bin := []byte("MZ-fake-shim-binary")
+	if err := os.MkdirAll(filepath.Dir(shim), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(shim, bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	in := Integration{Data: data, Home: filepath.Dir(data), Shim: shim, BinaryVersion: "1.0.0"}
+	env := Env{Home: home}
+	v := Vibe{}
+	dir := VibePluginDir(filepath.Join(home, ".vibe"))
+	ctx := context.Background()
+	if _, err := v.Install(ctx, env, in, false); err != nil {
+		t.Fatalf("install the existing tree: %v", err)
+	}
+	wrapper := filepath.Join(dir, "current.exe")
+	before, err := os.ReadFile(wrapper)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(shim); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name string
+		plan bool
+	}{{"plan", true}, {"real install", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := v.Install(ctx, env, in, tc.plan); err == nil || !strings.Contains(err.Error(), "copy of the shim") {
+				t.Errorf("existing tree without the shim: %v", err)
+			} else if !errorsAsInstallError(err, Prepared) {
+				t.Errorf("the refusal is not a Prepared InstallError: %v", err)
+			}
+		})
+	}
+	after, err := os.ReadFile(wrapper)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(after, before) {
+		t.Errorf("the failed installs touched current.exe: before %q, after %q", before, after)
 	}
 }

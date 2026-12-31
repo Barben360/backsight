@@ -11,7 +11,8 @@ Setup generates one plugin in the Vibe home it wired, at `<vibe home>/plugins/ba
 | `plugin.json` | The manifest: backsight's name and author, and the `ai.mistral.vibe` extension Vibe loads. |
 | `ai.mistral.vibe/hooks.toml` | The hooks (session start, each prompt, the tool calls, the subagents, the end of the turn, the session end). |
 | `mcp.json` | The memory server, named `backsight`, with the four memory tools. |
-| `backsight-shim` | The `./` wrapper `mcp.json` runs (`command`: `./backsight-shim`): it execs backsight's shim, so the server does not depend on the launching environment's PATH. |
+| `backsight-shim` (Linux and macOS) | The `./` wrapper `mcp.json` runs (`command`: `./backsight-shim`): it execs backsight's shim, so the server does not depend on the launching environment's PATH. |
+| `current.exe` (Windows) | The Windows `./` wrapper `mcp.json` runs (`command`: `./current.exe`): a copy of backsight's shim binary, because Vibe starts the stdio command directly and cannot start an sh script. |
 | `skills/` | The six skills ([below](#skills)). |
 
 With it, a Vibe session works as a Claude Code one ([daily use](daily-use.md)):
@@ -27,8 +28,8 @@ The plugin comes from the same source as the Claude Code plugin and Codex's, so 
 
 ## Requirements
 
-- **Mistral Vibe 3.2.9 or newer**, with `vibe` on your PATH (`pip install mistral-vibe`). Setup and `backsight client install --vibe` refuse an older version: 3.2.9 is the oldest backsight was checked on. [compatibility.md](compatibility.md) lists it.
-- What backsight itself needs: Linux or macOS ([Windows](#windows) is not offered yet), and an LLM provider for the server ([install](install.md#requirements)). Claude Code and Codex are not needed for Vibe alone.
+- **Mistral Vibe 3.2.9 or newer on Linux and macOS, 3.2.10 or newer on Windows**, with `vibe` on your PATH (`pip install mistral-vibe`). Setup and `backsight client install --vibe` refuse an older version for the platform: 3.2.9 is the oldest checked on Unix, and 3.2.10 the oldest whose Windows wrapper and hook-shell behavior were checked. [compatibility.md](compatibility.md) lists both.
+- What backsight itself needs: Linux, macOS or Windows 11 x86_64 ([Windows](#windows) requires Git Bash for Vibe), and an LLM provider for the server ([install](install.md#requirements)). Claude Code and Codex are not needed for Vibe alone.
 - No MCP server of yours named `backsight` in Vibe ([the memory server's name](#the-memory-servers-name)).
 
 ## Install
@@ -57,7 +58,7 @@ backsight client install --vibe
 
 ## No trust review to give
 
-Vibe runs a plugin's hooks as soon as the plugin is there: unlike Codex, it asks no review and records no trust. Nothing to click, and nothing backsight must never do for you. What that means for safety is the same as under the other tools: whoever can write backsight's shim (`<data>/bin/current`, under your home) runs code at every hook, and doctor's `vibe-shim` check compares the program behind the shim with the one recorded when Vibe was wired.
+Vibe runs a plugin's hooks as soon as the plugin is there: unlike Codex, it asks no review and records no trust. Nothing to click, and nothing backsight must never do for you. What that means for safety is the same as under the other tools: whoever can write backsight's shim (`<data>/bin/current`, `current.exe` on Windows, under your home) runs code at every hook, and doctor's `vibe-shim` check compares the program behind the shim with the one recorded when Vibe was wired.
 
 ## Approvals
 
@@ -118,7 +119,7 @@ Vibe run without a person at the keyboard — `vibe -p`, a script, another agent
 | Headless runs | Not recorded by default | Recorded ([headless Mistral Vibe](#headless-mistral-vibe)) |
 | History retention | `clients.claude_code.retention_days` | Not managed by backsight |
 | `backsight verify` | Runs every hook and the memory tools | `backsight verify --vibe`: Vibe's hooks, its memory server (each call's session read from its `_backsight_session`, the injection asserted in the hook's answer), then the round trip; setup runs it |
-| Windows | Wired | Not offered yet ([Windows](#windows)) |
+| Windows | Wired | Wired behind the Git Bash check ([Windows](#windows)) |
 
 Against Codex, the big differences: Vibe asks no hook trust review, its memory tools run on the four config keys rather than on annotations, and its headless sessions are recorded where `codex exec` is not.
 
@@ -182,4 +183,4 @@ A plugin directory that is not backsight's generated one — your own plugin now
 
 ## Windows
 
-backsight does not wire Vibe on Windows yet: `backsight client install --vibe` and setup's `vibe` step refuse there, because the plugin's Windows form (its wrapper and hook commands are sh scripts) is not ruled. The flag is not offered on Windows. See [backsight on Windows](windows.md) for what is wired there.
+backsight wires Vibe on Windows 11 x86_64 when Git Bash is discoverable. The plugin's MCP wrapper is `current.exe`, a copy of backsight's shim binary (`mcp.json` command `./current.exe`), because Vibe starts the stdio command directly with `CreateProcess` and cannot start an sh script. Hook commands keep the sh form, with the shim path in forward slashes; Vibe auto-detects Git Bash and runs them through `bash.exe -c`. `backsight client install --vibe` and setup's `vibe` step refuse with a `winget install --id Git.Git` action when no `bash.exe` is found on PATH, next to `git.exe`, or in the standard Git for Windows folders: without Git Bash Vibe falls back to PowerShell, where the sh-form hooks fail. See [backsight on Windows](windows.md) for the other Windows requirements.

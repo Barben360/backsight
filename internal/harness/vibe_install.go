@@ -24,15 +24,30 @@ import (
 // internal/vibecfg's, applied by the caller through the config editor (as
 // Codex's are), never written behind Vibe's back.
 
-// VibeMinVersion is the oldest Mistral Vibe every fact of C15 was
-// observed on (0104 D8); setup and doctor refuse an older one.
-const VibeMinVersion = "3.2.9"
+const (
+	// VibeMinVersion is the oldest Mistral Vibe every Unix fact of C15 was
+	// observed on (0104 D8); setup and doctor refuse an older one.
+	VibeMinVersion = "3.2.9"
+	// VibeMinVersionWindows is the oldest Mistral Vibe the Windows plugin
+	// was verified on: its CreateProcess wrapper and Git Bash hook-shell
+	// auto-detection were checked on 3.2.10, not on 3.2.9.
+	VibeMinVersionWindows = "3.2.10"
+)
 
 // vibeHomeVar moves Vibe's home; unlike Codex, Vibe creates it at its
 // first run, so a named home need not exist yet.
 const vibeHomeVar = "VIBE_HOME"
 
-func (Vibe) MinVersion() string { return VibeMinVersion }
+// MinVersionFor is the oldest Mistral Vibe backsight verified on goos.
+func (Vibe) MinVersionFor(goos string) string {
+	if goos == "windows" {
+		return VibeMinVersionWindows
+	}
+	return VibeMinVersion
+}
+
+// MinVersion is the minimum for the host runtime; setup and doctor use it.
+func (Vibe) MinVersion() string { return Vibe{}.MinVersionFor(runtime.GOOS) }
 
 // ProfileVar is "": the Vibe home is resolved once (ShellHome) and
 // recorded, never read from a shell afterwards, so the shared
@@ -100,20 +115,27 @@ func (Vibe) Locate(env Env) Location {
 // directory. So is a file inside backsight's own directory that this
 // generation did not produce (a user's file, or one an older generation
 // left): refused and named, never deleted silently.
+//
+// A plan writes nothing and reports the steps. On Windows the wrapper is a
+// copy of the shim binary, which a first install's plan cannot read (the
+// shim step of the same run has not installed it yet): only with no existing
+// tree does the plan tolerate that (vibeTreeRead), since it writes nothing
+// and has nothing to compare; an existing tree and every real install still
+// refuse without the binary.
 func (Vibe) Install(ctx context.Context, env Env, in Integration, plan bool) (InstallResult, error) {
 	var res InstallResult
 	dir := VibePluginDir(Vibe{}.Locate(env).Dir)
-	want, err := vibeTree(in.Shim, in.BinaryVersion, in.Home, Vibe{}.Skills(in.Shim))
+	have, err := vibeReadTree(dir)
+	if err != nil {
+		return res, &InstallError{Stage: Prepared, Err: err}
+	}
+	want, err := vibeTreeRead(in.Shim, in.BinaryVersion, in.Home, Vibe{}.Skills(in.Shim), plan, len(have) > 0)
 	if err != nil {
 		return res, &InstallError{Stage: Prepared, Err: err}
 	}
 	res.Version = VibeVersion(in.BinaryVersion, in.Shim)
 	if entries, err := os.ReadDir(dir); err == nil && len(entries) > 0 && !vibeOurs(dir) {
 		return res, &InstallError{Stage: Conflict, Err: fmt.Errorf("%s holds a plugin that backsight did not generate: move it away, or give backsight its own Vibe home (--vibe-home)", dir)}
-	}
-	have, err := vibeReadTree(dir)
-	if err != nil {
-		return res, &InstallError{Stage: Prepared, Err: err}
 	}
 	if extra := vibeExtra(have, want); len(extra) > 0 {
 		abs := make([]string, 0, len(extra))
@@ -122,14 +144,21 @@ func (Vibe) Install(ctx context.Context, env Env, in Integration, plan bool) (In
 		}
 		return res, &InstallError{Stage: Conflict, Files: abs, Err: fmt.Errorf("%s holds files this generation did not produce (%s): move them away, or remove them if an older backsight left them", dir, strings.Join(extra, ", "))}
 	}
-	// The wrapper runs as a program (mcp.json's command): its exec bit is
-	// part of the install, and a restore or a sync can drop it while the
-	// contents stay identical — the byte compare cannot see that, so the
-	// bit is checked and kept separately.
-	wrapperPath := filepath.Join(dir, vibeWrapper)
-	bitOK := false
-	if fi, err := os.Stat(wrapperPath); err == nil {
-		bitOK = fi.Mode()&0o100 != 0
+	// The wrapper runs as a program (mcp.json's command): on Unix its exec
+	// bit is part of the install, and a restore or a sync can drop it while
+	// the contents stay identical — the byte compare cannot see that, so the
+	// bit is checked and kept separately. Windows enforces no exec bits (Go
+	// synthesizes the mode from the file extension, so a script name never
+	// shows one) and its wrapper is a binary the OS runs directly, so the bit
+	// is neither checked nor kept there.
+	execBit := vibeGOOS != "windows" && runtime.GOOS != "windows"
+	wrapperPath := filepath.Join(dir, vibeWrapperName())
+	bitOK := true // no exec-bit concern where the filesystem enforces none
+	if execBit {
+		bitOK = false
+		if fi, err := os.Stat(wrapperPath); err == nil {
+			bitOK = fi.Mode()&0o100 != 0
+		}
 	}
 	changed := vibeChanged(have, want)
 	if !plan {
@@ -142,7 +171,7 @@ func (Vibe) Install(ctx context.Context, env Env, in Integration, plan bool) (In
 		// the bit was lost: a re-install repairs it even when the
 		// contents did not change (a restore or a sync can drop it),
 		// and an unchanged, executable tree pays no syscall.
-		if changed || !bitOK {
+		if execBit && (changed || !bitOK) {
 			if err := os.Chmod(wrapperPath, 0o755); err != nil {
 				return res, &InstallError{Stage: Generated, Err: err}
 			}
@@ -199,12 +228,12 @@ func (Vibe) Installed(ctx context.Context, env Env) (bool, error) {
 
 // Drift lists what no longer matches the install (0104 D2, D5): the plugin
 // version for this binary, the generated files (extra ones named), the
-// wrapper's exec bit, the shim's target, and the [tools.backsight_*]
-// approval keys Vibe's config.toml no longer holds. The shim is
-// reconstructed as rec.Data/bin/ShimName, the Integration contract every
-// caller satisfies (as Codex's Drift does). cfg is backsight's own config,
-// whose switches wire nothing for Vibe yet (as for Codex). Cheap: a few
-// small files and a link.
+// wrapper's exec bit (Unix; Windows enforces none), the shim's target, and
+// the [tools.backsight_*] approval keys Vibe's config.toml no longer holds.
+// The shim is reconstructed as rec.Data/bin/ShimName, the Integration
+// contract every caller satisfies (as Codex's Drift does). cfg is backsight's
+// own config, whose switches wire nothing for Vibe yet (as for Codex). Cheap:
+// a few small files and a link.
 func (Vibe) Drift(env Env, rec Recorded, cfg *config.Config) []string {
 	if rec.Version == "" {
 		return nil // never installed: nothing to compare
@@ -215,7 +244,7 @@ func (Vibe) Drift(env Env, rec Recorded, cfg *config.Config) []string {
 	shim := filepath.Join(rec.Data, "bin", plugin.ShimName(vibeGOOS))
 	if want := VibeVersion(rec.BinaryVersion, shim); want != rec.Version {
 		out = append(out, "Vibe plugin "+rec.Version+" is not this binary's ("+want+")")
-	} else if want, err := vibeTree(shim, rec.BinaryVersion, rec.Home, Vibe{}.Skills(shim)); err == nil {
+	} else if want, err := vibeTreeRead(shim, rec.BinaryVersion, rec.Home, Vibe{}.Skills(shim), false, true); err == nil {
 		have, _ := vibeReadTree(dir)
 		if vibeChanged(have, want) {
 			msg := "the Vibe plugin files in " + dir + " are not this binary's"
@@ -225,9 +254,15 @@ func (Vibe) Drift(env Env, rec Recorded, cfg *config.Config) []string {
 			out = append(out, msg)
 		}
 		// The exec bit is invisible to the byte compare: a wrapper that
-		// lost it fails to start with no other signal.
-		if fi, err := os.Stat(filepath.Join(dir, vibeWrapper)); err == nil && fi.Mode()&0o100 == 0 {
-			out = append(out, "the Vibe plugin's wrapper "+filepath.Join(dir, vibeWrapper)+" is not executable")
+		// lost it fails to start with no other signal. Windows enforces
+		// no exec bits and its wrapper is a binary the OS runs directly,
+		// so the bit is neither checked nor kept there (Install's rule);
+		// an unreadable shim skips the whole comparison, and the shim
+		// check below reports it missing.
+		if vibeGOOS != "windows" && runtime.GOOS != "windows" {
+			if fi, err := os.Stat(filepath.Join(dir, vibeWrapperName())); err == nil && fi.Mode()&0o100 == 0 {
+				out = append(out, "the Vibe plugin's wrapper "+filepath.Join(dir, vibeWrapperName())+" is not executable")
+			}
 		}
 	}
 	switch target, err := filepath.EvalSymlinks(shim); {
@@ -252,18 +287,20 @@ func (Vibe) Drift(env Env, rec Recorded, cfg *config.Config) []string {
 
 // HookCommand is the hook handler's command string for backsight's event:
 // the shim quoted for sh, then HookArgs(event) (vibe.go's contract); Vibe
-// runs handlers as `sh -c` in the session cwd (C15 §3). Windows is to
-// confirm (C15 observed sh only).
+// runs handlers as `sh -c` in the session cwd (C15 §3). Windows takes the
+// sh form too: Vibe runs hook commands through the shell it auto-detects
+// (host_command_environment_mode): git_bash when a bash.exe is discoverable,
+// so bash.exe -c runs the command — and bash runs a forward-slash path to
+// the .exe directly (verified on the Windows VM).
+// The shim is therefore quoted for sh with forward slashes, never for cmd.
+// The slash conversion is strings.ReplaceAll, not filepath.ToSlash, which
+// is the host's: a Windows path generated on a Unix host (vibeGOOS is
+// test-overridden) must convert there too, as plugin.skillShim does.
 func (c Vibe) HookCommand(shim, event string, windows bool) (string, error) {
-	quoted := QuoteSh(shim)
 	if windows {
-		q, err := QuoteCmd(shim)
-		if err != nil {
-			return "", fmt.Errorf("the shim %s %w", shim, err)
-		}
-		quoted = q
+		shim = strings.ReplaceAll(shim, `\`, "/")
 	}
-	return quoted + " " + strings.Join(c.HookArgs(event), " "), nil
+	return QuoteSh(shim) + " " + strings.Join(c.HookArgs(event), " "), nil
 }
 
 // ShellHome is the Vibe home setup and client install resolve, once:

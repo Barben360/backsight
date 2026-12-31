@@ -53,8 +53,9 @@ import (
 // The parent `backsight hook` already reads `--harness <id>` before the
 // event and hands the child the harness. The generator rule (0104's tests):
 // every handler's command ends with `hook --harness vibe <event>`, the
-// event its last word. The quoting is block 3's HookCommand; Windows is to
-// confirm there (C15 observed sh only).
+// event its last word. The quoting is block 3's HookCommand: on Windows
+// the sh form again, the shim in forward slashes, run through Git Bash,
+// which Vibe 3.2.10 auto-detects via host_command_environment_mode.
 //
 // Memory server (0104 D2, D4, D5). The plugin's mcp.json declares the
 // server named backsight (plugin.Name), stdio: command the shim, args

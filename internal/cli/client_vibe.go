@@ -126,18 +126,41 @@ func vibeNameClash(dir string) (string, error) {
 	return strings.Join(clashes, ", "), nil
 }
 
+// clientVibeGOOS is the OS client install --vibe wires on; tests replace
+// it (doctorGOOS's and setupGOOS's pattern).
+var clientVibeGOOS = runtime.GOOS
+
+// vibeGitBash is the bash.exe Vibe would run backsight's Windows hook
+// commands through, "" when none is discoverable (harness.VibeGitBash,
+// mirroring Vibe's own discovery); tests replace it.
+var vibeGitBash = func() string {
+	return harness.VibeGitBash(harness.VibeGitBashProbe{
+		Getenv: os.Getenv,
+		Exists: func(p string) bool {
+			fi, err := os.Stat(p)
+			return err == nil && fi.Mode().IsRegular()
+		},
+	})
+}
+
 // clientInstallVibe wires Mistral Vibe: the shim (shared with Claude
 // Code), the plugin generated in the Vibe home, the four [tools.backsight_*]
 // approval keys written to its config.toml through the config editor
 // (0104 D5: required under the default policy, annotations are not
 // honored), and the Vibe home recorded with what doctor's checks read. A
-// user MCP server named backsight is refused, named. Windows is refused:
-// the plugin's Windows form is not ruled yet (0104 D2), so the flag is not
-// offered there.
+// user MCP server named backsight is refused, named. On Windows the
+// install first checks Git Bash is discoverable (phase 3b): backsight's
+// hook commands are sh-form, and Vibe runs them through the shell its
+// command environment resolves — Git Bash when one is found, another
+// shell otherwise, where the sh-form commands would fail.
 func clientInstallVibe(ctx context.Context, flag string, plan bool) (clientInstallResult, error) {
 	res := clientInstallResult{Plan: plan, Steps: []installStep{}, Client: harnessid.Vibe}
-	if runtime.GOOS == "windows" {
-		return res, &output.Error{Code: output.Usage, Message: "client install --vibe is not offered on Windows yet: the plugin's Windows form is not ruled"}
+	if clientVibeGOOS == "windows" && vibeGitBash() == "" {
+		return res, &output.Error{Code: output.NeedsUser,
+			Message: "client install --vibe on Windows needs Git Bash to run backsight's hook commands, and no bash.exe was found on PATH, next to git.exe, or in the standard Git for Windows install folders",
+			Actions: []output.Action{{Kind: "install", Cmd: "winget install --id Git.Git",
+				Why: "installs Git for Windows, whose bash.exe Vibe runs backsight's hooks through"}},
+			Resume: "backsight client install --vibe"}
 	}
 	c, err := loadClientEnv("")
 	if err != nil {
@@ -181,8 +204,9 @@ func clientInstallVibe(ctx context.Context, flag string, plan bool) (clientInsta
 	if err != nil {
 		return res, needsVibe("the vibe command is missing or failed: " + err.Error())
 	}
-	if !atLeast(version, vibe.MinVersion()) {
-		return res, needsVibe(fmt.Sprintf("Mistral Vibe %s is older than %s, the oldest version backsight was verified on", version, vibe.MinVersion()))
+	minimum := vibe.MinVersionFor(clientVibeGOOS)
+	if !atLeast(version, minimum) {
+		return res, needsVibe(fmt.Sprintf("Mistral Vibe %s is older than %s, the oldest version backsight was verified on", version, minimum))
 	}
 	add("vibe", "done", version+" in "+dir)
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -75,9 +76,11 @@ func TestReportVibeSection(t *testing.T) {
 	if v.Version != "3.2.9" || v.Plugin != "1.0.0+abc123" {
 		t.Errorf("versions %+v", v)
 	}
-	// The paths read scrubbed, as every path of the report does.
-	if v.Home != "~/.vibe" || v.Config != "~/.vibe/config.toml" ||
-		v.Sessions != "~/.vibe/logs/session" || v.PluginDir != "~/.vibe/plugins/backsight" {
+	// The paths read scrubbed, as every path of the report does. They use the
+	// OS's separator (the report renders native paths, as the other report
+	// tests expect through filepath.Join), so build the want the same way.
+	if v.Home != filepath.Join("~", ".vibe") || v.Config != filepath.Join("~", ".vibe", "config.toml") ||
+		v.Sessions != filepath.Join("~", ".vibe", "logs", "session") || v.PluginDir != filepath.Join("~", ".vibe", "plugins", "backsight") {
 		t.Errorf("paths %+v", v)
 	}
 	u, _ := url.Parse(r.IssueURL)
@@ -100,7 +103,7 @@ func TestReportVibeSection(t *testing.T) {
 	}
 	r = reportJSON(t)
 	if r.Diagnostic.Vibe == nil || r.Diagnostic.Vibe.Home != "<vibe>" ||
-		r.Diagnostic.Vibe.Config != "<vibe>/config.toml" || r.Diagnostic.Vibe.PluginDir != "<vibe>/plugins/backsight" {
+		r.Diagnostic.Vibe.Config != filepath.Join("<vibe>", "config.toml") || r.Diagnostic.Vibe.PluginDir != filepath.Join("<vibe>", "plugins", "backsight") {
 		t.Errorf("the outside Vibe home is not scrubbed as <vibe>: %+v", r.Diagnostic.Vibe)
 	}
 

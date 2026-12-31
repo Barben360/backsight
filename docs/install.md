@@ -11,7 +11,7 @@ How to install backsight and set it up for Claude Code, Codex, Mistral Vibe or a
   - check with `docker compose version`, without `sudo`.
 - **Claude Code** 2.1.309 or newer, with the `claude` command on your PATH: [install Claude Code](https://code.claude.com/docs/en/setup).
 - Or, instead or as well, **Codex** 0.167.0 or newer, with the `codex` command on your PATH: see [Codex](codex.md#requirements).
-- Or **Mistral Vibe** 3.2.9 or newer, with the `vibe` command on your PATH (`pip install mistral-vibe`): see [Mistral Vibe](vibe.md#requirements). Not wired on Windows.
+- Or **Mistral Vibe** 3.2.9 or newer (3.2.10 or newer on Windows), with the `vibe` command on your PATH (`pip install mistral-vibe`): see [Mistral Vibe](vibe.md#requirements). On Windows, discoverable Git Bash is also required; the install refuses without it ([Windows](windows.md)).
 - **An LLM provider for the memory server**, which extracts memories from your sessions ([cost](../README.md#what-it-costs), [terms and data location](privacy.md#your-llm-provider)):
   - an API key from a pay-as-you-go account: [DeepSeek](https://platform.deepseek.com/api_keys) (top up a few dollars first), [Anthropic](https://platform.claude.com/settings/keys) or [OpenAI](https://platform.openai.com/api-keys), or a compatible endpoint;
   - or [Ollama](https://ollama.com/download) on this machine, with no key (on Linux it must listen on an address the server container reaches: see [Local models with Ollama](#local-models-with-ollama));

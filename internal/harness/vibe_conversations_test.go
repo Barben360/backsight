@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -782,7 +784,17 @@ func TestVibeConversationsListsRootStores(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(unified, "not a valid id!"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(rootA, filepath.Join(unified, "dddddddd-0000-4000-8000-000000000004")); err != nil {
+	// A reparse point the listing must not follow: a symlink on Unix, a
+	// directory junction on Windows. A real symlink needs the
+	// SeCreateSymbolicLinkPrivilege there, which a non-admin host may not
+	// grant; a junction needs none, and Go reports both as non-directories —
+	// the very thing Conversations filters on.
+	link := filepath.Join(unified, "dddddddd-0000-4000-8000-000000000004")
+	if runtime.GOOS == "windows" {
+		if out, err := exec.Command("cmd", "/c", "mklink", "/j", link, rootA).CombinedOutput(); err != nil {
+			t.Fatalf("junction %s: %v %s", link, err, out)
+		}
+	} else if err := os.Symlink(rootA, link); err != nil {
 		t.Fatal(err)
 	}
 	v := Vibe{}

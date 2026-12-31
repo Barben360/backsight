@@ -108,8 +108,17 @@ func TestCompatibilityNamesTheMinimumCodex(t *testing.T) {
 }
 
 func TestCompatibilityNamesTheMinimumVibe(t *testing.T) {
-	if got := mustDocValue(t, compatibilityDoc, "Current", "Mistral Vibe"); got != vibe.MinVersion() {
-		t.Errorf("docs/compatibility.md says Mistral Vibe %q, client install --vibe and setup refuse below %q", got, vibe.MinVersion())
+	unixMinimum := vibe.MinVersionFor("linux")
+	if got := mustDocValue(t, compatibilityDoc, "Current", "Mistral Vibe"); got != unixMinimum {
+		t.Errorf("docs/compatibility.md says Mistral Vibe %q on Unix, client install --vibe and setup refuse below %q", got, unixMinimum)
+	}
+	raw, err := os.ReadFile(compatibilityDoc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantWindows := "`" + vibe.MinVersionFor("windows") + "` or newer on Windows"
+	if !strings.Contains(string(raw), wantWindows) {
+		t.Errorf("docs/compatibility.md does not state the Windows minimum %q", wantWindows)
 	}
 }
 
