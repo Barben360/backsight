@@ -68,8 +68,11 @@ func TestVibeInstall(t *testing.T) {
 			t.Errorf("the tree is not written: %s: %v", p, err)
 		}
 	}
-	if fi, err := os.Stat(filepath.Join(dir, vibeWrapper)); err != nil || fi.Mode()&0o100 == 0 {
-		t.Errorf("the wrapper is not executable: %v %v", fi, err)
+	// The exec bit is a Unix filesystem property; Windows enforces none.
+	if runtime.GOOS != "windows" {
+		if fi, err := os.Stat(filepath.Join(dir, vibeWrapper)); err != nil || fi.Mode()&0o100 == 0 {
+			t.Errorf("the wrapper is not executable: %v %v", fi, err)
+		}
 	}
 	if n := len(v.Skills(in.Shim)); n == 0 {
 		t.Error("no skills generated")
@@ -145,21 +148,24 @@ func TestVibeInstall(t *testing.T) {
 	}
 
 	// A lost exec bit with unchanged contents is repaired by a re-install,
-	// and the step says it changed something.
-	wrapper := filepath.Join(dir, vibeWrapper)
-	if err := os.Chmod(wrapper, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	res, err = v.Install(context.Background(), env, in111, false)
-	if err != nil || !hasStep(res, "plugin") {
-		t.Errorf("bit repair: %+v %v", res, err)
-	}
-	if fi, _ := os.Stat(wrapper); fi.Mode()&0o100 == 0 {
-		t.Error("the exec bit was not repaired")
-	}
-	// And a further install over the repaired tree changes nothing.
-	if res, err = v.Install(context.Background(), env, in111, false); err != nil || hasStep(res, "plugin") {
-		t.Errorf("after the repair: %+v %v", res, err)
+	// and the step says it changed something. Exec bits are a Unix filesystem
+	// property; Windows enforces none, so there is nothing to repair there.
+	if runtime.GOOS != "windows" {
+		wrapper := filepath.Join(dir, vibeWrapper)
+		if err := os.Chmod(wrapper, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		res, err = v.Install(context.Background(), env, in111, false)
+		if err != nil || !hasStep(res, "plugin") {
+			t.Errorf("bit repair: %+v %v", res, err)
+		}
+		if fi, _ := os.Stat(wrapper); fi.Mode()&0o100 == 0 {
+			t.Error("the exec bit was not repaired")
+		}
+		// And a further install over the repaired tree changes nothing.
+		if res, err = v.Install(context.Background(), env, in111, false); err != nil || hasStep(res, "plugin") {
+			t.Errorf("after the repair: %+v %v", res, err)
+		}
 	}
 }
 

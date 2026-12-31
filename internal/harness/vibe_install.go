@@ -122,14 +122,21 @@ func (Vibe) Install(ctx context.Context, env Env, in Integration, plan bool) (In
 		}
 		return res, &InstallError{Stage: Conflict, Files: abs, Err: fmt.Errorf("%s holds files this generation did not produce (%s): move them away, or remove them if an older backsight left them", dir, strings.Join(extra, ", "))}
 	}
-	// The wrapper runs as a program (mcp.json's command): its exec bit is
-	// part of the install, and a restore or a sync can drop it while the
-	// contents stay identical — the byte compare cannot see that, so the
-	// bit is checked and kept separately.
+	// The wrapper runs as a program (mcp.json's command): on Unix its exec
+	// bit is part of the install, and a restore or a sync can drop it while
+	// the contents stay identical — the byte compare cannot see that, so the
+	// bit is checked and kept separately. Windows enforces no exec bits (Go
+	// synthesizes the mode from the file extension, so a script name never
+	// shows one) and its wrapper is a binary the OS runs directly, so the bit
+	// is neither checked nor kept there.
+	execBit := vibeGOOS != "windows" && runtime.GOOS != "windows"
 	wrapperPath := filepath.Join(dir, vibeWrapper)
-	bitOK := false
-	if fi, err := os.Stat(wrapperPath); err == nil {
-		bitOK = fi.Mode()&0o100 != 0
+	bitOK := true // no exec-bit concern where the filesystem enforces none
+	if execBit {
+		bitOK = false
+		if fi, err := os.Stat(wrapperPath); err == nil {
+			bitOK = fi.Mode()&0o100 != 0
+		}
 	}
 	changed := vibeChanged(have, want)
 	if !plan {
@@ -142,7 +149,7 @@ func (Vibe) Install(ctx context.Context, env Env, in Integration, plan bool) (In
 		// the bit was lost: a re-install repairs it even when the
 		// contents did not change (a restore or a sync can drop it),
 		// and an unchanged, executable tree pays no syscall.
-		if changed || !bitOK {
+		if execBit && (changed || !bitOK) {
 			if err := os.Chmod(wrapperPath, 0o755); err != nil {
 				return res, &InstallError{Stage: Generated, Err: err}
 			}
