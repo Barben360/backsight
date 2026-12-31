@@ -1,0 +1,2 @@
+#!/bin/sh
+exec '/tmp/vibe-spike/b3/gendata/bin/current' "$@"

@@ -1,0 +1,4 @@
+{
+ "decision": "deny",
+ "reason": "CREDIT-MARKER-000: call memory_credit before ending"
+}

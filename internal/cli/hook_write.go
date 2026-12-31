@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +11,7 @@ import (
 
 	"github.com/Barben360/backsight/internal/buildinfo"
 	"github.com/Barben360/backsight/internal/harness"
+	"github.com/Barben360/backsight/internal/harnessid"
 	"github.com/Barben360/backsight/internal/hook"
 	"github.com/Barben360/backsight/internal/instructions"
 	"github.com/Barben360/backsight/internal/paths"
@@ -43,7 +46,10 @@ func init() {
 		if !ok {
 			return nil, nil
 		}
-		return h.gate(), nil
+		if out := h.gate(); out != nil {
+			return out, nil
+		}
+		return h.injectSession(), nil
 	}
 	handlers["stop"] = func(ctx context.Context, _ string, input []byte) ([]byte, error) {
 		h, ok := newHookEnv(ctx, input, "") // read (detector, outcomes) or write: either side needs it
@@ -84,6 +90,39 @@ func sessionEnd(ctx context.Context, event string, input []byte) ([]byte, error)
 		}
 	}
 	return nil, nil
+}
+
+// injectSession is Vibe's identity injection (0104 D4): a memory tool
+// call's arguments gain _backsight_session, the payload's own session id,
+// overwriting any model-supplied value and re-marshaling every other
+// argument value-preserving, number literals byte-exact (the runtime
+// re-validates hook rewrites strictly, so the tools' schemas declare the
+// field). The other harnesses name the call's session themselves
+// (Codex's _meta, Claude Code's environment) and inject nothing; a call
+// that is not a memory tool's, or whose arguments are not an object, is
+// left alone — the server fails closed on the absent field.
+func (h *hookEnv) injectSession() []byte {
+	if h.adapter.ID() != harnessid.Vibe || !strings.HasPrefix(h.in.ToolName, h.adapter.ToolPrefix()) {
+		return nil
+	}
+	var args map[string]any
+	if len(h.in.ToolInput) == 0 {
+		return nil
+	}
+	// UseNumber: the round-trip re-marshals every argument value-preserving,
+	// number literals byte-exact — a float64 decode would silently round
+	// integers past 2^53 and alter the call's own arguments.
+	dec := json.NewDecoder(bytes.NewReader(h.in.ToolInput))
+	dec.UseNumber()
+	if dec.Decode(&args) != nil || args == nil {
+		return nil
+	}
+	args[harness.VibeCallSessionArg] = h.in.SessionID
+	raw, err := json.Marshal(args)
+	if err != nil {
+		return nil
+	}
+	return h.adapter.EncodeHook(harness.HookOutput{Event: harness.EventPreToolUse, ToolInput: raw})
 }
 
 // gate (SPEC §6.2): before AskUserQuestion, if the main agent ran no
@@ -157,6 +196,14 @@ func (h *hookEnv) stop() []byte {
 // blocked subagent goes on, still running for memory_search, and its next
 // stop is checked from its start again.
 func (h *hookEnv) subagentStop(lockDeadline time.Time) []byte {
+	if h.adapter.ID() == harnessid.Vibe && !h.vibeChild() {
+		// Not a subagent's event. Vibe wires the child's post_agent with a
+		// * matcher, which fires on the main session's and a fork's turns
+		// too (0104 D3): only a child's payload is a subagent's
+		// (vibeChild). Claude Code and Codex fire SubagentStop for a
+		// subagent only.
+		return nil
+	}
 	if !subagentRan(h.in) {
 		// An internal helper agent (a tool-call summary): no transcript, no
 		// result, no report; but its start was recorded.

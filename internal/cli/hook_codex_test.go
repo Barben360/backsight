@@ -394,6 +394,23 @@ func TestShellSessionFromCodexsShell(t *testing.T) {
 	}
 }
 
+// A Vibe shell's marker names no session (C15 §5): VIBE_SESSION is the
+// constant "1" — a valid id's shape, so reading it would file every
+// command under a bogus session — and no VIBE_SESSION_ID exists. The
+// shell UX that surfaces the id is block 7's (0104 D4).
+func TestShellSessionIgnoresVibesMarker(t *testing.T) {
+	env := func(kv map[string]string) func(string) string { return func(k string) string { return kv[k] } }
+	for _, e := range []map[string]string{
+		{"VIBE_SESSION": "1"},
+		{"VIBE_SESSION": "1", "VIBE_SESSION_ID": cxRoot},
+		{"VIBE_SESSION": cxRoot},
+	} {
+		if got := shellSession(env(e)); got != "" {
+			t.Errorf("%v: %q, want no session", e, got)
+		}
+	}
+}
+
 // The commands that take the shell's session (store, pause, why, feedback
 // log): from Codex's shell, the root session Codex names; from a Claude
 // Code session started in a Codex shell (CLAUDE_CODE_SESSION_ID set,

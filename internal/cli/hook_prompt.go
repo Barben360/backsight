@@ -330,16 +330,24 @@ func (h *hookEnv) userPrompt() []byte {
 	prompt := h.in.Prompt
 	promptAt := now()
 	ev := telemetry.Prompt{Plen: len([]rune(prompt)), IDs: []string{}, Lang: promptLang(prompt)}
-	if h.in.AgentID != "" && h.adapter.ID() == harnessid.Codex {
-		// A subagent's task (Codex fires the prompt hook for it, 0085 D3):
-		// SubagentStart gave it the short guide; it is no prompt of the
-		// session, and the turn stays its parent's, whose end is checked.
-		// Codex's only: Claude Code's prompt path stays as it was.
+	if (h.in.AgentID != "" && h.adapter.ID() == harnessid.Codex) || h.vibeChild() {
+		// A subagent's task: it is no prompt of the session, and the turn
+		// stays its parent's, whose end is checked. Codex fires the prompt
+		// hook for it (0085 D3) and SubagentStart gave it the short guide;
+		// Vibe routes a child's pre_agent to the subagent-start row (the
+		// main matcher never matches a subagent, 0104 D3), and this guard
+		// keeps even a misrouted child payload from recalling — a fork's
+		// payload names a parent session too, but a fork is a main session
+		// and recalls (vibeChild).
 		ev.Decision, ev.Reason = "skip", "subagent"
 		h.tw.Emit(ev)
 		return nil
 	}
-	if machineRE.MatchString(prompt) || harnessMachinePrompt(h.adapter, prompt) {
+	if machineRE.MatchString(prompt) || harnessMachinePrompt(h.adapter, prompt) || h.in.InputKind == harness.InputKindContext {
+		// A machine-written prompt: machineRE's and the harness's own
+		// (Codex's and Vibe's MachinePrompt), or a Vibe turn that started
+		// on queued context (input_kind context, 0104 D3) — runtime
+		// notifications and the like, which no recall answers.
 		h.beginTurn(0, true) // not a prompt, but its hooks journal under a turn of their own
 		// the next human prompt does not answer the last injection
 		h.updateSession(func(s *session.State) error { s.MachineAfter = s.Prompts; return nil })
@@ -801,9 +809,20 @@ func selectHits(hits []recall.Hit, rc config.Recall, skip func(recall.Hit) bool)
 }
 
 var (
-	memoryToolRE = regexp.MustCompile(`__memory_(?:search|read|store|credit)$`)
-	uuidRE       = regexp.MustCompile(`\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`)
-	noteRE       = regexp.MustCompile(`\bnote:[0-9a-f-]{36}\b`)
+	// Each harness's own memory tool names only: Claude Code's
+	// mcp__plugin_backsight_memory__memory_*, Codex's mcp__backsight__memory_*
+	// and Vibe's qualified mcp_backsight.memory_* (0104 D3). Built from the
+	// adapters' ToolPrefix so a foreign server's memory_* tool, in either
+	// name form, never sets the postToolUse journaling and gate flags.
+	memoryToolRE = regexp.MustCompile(
+		`^(?:` +
+			regexp.QuoteMeta(harness.Claude{}.ToolPrefix()) + `|` +
+			regexp.QuoteMeta(harness.Codex{}.ToolPrefix()) + `|` +
+			regexp.QuoteMeta(harness.Vibe{}.ToolPrefix()) +
+			`)memory_(?:search|read|store|credit)$`,
+	)
+	uuidRE = regexp.MustCompile(`\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`)
+	noteRE = regexp.MustCompile(`\bnote:[0-9a-f-]{36}\b`)
 )
 
 // postToolUseLockWait is how long PostToolUse waits for the session lock.
@@ -817,6 +836,15 @@ var postToolUseLockWait = time.Second
 // turn (the gate's flags), adds returned ids to the seen set and stores to
 // the session, and journals shows and credits.
 func (h *hookEnv) postToolUse() {
+	// Vibe fires both post_tool rows on every matching call — its
+	// hooks.toml schema cannot filter on tool_status, so the handler
+	// filters on the payload (0104 D3, vibe_plugin.go's wiring note): a
+	// failed call is no show, store or credit and must not set the
+	// gate's searched flags. Claude Code and Codex fire a native event
+	// per outcome and their payloads carry no tool_status.
+	if h.in.ToolStatus != "" && h.in.ToolStatus != "success" {
+		return
+	}
 	if !memoryToolRE.MatchString(h.in.ToolName) {
 		return
 	}
@@ -840,7 +868,7 @@ func (h *hookEnv) postToolUse() {
 		// ids stay out of the seen ones
 		ids = uuidRE.FindAllString(sameFactRE.ReplaceAllString(text, ""), -1)
 	}
-	subagent := h.in.AgentID != "" // a subagent's search is not the main thread's
+	subagent := h.subagentKey() != "" // a subagent's search is not the main thread's
 	n := -1
 	h.store.Retry = postToolUseLockWait
 	var shownTexts, collapsed map[string]string

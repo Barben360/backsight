@@ -138,6 +138,7 @@ type Env struct {
 	OnCheck func(Check)
 	InstallProbes
 	CodexProbes
+	VibeProbes
 }
 
 const (
@@ -287,6 +288,7 @@ func Run(ctx context.Context, env Env) Report {
 		}
 		add(checkClient(env, loc, wiring))
 		add(codexChecks(ctx, env, nowFn())...)
+		add(vibeChecks(ctx, env, nowFn())...)
 		if env.GitBash != nil {
 			add(checkGitBash(*env.GitBash))
 		}

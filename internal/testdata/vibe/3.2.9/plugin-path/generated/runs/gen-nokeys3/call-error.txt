@@ -1,0 +1,4 @@
+run_typescript failed: {"name":"ToolError","message":"Tool execution denied by approval callback","stack":"ToolError: Tool execution denied by approval callback\n    at __toolError (<anonymous>:214:12)\n    at __callTool (<anonymous>:366:40)\n    at tools.<computed>.<computed> [as memory_search] (<anonymous>:490:48)\n    at main (eval at <anonymous> (unknown source), <anonymous>:5:39)\n    at eval (eval at <anonymous> (unknown source), <anonymous>:14:14)\n    at <anonymous>:1032:7\n    at <anonymous>:1061:3","code":"tool_denied","tool":"tools.mcp_backsight.memory_search"}
+
+Calls, in order:
+tools.mcp_backsight.memory_search 1: failed, check effects

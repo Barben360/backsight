@@ -109,6 +109,9 @@ var doctorNames = map[string]string{
 	"split-session": "split sessions", "states-check": "state and plan memories vs GitHub", "transcripts": "transcripts", "transverse-keyword": "shared keyword",
 	"untagged": "untagged memories", "update": "update", "update-incomplete": "unfinished update", "usage": "usage",
 	"version-skew": "version mismatch", "web-ui": "server web page", "writes": "writes",
+	"vibe": "Mistral Vibe version", "vibe-plugin": "Mistral Vibe plugin", "vibe-drift": "Mistral Vibe setup",
+	"vibe-hooks": "Mistral Vibe session start", "vibe-tools": "Mistral Vibe tool schemas", "vibe-records": "Mistral Vibe conversations",
+	"vibe-mcp-name": "Mistral Vibe server name", "vibe-shim": "program run by Mistral Vibe",
 }
 
 // DoctorName is the plain name of a doctor check.

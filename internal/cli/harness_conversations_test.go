@@ -14,7 +14,8 @@ import (
 	"github.com/Barben360/backsight/internal/state"
 )
 
-// Codex's reader is among the readers (Codex is on): a rollout a
+// Codex's and Vibe's readers are among the readers (both are on since
+// their conversation blocks landed): a rollout or a Vibe store folder a
 // hook or a cursor names is read as one, never as a Claude Code
 // transcript; any other path is Claude Code's.
 func TestConversationReadersKnowCodex(t *testing.T) {
@@ -22,6 +23,10 @@ func TestConversationReadersKnowCodex(t *testing.T) {
 	rollout := "/h/.codex/sessions/2026/11/10/rollout-2026-11-10T20-34-44-01a1c72b-9533-7bb0-9002-52dca295a387.jsonl"
 	if h := retain.HarnessOf(rs, rollout); h.ID() != harnessid.Codex || h.SessionOf(rollout) != "01a1c72b-9533-7bb0-9002-52dca295a387" {
 		t.Errorf("a rollout is read by %s", h.ID())
+	}
+	store := "/h/.vibe/logs/session/unified/bcd64888-1c5b-4b27-ad73-82d228501201"
+	if h := retain.HarnessOf(rs, store); h.ID() != harnessid.Vibe || h.SessionOf(store) != "bcd64888-1c5b-4b27-ad73-82d228501201" {
+		t.Errorf("a Vibe store folder is read by %s", h.ID())
 	}
 	if h := retain.HarnessOf(rs, "/h/.claude/projects/p/s1.jsonl"); h.ID() != "claude-code" {
 		t.Errorf("a Claude Code transcript is read by %s", h.ID())
@@ -31,7 +36,7 @@ func TestConversationReadersKnowCodex(t *testing.T) {
 	for _, r := range conversationReaders() {
 		ids = append(ids, r.ID())
 	}
-	if !slices.Equal(ids, []string{"claude-code", harnessid.Codex, "fake-tool"}) {
+	if !slices.Equal(ids, []string{"claude-code", harnessid.Codex, harnessid.Vibe, "fake-tool"}) {
 		t.Errorf("readers %v", ids)
 	}
 }

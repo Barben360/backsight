@@ -1,0 +1,10 @@
+# b4 experiment A: huge additional_context on session_start and pre_agent.
+[[hooks]]
+name = "b4-huge-session-start"
+type = "session_start"
+command = "/tmp/vibe-spike/b4/huge_context.sh SS"
+
+[[hooks]]
+name = "b4-huge-pre-agent"
+type = "pre_agent"
+command = "/tmp/vibe-spike/b4/huge_context.sh PA"

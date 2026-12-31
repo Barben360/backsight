@@ -194,11 +194,22 @@ func pauseStart(st session.State, pause bool, at time.Time) time.Time {
 // noShellSession says why pause found no session in this shell, and what
 // to do. Claude Code started from a Codex shell inherits CODEX_SESSION_ID,
 // which is not this shell's session: without Claude Code's own (backsight
-// not wired there), the Codex one is only taken when named.
+// not wired there), the Codex one is only taken when named. A Mistral Vibe
+// shell sets no session variable at all — its constant VIBE_SESSION=1
+// marker carries no id (0104 D4) — so the message says so and names where
+// the id is found: `backsight why --json` always carries the session field
+// (its text output omits the id when the session injected nothing, and in
+// a shell that named none it falls back to the latest session — the
+// message says both; making the text output always lead with the id is a
+// shared change, pending author sign-off, 0104's block-7 notes).
 func noShellSession(getenv func(string) string) string {
 	if getenv("CLAUDE_CODE_SESSION_ID") != "" && session.ValidID(getenv("CODEX_SESSION_ID")) {
 		return "no session: this shell runs in Claude Code, which named no backsight session (is backsight wired in Claude Code?); " +
 			"to pause the Codex session Claude Code was started from, give --session " + getenv("CODEX_SESSION_ID")
 	}
-	return "no session: run it inside a Claude Code or Codex session (backsight's pause skill), or give --session <id>"
+	if getenv("VIBE_SESSION") == "1" {
+		return "no session: this shell runs in Mistral Vibe, which sets no session variable; " +
+			"give --session <id> — `backsight why --json` prints it (field \"session\", the latest session's when the shell named none)"
+	}
+	return "no session: run it inside a Claude Code, Codex or Mistral Vibe session (backsight's pause skill), or give --session <id>"
 }

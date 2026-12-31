@@ -11,15 +11,15 @@
 [![Platforms: Linux, Windows and macOS (new)](https://img.shields.io/badge/platforms-Linux%2C%20Windows%20and%20macOS%20%28new%29-blue)](docs/compatibility.md)
 [![Hindsight 1.3.1](https://img.shields.io/badge/Hindsight-1.3.1-blue)](docs/compatibility.md)
 
-Long-term memory for [Claude Code](https://code.claude.com/docs/en/overview) and [Codex](https://developers.openai.com/codex), on a [Hindsight](https://github.com/vectorize-io/hindsight) server you run yourself.
+Long-term memory for [Claude Code](https://code.claude.com/docs/en/overview), [Codex](https://developers.openai.com/codex) and [Mistral Vibe](https://pypi.org/project/mistral-vibe/), on a [Hindsight](https://github.com/vectorize-io/hindsight) server you run yourself.
 
-- **What**: one Go binary that installs a memory server on your machine, in [Docker](https://www.docker.com/) or natively without it (the default on Windows), wires it into Claude Code, Codex or both, and keeps it running.
-- **Why**: coding agents forget everything between sessions. With backsight, Claude Code and Codex remember what you decided, fixed and learned, across all your projects, and recall it when it matters. Use both, and they share one memory.
+- **What**: one Go binary that installs a memory server on your machine, in [Docker](https://www.docker.com/) or natively without it (the default on Windows), wires it into Claude Code, Codex, Mistral Vibe or any combination, and keeps it running.
+- **Why**: coding agents forget everything between sessions. With backsight, Claude Code, Codex and Mistral Vibe remember what you decided, fixed and learned, across all your projects, and recall it when it matters. Use several, and they share one memory.
 - **Cost**: searching the memory is local and free. Only turning sessions into memories uses an LLM: a few cents per session, paid to the provider you choose ([below](#what-it-costs)).
 
 > A *backsight* is the surveying reading taken back on a known point before moving forward.
 
-backsight is an independent project, not affiliated with or endorsed by Anthropic, OpenAI or Vectorize.
+backsight is an independent project, not affiliated with or endorsed by Anthropic, OpenAI, Vectorize or Mistral AI.
 
 ## Quick install
 
@@ -58,7 +58,7 @@ You need an API key for the LLM that extracts memories, or [Ollama](https://olla
 
 - **Remembers your sessions.** When a session ends, its text is redacted and sent to your server, which extracts durable facts: decisions, fixes, conventions, pitfalls.
 - **Recalls at the right moment.** Each session starts with a briefing on the current project. Each prompt brings the few most relevant memories into the agent's context, and the agent searches the memory before answering factual questions. Every search runs on your machine, with no LLM call.
-- **Works in Claude Code and Codex.** The same memory, hooks, tools and skills in both tools: what you settle in one is recalled in the other, on one PC or across your PCs.
+- **Works in Claude Code, Codex and Mistral Vibe.** The same memory, hooks, tools and skills in all three tools: what you settle in one is recalled in the others, on one PC or across your PCs.
 - **Stays yours.** The server runs on your machine, on `127.0.0.1`, or on another of your machines that your other PCs also use. You choose which LLM extracts the memories, and can pause or exclude anything.
 - **Looks after itself.** Daily encrypted backups, signed updates that roll back on failure, and `backsight doctor` to say what is wrong and how to fix it.
 
@@ -76,7 +76,7 @@ Coding agents can be given a memory in several ways. Compared on 2026-11-12 from
 | [claude-mem](https://github.com/thedotmack/claude-mem) | Automatically: hooks and an LLM observer | Keyword (SQLite FTS5), optional semantic (Chroma) | No merging or contradiction handling documented | Recent observations at session start, search on demand | No (SQLite) |
 | backsight, on Hindsight | Automatically: the server extracts facts when a session ends | By meaning, by keyword, through linked entities and by date, then reranked and adjusted by what helped before | Continuously: duplicates merged, contradictions kept as history, facts retired with their sources | A briefing at session start, up to 3 memories per prompt (5 when confidently relevant, a long one shortened to a headline), search on demand | A copy, with `backsight export` (PostgreSQL) |
 
-What sets backsight apart: memory you never have to write, found by meaning (searching "authentication" finds the note about an "expired token"), shared across all your projects and between Claude Code and Codex, and a [record of which memories helped](#how-memory-learns-what-helps) that shapes the next recall. Its defaults come from measuring what recall brought up on real sessions.
+What sets backsight apart: memory you never have to write, found by meaning (searching "authentication" finds the note about an "expired token"), shared across all your projects and between Claude Code, Codex and Mistral Vibe, and a [record of which memories helped](#how-memory-learns-what-helps) that shapes the next recall. Its defaults come from measuring what recall brought up on real sessions.
 
 Where it is behind:
 
@@ -92,34 +92,34 @@ Which to pick:
 
 - **A few rules for one repo that rarely change:** `CLAUDE.md` or `AGENTS.md` is enough.
 - **Curated project knowledge your team reviews in git:** an OKF bundle.
-- **Memory that builds itself from your sessions, across many projects and both agents:** backsight. It doesn't replace your `CLAUDE.md` or `AGENTS.md`; it adds to them.
+- **Memory that builds itself from your sessions, across many projects and all three agents:** backsight. It doesn't replace your `CLAUDE.md` or `AGENTS.md`; it adds to them.
 
 ## What your coding agent gets
 
-Setup wires Claude Code, Codex or both (it asks when it finds Codex). For Claude Code it installs a plugin, `backsight`; for Codex, two plugins, `backsight@backsight` (the memory tools and the skills) and `backsight-hooks@backsight` (the hooks alone). The binary generates all three from one source, so both tools get the same things:
+Setup wires Claude Code, Codex, Mistral Vibe or any combination (it asks which tools to wire when it finds them). For Claude Code it installs a plugin, `backsight`; for Codex, two plugins, `backsight@backsight` (the memory tools and the skills) and `backsight-hooks@backsight` (the hooks alone); for Vibe, one generated plugin directory (Vibe has no plugin command, it scans for one). The binary generates them all from one source, so every tool gets the same things:
 
-| Kind | Claude Code | Codex | What it brings |
-|---|---|---|---|
-| Hook | `SessionStart` | `SessionStart` | The memory guide (read a linked issue first, answer in your language, never ask you for a key), the project's briefing, the status line. After `/clear`, a resume or a fork: the guide again; after a compaction: the guide, and the briefing again only if the server rewrote it. Codex runs it with your first prompt. |
-| Hook | `UserPromptSubmit` | `UserPromptSubmit` | Up to 3 relevant memories added to the prompt, 5 when the extra ones are confidently relevant, a long one shortened to a headline Claude can open with `memory_read`; plus a reminder, a nudge to search, or a save prompt when one fits. |
-| Hook | `PreToolUse` (`AskUserQuestion`) | `PreToolUse` (`request_user_input`) | The question gate: the agent searches the memory before asking you something it may already know. Codex 0.167.0 offers its question tool in Plan mode only. |
-| Hook | `PostToolUse` (memory tools) | `PostToolUse` (memory tools) | Notes that memory was searched, for the gate and the nudge; records which memories were shown and which the agent credited. |
-| Hook | `PostToolUseFailure` | — | Off by default: when a tool call fails, the pitfalls memory knows about that failure. Codex reports no failed tool call to hooks. |
-| Hook | `SubagentStart`, `SubagentStop` | `SubagentStart`, `SubagentStop` | A short memory guide and the top of the briefing for each subagent; its final report kept as a note; the same end-of-turn check as `Stop`. |
-| Hook | `Stop`, `SessionEnd` | `Stop`, `SessionEnd` | Marks the end of each reply (for the save detector); when memories were shown and the agent has not said which it used, asks it once to call `memory_credit`; sends the session to your server when it ends. |
-| MCP tool | `memory_search` | `memory_search` | Search the memory with 1 to 4 short queries, local and free. |
-| MCP tool | `memory_read` | `memory_read` | One memory with the facts it was built from. |
-| MCP tool | `memory_store` | `memory_store` | Store one durable fact, redacted, and see the closest memory when it is very similar. |
-| MCP tool | `memory_credit` | `memory_credit` | Name the memories shown this session that informed the answer, or that the session itself confirmed, or none (returns the citation line to print), or report one wrong or outdated: it is retired, never deleted. |
-| Skill | `/backsight:remember` | `$backsight:remember` | Store a fact you give it. |
-| Skill | `/backsight:pause` | `$backsight:pause` | Stop or resume recording, for the session or the project. |
-| Skill | `/backsight:memory-retro` | `$backsight:memory-retro` | End-of-project retrospective: decisions, pitfalls, lessons into memory (rules into `CLAUDE.md` or `AGENTS.md`), corrections for stale ones. |
-| Skill | `/backsight:memory` | `$backsight:memory` | The memory from the command line, when the MCP tools are missing or failing. |
-| Skill | `/backsight:doctor` | `$backsight:doctor` | Diagnose and fix backsight, and draft a bug report you confirm. |
-| Skill | `/backsight:update` | `$backsight:update` | Install a newer release from the session, once you approve its plan. |
-| No prompt for the memory tools | A permission rule | The tools' own declarations | The agent calls the four memory tools without asking you each time. |
+| Kind | Claude Code | Codex | Mistral Vibe | What it brings |
+|---|---|---|---|---|
+| Hook | `SessionStart` | `SessionStart` | `session_start` | The memory guide (read a linked issue first, answer in your language, never ask you for a key), the project's briefing, the status line. After `/clear`, a resume or a fork: the guide again; after a compaction: the guide, and the briefing again only if the server rewrote it. Codex runs it with your first prompt; Vibe's row covers startup, resume, clear and fork. |
+| Hook | `UserPromptSubmit` | `UserPromptSubmit` | `pre_agent` | Up to 3 relevant memories added to the prompt, 5 when the extra ones are confidently relevant, a long one shortened to a headline Claude can open with `memory_read`; plus a reminder, a nudge to search, or a save prompt when one fits. |
+| Hook | `PreToolUse` (`AskUserQuestion`) | `PreToolUse` (`request_user_input`) | `pre_tool` (`ui.ask_user_question`) | The question gate: the agent searches the memory before asking you something it may already know. Codex 0.167.0 offers its question tool in Plan mode only; Vibe's is disabled by default in the local runtime, so the gate may never fire there. |
+| Hook | `PostToolUse` (memory tools) | `PostToolUse` (memory tools) | `post_tool` | Notes that memory was searched, for the gate and the nudge; records which memories were shown and which the agent credited. |
+| Hook | `PostToolUseFailure` | — | `post_tool` (failed call) | Off by default: when a tool call fails, the pitfalls memory knows about that failure. Codex reports no failed tool call to hooks; Vibe reports one in the payload, but its wired row matches only backsight's own tools, which the handler skips — no pitfall is looked up there yet. |
+| Hook | `SubagentStart`, `SubagentStop` | `SubagentStart`, `SubagentStop` | `pre_agent` / `post_agent` (subagent) | A short memory guide and the top of the briefing for each subagent; its final report kept as a note; the same end-of-turn check as `Stop` (on Vibe: the guide and briefing top only — the report note and the check are not built yet). |
+| Hook | `Stop`, `SessionEnd` | `Stop`, `SessionEnd` | `post_agent`, `session_end` | Marks the end of each reply (for the save detector); when memories were shown and the agent has not said which it used, asks it once to call `memory_credit`; sends the session to your server when it ends. |
+| MCP tool | `memory_search` | `memory_search` | `mcp_backsight.memory_search` | Search the memory with 1 to 4 short queries, local and free. |
+| MCP tool | `memory_read` | `memory_read` | `mcp_backsight.memory_read` | One memory with the facts it was built from. |
+| MCP tool | `memory_store` | `memory_store` | `mcp_backsight.memory_store` | Store one durable fact, redacted, and see the closest memory when it is very similar. |
+| MCP tool | `memory_credit` | `memory_credit` | `mcp_backsight.memory_credit` | Name the memories shown this session that informed the answer, or that the session itself confirmed, or none (returns the citation line to print), or report one wrong or outdated: it is retired, never deleted. |
+| Skill | `/backsight:remember` | `$backsight:remember` | `/backsight:remember` | Store a fact you give it. |
+| Skill | `/backsight:pause` | `$backsight:pause` | `/backsight:pause` | Stop or resume recording, for the session or the project. |
+| Skill | `/backsight:memory-retro` | `$backsight:memory-retro` | `/backsight:memory-retro` | End-of-project retrospective: decisions, pitfalls, lessons into memory (rules into `CLAUDE.md` or `AGENTS.md`), corrections for stale ones. |
+| Skill | `/backsight:memory` | `$backsight:memory` | `/backsight:memory` | The memory from the command line, when the MCP tools are missing or failing. |
+| Skill | `/backsight:doctor` | `$backsight:doctor` | `/backsight:doctor` | Diagnose and fix backsight, and draft a bug report you confirm. |
+| Skill | `/backsight:update` | `$backsight:update` | `/backsight:update` | Install a newer release from the session, once you approve its plan. |
+| No prompt for the memory tools | A permission rule | The tools' own declarations | Four `config.toml` keys | The agent calls the four memory tools without asking you each time. Vibe honors no MCP annotations: setup writes four `[tools.backsight_*]` keys into its `config.toml`. |
 
-Each hook's time limit and exact behaviour: [how-it-works.md](docs/how-it-works.md#hooks). In Codex, the memory server is named `backsight`, so its tools are `mcp__backsight__memory_search` and so on; you trust the hooks once in Codex's review, and its sandbox may ask you to approve a skill's `backsight` command. Everything that differs: [docs/codex.md](docs/codex.md).
+Each hook's time limit and exact behaviour: [how-it-works.md](docs/how-it-works.md#hooks). In Codex, the memory server is named `backsight`, so its tools are `mcp__backsight__memory_search` and so on; you trust the hooks once in Codex's review, and its sandbox may ask you to approve a skill's `backsight` command. In Vibe the tools are `mcp_backsight.memory_search` and so on, exposed to the model inside its `run_typescript` tool; it asks no hook trust review, and its headless sessions are recorded where `codex exec` is not. Everything that differs: [docs/codex.md](docs/codex.md), [docs/vibe.md](docs/vibe.md).
 
 ## How it works
 
@@ -128,7 +128,7 @@ A session and the memory, step by step. The green part runs on your machines and
 ```mermaid
 sequenceDiagram
     actor You
-    participant CC as Claude Code or Codex
+    participant CC as Claude Code, Codex or Mistral Vibe
     participant BS as backsight
     participant HS as Hindsight server (yours)
     participant LLM as LLM provider
@@ -210,7 +210,7 @@ How these figures are made, so you can redo them for your use:
 
 Long sessions cost more, short ones less. Importing your past sessions (backfill) is a one-off at about the same price per session: setup shows its estimate and a spending cap before you accept. `backsight stats` shows the tokens actually spent, and their cost once the model's price is known ([configuration.md](docs/configuration.md#llm-the-model-that-extracts-memories)).
 
-Your Claude Code or Codex usage does not change, except that memories take a little of the agent's context: at most 3,000 to 4,000 tokens per session ([how-it-works.md](docs/how-it-works.md#time-and-context-it-costs)).
+Your Claude Code, Codex or Mistral Vibe usage does not change, except that memories take a little of the agent's context: at most 3,000 to 4,000 tokens per session ([how-it-works.md](docs/how-it-works.md#time-and-context-it-costs)).
 
 ## Before you start
 
@@ -221,7 +221,7 @@ You need:
    - install Docker Engine for your distribution: [docs.docker.com/engine/install](https://docs.docker.com/engine/install/);
    - add yourself to the `docker` group, then log out and back in: `sudo usermod -aG docker $USER` ([details](https://docs.docker.com/engine/install/linux-postinstall/)). Members of this group have root-level access to the machine; [rootless Docker](https://docs.docker.com/engine/security/rootless/) avoids that and works too;
    - check: `docker compose version` prints a version 2, without `sudo`.
-3. **Claude Code** 2.1.309 or newer, with `claude` on your PATH: [install Claude Code](https://code.claude.com/docs/en/setup). Or **Codex** 0.167.0 or newer, with `codex` on your PATH, or both ([Codex](docs/codex.md)).
+3. **Claude Code** 2.1.309 or newer, with `claude` on your PATH: [install Claude Code](https://code.claude.com/docs/en/setup). Or **Codex** 0.167.0 or newer, with `codex` on your PATH, or **Mistral Vibe** 3.2.9 or newer (3.2.10 or newer on Windows), with `vibe` on your PATH (`pip install mistral-vibe`), or any combination ([Codex](docs/codex.md), [Mistral Vibe](docs/vibe.md); on Windows Vibe also requires discoverable Git Bash).
 4. **An API key for the LLM that extracts memories**, from a pay-as-you-go account (a Claude subscription is not one):
    - DeepSeek: [platform.deepseek.com/api_keys](https://platform.deepseek.com/api_keys), then top up a few dollars. DeepSeek stores data in the People's Republic of China: read [privacy.md](docs/privacy.md#your-llm-provider) first;
    - Anthropic: [platform.claude.com/settings/keys](https://platform.claude.com/settings/keys);
@@ -241,9 +241,9 @@ The commands are in [Quick install](#quick-install), as is the prompt that lets 
    backsight setup
    ```
 
-   Setup checks the machine, asks a few questions (which tools to wire, when Codex is installed; the LLM provider; how long Claude Code keeps transcripts; backups; importing past sessions; importing a folder of notes; and, with Codex, whether to turn off Codex's own memories and import them), shows its plan and asks for your consent. It then asks for your provider key at a hidden prompt: keys are never passed as arguments. The first run downloads the server: several minutes on a home connection. If setup stops, fix what it says and run `backsight setup --resume`; [troubleshooting.md](docs/troubleshooting.md#setup-stopped) covers the usual causes.
+   Setup checks the machine, asks a few questions (which tools to wire, when Codex or Vibe is installed; the LLM provider; how long Claude Code keeps transcripts; backups; importing past sessions; importing a folder of notes; and, with Codex, whether to turn off Codex's own memories and import them), shows its plan and asks for your consent. It then asks for your provider key at a hidden prompt: keys are never passed as arguments. The first run downloads the server: several minutes on a home connection. If setup stops, fix what it says and run `backsight setup --resume`; [troubleshooting.md](docs/troubleshooting.md#setup-stopped) covers the usual causes.
 
-3. Restart Claude Code (or run `/reload-plugins` in it). For Codex: restart it, then trust backsight's hooks in the review it shows at start ([Codex](docs/codex.md#trust-the-hooks)).
+3. Restart Claude Code (or run `/reload-plugins` in it). For Codex: restart it, then trust backsight's hooks in the review it shows at start ([Codex](docs/codex.md#trust-the-hooks)). For Vibe: restart it — sessions pin the plugin set they started with, and Vibe asks no hook trust review ([Mistral Vibe](docs/vibe.md)).
 
 4. Another PC: install the binary the same way, then `backsight connect --token-file <file>` with the connection token the first PC hands out (`backsight server expose --private <ip> --out <file>` there, then `backsight server token --out <file>` for each new token). Carry the file yourself, never through a chat. See [several PCs](docs/several-pcs.md).
 
@@ -251,7 +251,7 @@ Every detail: [docs/install.md](docs/install.md).
 
 ## Check it works
 
-1. `backsight verify` runs every hook and the memory tools as Claude Code does, then stores and recalls a test memory; `backsight verify --codex` does the same as Codex does. Setup already ran the one for each tool it wired. No line should say `fail`.
+1. `backsight verify` runs every hook and the memory tools as Claude Code does, then stores and recalls a test memory; `backsight verify --codex` does the same as Codex does, and `backsight verify --vibe` as Mistral Vibe does. Setup already ran the one for each tool it wired. No line should say `fail`.
 2. Start a Claude Code session in one of your projects. Its first line is `🧠 backsight · 🗂️ <project>`; the very first session also shows `👋 Memory is on`, with where sessions go. In Codex, these lines come with your first prompt.
 3. `backsight doctor` checks the whole install. Right after setup, a warning that there is no backup yet is expected: the first one runs tonight, or now with `backsight backup create`.
 4. Work as usual. Once your first session has ended (or sat idle for 30 minutes) and a few minutes more have passed, `backsight verify --live` confirms it reached the server and became memories, and `backsight search "<a topic of that session>"` finds them.
@@ -268,10 +268,11 @@ Memory files from another tool ([LifeOS](https://github.com/danielmiessler/LifeO
 
 | To | Run | What stays |
 |---|---|---|
-| Stop recording this session | `/backsight:pause` in Claude Code (`/backsight:pause resume` to go on), `$backsight:pause` in Codex | Recall keeps working. |
+| Stop recording this session | `/backsight:pause` in Claude Code (`/backsight:pause resume` to go on), `$backsight:pause` in Codex, `/backsight:pause` in Mistral Vibe | Recall keeps working. |
 | Never record a project | `backsight pause --project` in its directory | Recall keeps working there. |
-| Remove backsight from Codex only | `backsight client uninstall --codex` | Claude Code's wiring, your memory. |
-| Undo setup | `backsight setup --undo` | backsight, your config and your memory; Claude Code and Codex are as before. |
+| Remove backsight from Codex only | `backsight client uninstall --codex` | Claude Code's and Vibe's wiring, your memory. |
+| Remove backsight from Mistral Vibe only | `backsight client uninstall --vibe` | Claude Code's and Codex's wiring, your memory. |
+| Undo setup | `backsight setup --undo` | backsight, your config and your memory; Claude Code, Codex and Vibe are as before. |
 | Remove backsight | `backsight uninstall` | Your memory server and backups. |
 | Remove everything | `backsight uninstall --delete-data --purge-local` | Your backups, and the Docker images ([uninstall.md](docs/uninstall.md)). |
 
@@ -309,7 +310,7 @@ Details, with each provider's terms and where it keeps data: [docs/privacy.md](d
 
 ## Daily use
 
-You mostly use Claude Code or Codex as before. Commands you may need:
+You mostly use Claude Code, Codex or Mistral Vibe as before. Commands you may need:
 
 | Command | Use |
 |---|---|
@@ -340,6 +341,7 @@ You mostly use Claude Code or Codex as before. Commands you may need:
 | [native runtime](docs/native-runtime.md) | The server without Docker: what it is, what it lacks, how to switch. |
 | [daily use](docs/daily-use.md) | Sessions, projects, skills, searching, storing, forgetting. |
 | [Codex](docs/codex.md) | backsight in Codex: install, trusting the hooks, approvals, the sandbox, Codex's own memories, what differs from Claude Code. |
+| [Mistral Vibe](docs/vibe.md) | backsight in Mistral Vibe: install, approvals, the skills, what is recorded, headless sessions, what differs, checking, updates, uninstall. |
 | [import](docs/import.md) | Importing a folder of notes or another tool's memory files, with a LifeOS recipe. |
 | [export](docs/export.md) | Writing the memory as Markdown files you can read and compare. |
 | [harnesses](docs/harnesses.md) | Running Claude Code from another program: keeping its sessions out, the files to deny its agents, the transcript retention hazard, reading the memory (`backsight recall`, a read-only memory server), a task's digest. |
@@ -358,9 +360,9 @@ You mostly use Claude Code or Codex as before. Commands you may need:
 
 ## Status
 
-backsight is stable from v1.0.0: a one-person project, used daily by its author. Linux is the main tested platform. Windows 11 x86_64 is new: CI runs its tests and a full native install, store, backup, restore and uninstall on every pull request that changes more than documentation. Codex support is new in v1.2.0: CI drives a real Codex through setup, hook trust, a session, recall, credit, update and uninstall against a scripted model on every such pull request, and a test bench shares one memory between Claude Code on one PC and Codex on another; daily use with a real model is still young. Each release pins one Hindsight version, listed in [docs/compatibility.md](docs/compatibility.md).
+backsight is stable from v1.0.0: a one-person project, used daily by its author. Linux is the main tested platform. Windows 11 x86_64 is new: CI runs its tests and a full native install, store, backup, restore and uninstall on every pull request that changes more than documentation. Codex support is new in v1.2.0: CI drives a real Codex through setup, hook trust, a session, recall, credit, update and uninstall against a scripted model on every such pull request, and a test bench shares one memory between Claude Code on one PC and Codex on another; daily use with a real model is still young. Mistral Vibe support is new in this source tree, not yet in a release: CI drives a real Vibe through setup, a session, recall, credit, update and uninstall against a scripted model on every such pull request (the `vibe-chain` job, `scripts/vibe/`); daily use with a real model is still young. Each release pins one Hindsight version, listed in [docs/compatibility.md](docs/compatibility.md).
 
-Found a problem? Ask your agent: `/backsight:doctor` in Claude Code, `$backsight:doctor` in Codex. It diagnoses, fixes with your OK, and drafts the issue it files only once you confirm. Or run `backsight report` yourself: it prints a redacted diagnostic and a link to file a GitHub issue, and sends nothing itself. For a security problem, see [SECURITY.md](SECURITY.md).
+Found a problem? Ask your agent: `/backsight:doctor` in Claude Code, `$backsight:doctor` in Codex, `/backsight:doctor` in Mistral Vibe. It diagnoses, fixes with your OK, and drafts the issue it files only once you confirm. Or run `backsight report` yourself: it prints a redacted diagnostic and a link to file a GitHub issue, and sends nothing itself. For a security problem, see [SECURITY.md](SECURITY.md).
 
 Contributing: [CONTRIBUTING.md](CONTRIBUTING.md).
 

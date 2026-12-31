@@ -9,7 +9,8 @@ import (
 
 // Each coding tool names backsight's skills its own way.
 func TestSkillRefPerClient(t *testing.T) {
-	for client, want := range map[string]string{"": "/backsight:pause", harnessid.ClaudeCode: "/backsight:pause", harnessid.Codex: "$backsight:pause"} {
+	for client, want := range map[string]string{"": "/backsight:pause", harnessid.ClaudeCode: "/backsight:pause", harnessid.Codex: "$backsight:pause",
+		harnessid.Vibe: "/backsight:pause"} { // the plugin namespace, 0104 D9
 		if got := SkillRef(client, "pause"); got != want {
 			t.Errorf("SkillRef(%q) = %q, want %q", client, got, want)
 		}
@@ -36,10 +37,59 @@ func TestSessionLinesPerClient(t *testing.T) {
 		"update": {UpdateLineFor(harnessid.Codex, "0.1.0", "0.3.0", 3),
 			"⬆️ backsight 0.1.0 → 0.3.0 (3 newer) · update here: `$backsight:update` · or in a terminal: `backsight update apply`"},
 		"drift": {DriftLineFor(harnessid.Codex, "shim /x missing"), "⚠️ Codex wiring drifted (shim /x missing) · run `backsight client install --codex`"},
+		"vibe notice": {FirstSessionNoticeFor(harnessid.Vibe, "http://srv:8888", "mistral"),
+			"👋 Memory is on: this session is stored on http://srv:8888 and processed by mistral; `/backsight:pause` stops it for this session, `/backsight:pause project` for this project."},
+		"vibe update": {UpdateLineFor(harnessid.Vibe, "0.1.0", "0.3.0", 3),
+			"⬆️ backsight 0.1.0 → 0.3.0 (3 newer) · update here: `/backsight:update` · or in a terminal: `backsight update apply`"},
+		"vibe drift": {DriftLineFor(harnessid.Vibe, "shim /x missing"), "⚠️ Mistral Vibe wiring drifted (shim /x missing) · run `backsight client install --vibe`"},
 	}
 	for name, c := range cases {
 		if c.got != c.want {
 			t.Errorf("Codex %s line\n got %q\nwant %q", name, c.got, c.want)
+		}
+	}
+}
+
+// Codex's skills are Claude Code's, by name, description and order, with
+// Codex's words: no argument hint, no allowed tools, none of Claude Code's
+// syntax.
+// Vibe's skills are Claude Code's six, by name, description and order,
+// with Vibe's words: no argument hint, no allowed tools (the wheel parses
+// them but never enforces them), none of Claude Code's or Codex's syntax
+// or names — the ref string is /backsight:<name> in both Claude Code and
+// Vibe (its plugin namespace), so the descriptions are byte-identical.
+func TestVibeSkillsMirrorClaudes(t *testing.T) {
+	claude, vibe := Skills("/s"), SkillsFor(harnessid.Vibe, "/s")
+	if len(claude) != len(vibe) {
+		t.Fatalf("%d Vibe skills, %d Claude Code's", len(vibe), len(claude))
+	}
+	for i, v := range vibe {
+		cl := claude[i]
+		if v.Name != cl.Name || v.Description != cl.Description {
+			t.Errorf("skill %d: %q %q, Claude Code's %q %q", i, v.Name, v.Description, cl.Name, cl.Description)
+		}
+		if v.ArgumentHint != "" || v.AllowedTools != "" {
+			t.Errorf("%s: argument hint %q, allowed tools %q", v.Name, v.ArgumentHint, v.AllowedTools)
+		}
+		for _, foreign := range []string{"$ARGUMENTS", "!`", "/reload-plugins", "CLAUDE.md", ".claude/", "Claude", "$backsight:", "Codex", "sandbox"} {
+			if strings.Contains(v.Body, foreign) {
+				t.Errorf("%s holds a foreign %q:\n%s", v.Name, foreign, v.Body)
+			}
+		}
+	}
+	// Vibe's own words where they differ from Codex's.
+	byName := map[string]string{}
+	for _, v := range vibe {
+		byName[v.Name] = v.Body
+	}
+	for name, want := range map[string]string{
+		"memory-retro": "AGENTS.md in Mistral Vibe's home (~/.vibe by default)",
+		"update":       "restart Mistral Vibe",
+		"pause":        "only when the user asked for it in their own words",
+		"doctor":       "ask before running each one",
+	} {
+		if !strings.Contains(byName[name], want) {
+			t.Errorf("%s lacks %q:\n%s", name, want, byName[name])
 		}
 	}
 }

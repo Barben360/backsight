@@ -26,6 +26,10 @@ func TestClientsTableIsRead(t *testing.T) {
 	if _, err := Load(write(t, "[clients.codex]\n"), dirs, "/home/u"); err != nil {
 		t.Errorf("an empty [clients.codex] is refused: %v", err)
 	}
+	// Vibe has a table too, with no key yet (0104 D1).
+	if _, err := Load(write(t, "[clients.vibe]\n"), dirs, "/home/u"); err != nil {
+		t.Errorf("an empty [clients.vibe] is refused: %v", err)
+	}
 }
 
 func TestClientsTableRefusals(t *testing.T) {
@@ -36,6 +40,7 @@ func TestClientsTableRefusals(t *testing.T) {
 		"[client]\nretention_days = \"long\"\n":                                       "retention_days",
 		"[client]\ncodex = 1\n":                                                       "unknown keys: client.codex",
 		"[clients.codex]\nretention_days = 1\n":                                       "unknown keys: clients.codex.retention_days",
+		"[clients.vibe]\nretention_days = 1\n":                                        "unknown keys: clients.vibe.retention_days",
 		"[clients.cursor]\n":                                                          "unknown keys: clients.cursor",
 	} {
 		_, err := Load(write(t, body), dirs, "/home/u")

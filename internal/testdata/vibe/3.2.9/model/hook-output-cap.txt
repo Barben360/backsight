@@ -1,0 +1,82 @@
+Injected-text cap measurement, block 4 (0104's open point: "Vibe's spill/cut
+behavior was not measured"). All runs on vibe 3.2.9, fake provider, user
+hooks.toml answering additional_context; runs listed in runs.json (b4-*).
+
+What Vibe does with an oversized hook answer, measured bottom-up:
+
+1. b4-huge: two hooks (session_start + pre_agent) each answering 200 KB
+   (2000 numbered 100-char lines). The user message reaches the model at
+   404,037 chars with ALL 4,000 markers verbatim, in the order prompt ->
+   pre_agent context -> session_start context. No cut, no spill to a file,
+   no compaction. (Codex, for contrast, spills past ~10,000 bytes.)
+
+2. b4-n9800: one hook answering 999,650 bytes of stdout JSON (the script's
+   stdout is 102*N + 50 bytes: 100-char lines, newlines escaped to \n in
+   the JSON, plus the 52-byte answer wrapper), just under
+   Vibe's 1,000,000-byte hook-stdout cap (_MAX_HOOK_OUTPUT_BYTES,
+   mistralai_vibe_local_harness/vibe/_hook_process.py:20;
+   vibe/app_server/_hook_process.py:24). The hook layer accepts the answer,
+   but the ~1 MB user message exceeds the context budget, so Harness Core
+   AUTO-COMPACTS before the first real request: request 0 is the
+   compaction summarizer ("You are a dedicated conversation summarizer...")
+   reading a <conversation_transcript> wrapper of 942,345 chars with the
+   middle elided (one gap, markers 4661->5139, no cut marker at the
+   junction); request 1, the real one, carries only the compaction notice,
+   the raw prompt and a lossy <compaction_summary>. The session journal
+   records {"kind":"compaction","message":"Context compacted",
+   "details":{"trigger":"automatic"}}. The injected text is destroyed.
+   Compaction module: vibe/app_server/_conversation_summary.py
+   (_CHARS_PER_TOKEN=4, _TRANSCRIPT_SHARE=0.75, threshold from the model's
+   auto_compact_threshold / context_window, decided Core-side).
+
+3. b4-n9900 (1,009,850 bytes), b4-n10000 (1,020,050), b4-n10400
+   (1,060,850), b4-hugexl (1.2 MB): at or over
+   1,000,000 bytes of hook stdout, _read_capped (_hook_process.py:83-93)
+   TRUNCATES the answer, the JSON stops parsing, the hook fails and Vibe
+   fails open: the additional_context is dropped silently (user message =
+   the prompt alone, stderr empty).
+
+Consequence, ruled into EncodeHook: every injected text is cut to
+VibeTextMax = 100,000 bytes (internal/harness/vibe_hooks.go), a 10x margin
+under the hard drop and far under any real context window, against
+backsight's own texts of at most ~1.6 KB (briefingChars=1200,
+briefingModelChars=1600, stopReasonChars=60). The cut mirrors Codex's
+fitCodex: last fitting line, then "\n…".
+
+Also measured in the same runs:
+
+- b4-sub (scenario spawn, tap hooks): a subagent's payloads and the
+  post_agent-per-assistant-message semantics; fixtures
+  hooks/pre_agent.subagent.json, hooks/post_agent.subagent.json,
+  hooks/pre_tool.spawn.json, model/agent-types.json. The child session
+  fires pre_agent/post_agent only (no session_start/session_end);
+  post_agent fires once per assistant TEXT message (a tool-call message
+  fires none), so one turn can see several; the parent receives the
+  child's completion as a user message "Runtime notification:
+  {\"id\":\"subagent:<child-session>:<agent>:<turn>:<status>\",...}"
+  merged with the child's final text.
+- b4-deny (post_agent answering {\"decision\":\"deny\",\"reason\":...}):
+  the rejected answer is neither printed nor re-sent, the reason is
+  injected as a user message and the turn continues; the per-turn retry
+  budget is 3 (_MAX_POST_AGENT_RETRIES,
+  mistralai_vibe_local_harness/vibe/_local_actions.py:498-500), past
+  which the completion is force-accepted. Fixture
+  model/post-agent-deny-retries.json (every request's non-system
+  messages); the run's stdout is "hello from the fake model (request 3)".
+- b4-ask (callfull:ui.ask_user_question): tools.ui is undefined in a
+  headless run's run_typescript sandbox ("Cannot read properties of
+  undefined (reading 'ask_user_question')") and the model's tool list
+  carries no question tool: the question tool is absent from the local
+  runtime by default (C15 §7), so the gate may never fire. The qualified
+  name ui.ask_user_question is _provided_tools.py's USER_QUESTION
+  (USER_QUESTION_GROUP = "ui").
+
+Reproduction (review round 1, finding 1): the committed scripts are
+parameterized — huge_context_n.sh <tag> <lines> with the per-rung variants
+hooks-hugen-9800/9900/10000/10400.toml — and were re-run as b4-n9800-r2,
+b4-n9900-r2 and b4-huge-r2 (runs.json): n9800-r2 reproduced the
+auto-compaction (2 requests, the real one carrying only the compaction
+notice), n9900-r2 the silent over-cap drop (1 request), and huge-r2 the
+verbatim landing (404,040-char user message — the 3-char delta from the
+original 404,037 is the run name inside the prompt — with all 4,000
+markers, first PA 000000, last SS 001999).

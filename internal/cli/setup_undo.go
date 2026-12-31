@@ -73,6 +73,13 @@ func runSetupUndo(ctx context.Context, f setupFlags, force bool) (undoResult, er
 	fail := func(name string, err error) (undoResult, error) {
 		add(undoAction{Name: name, Status: "failed", Detail: errMessage(err)})
 		save()
+		var foreign harness.ForeignPluginError
+		if errors.As(err, &foreign) {
+			// No rerun can finish while the directory is not backsight's:
+			// say what unblocks instead of offering one (review round 2,
+			// residual NIT — the same wording as the two uninstalls).
+			return res, &output.Error{Code: output.Partial, Message: name + ": " + errMessage(err) + "; remove that directory by hand, then rerun"}
+		}
 		return res, &output.Error{Code: output.Partial, Message: name + ": " + errMessage(err), Resume: "backsight setup --undo"}
 	}
 	var lost []string
@@ -239,6 +246,32 @@ func runSetupUndo(ctx context.Context, f setupFlags, force bool) (undoResult, er
 			continue
 		}
 		add(undoAction{Name: name, Status: "planned", Detail: codexRemovedDetail("")})
+	}
+
+	// Mistral Vibe, where setup added the plugin: it goes with the approval
+	// keys, which removeVibe takes out of config.toml surgically (no config
+	// run restores them — review round 1, MINOR 1).
+	for _, dir := range append([]string(nil), rec.Undo.VibeHomes...) {
+		name := "vibe " + dir
+		if !f.plan {
+			detail, warnings, err := removeVibe(ctx, d, home, dir, "setup --undo")
+			if err != nil {
+				return fail(name, err)
+			}
+			res.Kept = append(res.Kept, warnings...) // what is left for the user to remove by hand
+			// The state entry, its queued past sessions and the setup record
+			// go too: nothing of this home is read now. forgetVibeHome, not
+			// forgetVibe alone, which left this home's queued backfill
+			// sessions for the tick to read and send (deep-review finding 1;
+			// client uninstall --vibe and uninstall already purge them).
+			if err := forgetVibeHome(d, home, dir, "setup --undo", rec); err != nil {
+				return fail(name, err)
+			}
+			save()
+			add(undoAction{Name: name, Status: "done", Detail: vibeRemovedDetail(detail)})
+			continue
+		}
+		add(undoAction{Name: name, Status: "planned", Detail: vibeRemovedDetail("")})
 	}
 
 	if rec.Undo.ServerStarted {

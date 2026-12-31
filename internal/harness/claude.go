@@ -323,6 +323,11 @@ type claudeHookInput struct {
 	ToolUseID      string `json:"-"`
 	Model          string `json:"-"`
 	PermissionMode string `json:"-"`
+	// Vibe's fields, never read from Claude Code's events either.
+	ParentSessionID string `json:"-"`
+	AgentName       string `json:"-"`
+	ToolStatus      string `json:"-"`
+	InputKind       string `json:"-"`
 }
 
 func (Claude) DecodeHook(_ string, raw []byte) (HookInput, error) {
@@ -369,8 +374,8 @@ func (Claude) EncodeHook(o HookOutput) []byte {
 
 // MCPCallSession is CLAUDE_CODE_SESSION_ID, which Claude Code gives the
 // MCP servers it starts, one per session: the same for every call, whose
-// _meta it ignores.
-func (Claude) MCPCallSession(_ map[string]any, getenv func(string) string) string {
+// _meta and arguments it ignores.
+func (Claude) MCPCallSession(_, _ map[string]any, getenv func(string) string) string {
 	if getenv == nil {
 		return ""
 	}

@@ -1,0 +1,1 @@
+{"session_id": "f8574f40-a9f1-d5c9-ecef-8345474fe886", "transcript_path": "/tmp/vibe-spike/b3/home/logs/session/unified/f8574f40-a9f1-d5c9-ecef-8345474fe886", "cwd": "/tmp/vibe-spike/project", "parent_session_id": null, "hook_event_name": "pre_tool", "tool_name": "mcp_backsight.memory_search", "tool_call_id": "typescript:3:call_fake_ts:0:tool:0", "tool_input": {"query": "spike"}}

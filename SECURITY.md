@@ -1,6 +1,6 @@
 # Security policy
 
-backsight keeps a long-term memory of your Claude Code sessions on a Hindsight server you run. That memory can hold anything you discussed with Claude, so a flaw in backsight can expose it. This page says how to report one, what is supported, what backsight defends against, and how releases are signed.
+backsight keeps a long-term memory of your coding sessions — Claude Code, Codex and Mistral Vibe — on a Hindsight server you run. That memory can hold anything you discussed with your coding tool, so a flaw in backsight can expose it. This page says how to report one, what is supported, what backsight defends against, and how releases are signed. Note Vibe's trust model differs: Vibe has no hook trust review (its plugin's hooks run without one), and the `_backsight_session` argument that names each memory call's session is hook-injected on a best-effort basis, not a security boundary ([Mistral Vibe](docs/vibe.md#how-mistral-vibe-differs-from-claude-code)).
 
 ## Reporting a vulnerability
 

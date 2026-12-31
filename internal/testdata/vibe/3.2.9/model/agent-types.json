@@ -1,0 +1,6 @@
+[
+ {
+  "description": "Read-only subagent for codebase exploration",
+  "name": "explore"
+ }
+]

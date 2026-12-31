@@ -97,7 +97,7 @@ func TestCodexPartsOverHaveNoStubs(t *testing.T) {
 // The error a stub returns is one line, saying what is not there yet.
 func TestCodexStubErrorText(t *testing.T) {
 	err := notYet("detection")
-	if err.Error() != "codex detection: not available for Codex yet" || !notImplemented(err) {
+	if err.Error() != "codex detection: not implemented yet" || !notImplemented(err) {
 		t.Errorf("%q", err)
 	}
 }

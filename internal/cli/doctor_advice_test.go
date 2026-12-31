@@ -16,6 +16,10 @@ import (
 
 // Every backsight command doctor's checks name (a fix, a summary) exists:
 // the reattribution check once advised `jobs status`, which never did.
+//
+// pendingFlags (docs_commands_test.go) held client install's --vibe while
+// block 9 had not built it; the flag exists now, so the entry is gone and
+// the Vibe checks' fix texts are checked like any other.
 func TestDoctorNamesOnlyExistingCommands(t *testing.T) {
 	root := docsRoot()
 	files, err := filepath.Glob("../doctor/*.go")

@@ -46,6 +46,7 @@ const setupResume = "backsight setup --resume"
 const (
 	claudeRestartStep = "restart Claude Code (or run /reload-plugins) so it loads the backsight plugin"
 	codexRestartStep  = "restart Codex so it loads backsight's plugins"
+	vibeRestartStep   = "restart Mistral Vibe so it loads the backsight plugin"
 )
 
 type setupFlags struct {
@@ -56,6 +57,7 @@ type setupFlags struct {
 	reconfigure                  bool
 	configDir                    string
 	codexHome                    string // --codex-home: Codex's home
+	vibeHome                     string // --vibe-home: Mistral Vibe's home
 	role                         string // --role: the answer role
 	runtime                      string // --runtime: the answer runtime
 }
@@ -137,7 +139,8 @@ func newSetupCmd(e *env) *cobra.Command {
 	cmd.Flags().BoolVar(&f.force, "force", false, "with --undo: put the backup copies back over files edited since")
 	cmd.Flags().StringVar(&f.configDir, "config-dir", "", claudeCode.Texts().ProfileFlag)
 	cmd.Flags().StringVar(&f.codexHome, "codex-home", "", codexHomeFlag)
-	cmd.Flags().StringVar(&f.role, "role", "", "server: a host without a coding tool (Claude Code or Codex) that only holds the memory for your other PCs (default both: this PC runs one)")
+	cmd.Flags().StringVar(&f.vibeHome, "vibe-home", "", vibe.Texts().ProfileFlag)
+	cmd.Flags().StringVar(&f.role, "role", "", "server: a host without a coding tool (Claude Code, Codex or Mistral Vibe) that only holds the memory for your other PCs (default both: this PC runs one)")
 	cmd.Flags().StringVar(&f.runtime, "runtime", "", "native: run the server from PyPI instead of Docker, under two systemd user units (Linux x86_64) or a scheduled task (Windows x86_64, where it is the default); this PC only; default docker elsewhere")
 	return cmd
 }
@@ -216,11 +219,16 @@ type setupEnv struct {
 	// Code alone, as before Codex); claudeFound, the claude command answers;
 	// codexMemories, Codex's own memories are on. codexTrust is what the
 	// codex step leaves the user to do, codexAdded that it added a plugin.
+	// vibeDir is Mistral Vibe's home on the same terms (block 9), "" when
+	// the vibe command does not answer there. On Windows the wiring itself
+	// (client install --vibe) checks Git Bash is discoverable first.
 	codexDir      string
+	vibeDir       string
 	claudeFound   bool
 	codexMemories bool
 	codexTrust    string
 	codexAdded    bool
+	vibeAdded     bool
 }
 
 // setupGOOS and setupGOARCH are the machine setup chooses defaults for
@@ -304,6 +312,16 @@ func runSetup(ctx context.Context, e *env, f setupFlags) (setupResult, error) {
 	if err := s.detectCodex(ctx); err != nil {
 		return res, err
 	}
+	if err := s.detectVibe(ctx); err != nil {
+		return res, err
+	}
+	// The claude command answers or not, whatever tools are found: the
+	// tools question's found list reads it. Detected only once a tool is
+	// found, as before Vibe (a host with no coding tool runs no claude).
+	if s.codexDir != "" || s.vibeDir != "" {
+		_, err = claudeCode.Detect(ctx, harnessEnv(claudeCode, s.home, s.loc.Dir))
+		s.claudeFound = err == nil
+	}
 
 	interactive := !e.json && !f.nonInteractive && !f.plan && !f.questions && stdinIsTerminal() && stdoutIsTerminal()
 	if f.reconfigure {
@@ -346,12 +364,17 @@ func runSetup(ctx context.Context, e *env, f setupFlags) (setupResult, error) {
 	probes := preflightProbes(ctx, s, extra)
 	probes.SchedulerOff = extra["scheduler"] == "off"
 	probes.ServerOnly = extra["role"] == config.RoleServer
-	if claude, codexOn := setup.Tools(res.Answers); s.codexDir != "" {
+	if claude, codexOn, vibeOn := setup.Tools(res.Answers); s.codexDir != "" || s.vibeDir != "" {
 		probes.NoClaude = !claude
-		if codexOn {
+		if codexOn && s.codexDir != "" {
 			env := harnessEnv(codex, s.home, codexProfile(s.home, s.codexDir))
 			probes.Codex = func(ctx context.Context) (string, error) { return codex.Detect(ctx, env) }
 			probes.MinCodex = codex.MinVersion()
+		}
+		if vibeOn && s.vibeDir != "" {
+			env := harnessEnv(vibe, s.home, vibeProfile(s.home, s.vibeDir))
+			probes.Vibe = func(ctx context.Context) (string, error) { return vibe.Detect(ctx, env) }
+			probes.MinVibe = vibe.MinVersion()
 		}
 	}
 	if schedulerGOOS == "linux" && !s.schedulerSettled(extra) {
@@ -472,6 +495,9 @@ func (s *setupEnv) rerunWith(answer string) string {
 	if s.f.codexHome != "" {
 		parts = append(parts, "--codex-home", resumeWord(s.f.codexHome))
 	}
+	if s.f.vibeHome != "" {
+		parts = append(parts, "--vibe-home", resumeWord(s.f.vibeHome))
+	}
 	if s.f.role != "" {
 		parts = append(parts, "--role", resumeWord(s.f.role))
 	}
@@ -504,7 +530,8 @@ func (s *setupEnv) resolve(interactive bool) ([]setup.Question, map[string]strin
 		}
 	}
 	in := setup.Inputs{Config: s.cfg, Answers: s.answer, Saved: saved, Backfill: s.backfillEstimate, Import: s.importEstimate, ReferencePieces: s.refs, DefaultRuntime: defaultRuntime(),
-		Codex: s.codexDir != "", ClaudeFound: s.claudeFound, CodexMemories: s.codexMemories, CodexImport: s.codexImportFor(), RefreshPrice: s.refreshPrice}
+		Codex: s.codexDir != "", ClaudeFound: s.claudeFound, CodexMemories: s.codexMemories, CodexImport: s.codexImportFor(), RefreshPrice: s.refreshPrice,
+		Vibe: s.vibeDir != ""}
 	// --reconfigure: the questions the last run answered are asked again,
 	// their answers the defaults; the hidden answers (ports, project) stay.
 	prev := map[string]string{}
@@ -562,7 +589,8 @@ func (s *setupEnv) resolve(interactive bool) ([]setup.Question, map[string]strin
 		}
 		trial[next.ID] = v
 		if _, _, err := setup.Resolve(setup.Inputs{Config: s.cfg, Answers: trial, Saved: saved, ReferencePieces: s.refs, Import: s.importEstimate,
-			Codex: s.codexDir != "", ClaudeFound: s.claudeFound, CodexMemories: s.codexMemories, CodexImport: s.codexImportFor()}); errors.As(err, &ue) {
+			Codex: s.codexDir != "", ClaudeFound: s.claudeFound, CodexMemories: s.codexMemories, CodexImport: s.codexImportFor(),
+			Vibe: s.vibeDir != ""}); errors.As(err, &ue) {
 			fmt.Fprintln(s.e.stdout, "  "+ue.Msg)
 			continue
 		}
@@ -658,28 +686,26 @@ func estimateFlusher(d paths.Dirs, home string, cfg config.Config, since time.Ti
 }
 
 // backfillTools are the coding tools setup's backfill covers, given the
-// ones this run wires: Claude Code when picked, Codex when picked or
-// wired already (an earlier run, client install --codex). The estimate
-// and the step both read it, so the question counts what the step queues.
-func (s *setupEnv) backfillTools(claude, codexPicked bool) (bool, bool) {
-	if codexPicked {
-		return claude, true
+// ones this run wires: Claude Code when picked, Codex and Mistral Vibe
+// when picked or wired already (an earlier run, client install --codex or
+// --vibe). The estimate and the step both read it, so the question counts
+// what the step queues.
+func (s *setupEnv) backfillTools(claude, codexPicked, vibePicked bool) (bool, bool, bool) {
+	var codexThere, vibeThere bool
+	if st, err := state.Load(s.dirs.StateFile()); err == nil {
+		_, codexThere = codexWired(s.home, st)
+		_, vibeThere = vibeWired(s.home, st)
 	}
-	st, err := state.Load(s.dirs.StateFile())
-	if err != nil {
-		return claude, false
-	}
-	_, wired := codexWired(s.home, st)
-	return claude, wired
+	return claude, codexPicked || codexThere, vibePicked || vibeThere
 }
 
 // backfillEstimate counts, per coding tool, the sessions setup's backfill
 // step would queue (backfillTools: Claude Code's transcripts of the
-// profile setup wires, Codex's rollouts of the home it wires or wired)
-// and prices them all for model; it reads the conversations only, never
-// the server.
-func (s *setupEnv) backfillEstimate(model string, claudePicked, codexPicked bool) setup.Backlog {
-	claude, withCodex := s.backfillTools(claudePicked, codexPicked)
+// profile setup wires, Codex's rollouts and Mistral Vibe's sessions of the
+// home it wires or wired) and prices them all for model; it reads the
+// conversations only, never the server.
+func (s *setupEnv) backfillEstimate(model string, claudePicked, codexPicked, vibePicked bool) setup.Backlog {
+	claude, withCodex, withVibe := s.backfillTools(claudePicked, codexPicked, vibePicked)
 	cfg := config.Default(s.dirs, s.home)
 	if s.cfg != nil {
 		cfg = *s.cfg
@@ -713,6 +739,17 @@ func (s *setupEnv) backfillEstimate(model string, claudePicked, codexPicked bool
 		}
 		files = append(files, rollouts...)
 	}
+	fromVibe := map[string]bool{}
+	if withVibe {
+		sessions := conversations(s.home, vibe)
+		if vibePicked && s.vibeDir != "" {
+			sessions = vibe.Conversations(harness.Env{Home: s.home, Profile: vibeProfile(s.home, s.vibeDir)})
+		}
+		for _, f := range sessions {
+			fromVibe[f] = true
+		}
+		files = append(files, sessions...)
+	}
 	fl := estimateFlusher(s.dirs, s.home, cfg, since, idx)
 	prices := retain.PricesForLLM(cfg.LLM)
 	cands, plan, err := surveyAll(fl, files, backfillFlags{}, prices)
@@ -726,12 +763,22 @@ func (s *setupEnv) backfillEstimate(model string, claudePicked, codexPicked bool
 	if withCodex {
 		b.Tools = append(b.Tools, setup.ToolSessions{Tool: setup.ToolsCodex})
 	}
+	if withVibe {
+		b.Tools = append(b.Tools, setup.ToolSessions{Tool: setup.ToolsVibe})
+	}
 	for _, c := range cands {
-		i := 0
-		if fromCodex[c.Path] && claude {
-			i = 1
+		tool := setup.ToolsClaude
+		if fromCodex[c.Path] {
+			tool = setup.ToolsCodex
+		} else if fromVibe[c.Path] {
+			tool = setup.ToolsVibe
 		}
-		b.Tools[i].Sessions++
+		for i := range b.Tools {
+			if b.Tools[i].Tool == tool {
+				b.Tools[i].Sessions++
+				break
+			}
+		}
 	}
 	b.Cost = backfillCost(plan, prices, cfg.LLM.Model)
 	return b
@@ -740,14 +787,22 @@ func (s *setupEnv) backfillEstimate(model string, claudePicked, codexPicked bool
 // backfillStepArgs are setup's backfill step: the queue of the tools
 // backfillTools covers, Claude Code's from the profile setup wires.
 func (s *setupEnv) backfillStepArgs(answers map[string]string) []string {
-	claude, withCodex := s.backfillTools(setup.Tools(answers))
+	claude, withCodex, withVibe := s.backfillTools(setup.Tools(answers))
+	var tools []string
+	if claude {
+		tools = append(tools, setup.ToolsClaude)
+	}
+	if withCodex {
+		tools = append(tools, setup.ToolsCodex)
+	}
+	if withVibe {
+		tools = append(tools, setup.ToolsVibe)
+	}
 	args := []string{"retain", "backfill", "--queue"}
-	switch {
-	case claude && withCodex:
-		args = append(args, "--tools", setup.ToolsBoth, "--projects-dir", s.loc.Projects)
-	case withCodex:
-		args = append(args, "--tools", setup.ToolsCodex)
-	default: // Claude Code's, as before Codex
+	if len(tools) > 1 || (len(tools) == 1 && tools[0] != setup.ToolsClaude) {
+		args = append(args, "--tools", strings.Join(tools, ","))
+	}
+	if claude {
 		args = append(args, "--projects-dir", s.loc.Projects)
 	}
 	return args
@@ -1290,8 +1345,9 @@ func (s *setupEnv) steps(answers map[string]string, interactive bool, restart *b
 		}},
 		{"verify", 20, func(ctx context.Context, _ *setup.Record) (setup.Step, error) {
 			// Each tool wired, as it runs backsight: Claude Code's verify, then
-			// Codex's (one round trip: both reach the same server).
-			claude, codexOn := setup.Tools(answers)
+			// Codex's, then Mistral Vibe's (one round trip: all reach the same
+			// server).
+			claude, codexOn, vibeOn := setup.Tools(answers)
 			var runs [][]string
 			if claude {
 				runs = append(runs, clientArgs("verify"))
@@ -1299,6 +1355,13 @@ func (s *setupEnv) steps(answers map[string]string, interactive bool, restart *b
 			if codexOn {
 				args := []string{"verify", "--codex"}
 				if claude {
+					args = append(args, "--no-round-trip")
+				}
+				runs = append(runs, args)
+			}
+			if vibeOn {
+				args := []string{"verify", "--vibe"}
+				if claude || codexOn {
 					args = append(args, "--no-round-trip")
 				}
 				runs = append(runs, args)
@@ -1312,7 +1375,7 @@ func (s *setupEnv) steps(answers map[string]string, interactive bool, restart *b
 					var failed []string
 					for _, c := range vr.Checks {
 						if c.Status == "fail" {
-							failed = append(failed, verifyToolPrefix(vr, claude)+c.ID+": "+c.Summary)
+							failed = append(failed, verifyToolPrefix(vr, len(runs) > 1)+c.ID+": "+c.Summary)
 						}
 					}
 					if len(failed) > 0 {
@@ -1324,9 +1387,19 @@ func (s *setupEnv) steps(answers map[string]string, interactive bool, restart *b
 				}
 				checks += len(vr.Checks)
 			}
-			detail := fmt.Sprintf("%d checks passed: every hook, the MCP server, a retain/recall round trip", checks)
+			var names []string
+			if claude {
+				names = append(names, "Claude Code")
+			}
 			if codexOn {
-				detail = fmt.Sprintf("%d checks passed: every hook and the MCP server of %s, a retain/recall round trip", checks, map[bool]string{true: "Claude Code and Codex", false: "Codex"}[claude])
+				names = append(names, "Codex")
+			}
+			if vibeOn {
+				names = append(names, "Mistral Vibe")
+			}
+			detail := fmt.Sprintf("%d checks passed: every hook, the MCP server, a retain/recall round trip", checks)
+			if len(names) > 1 || (len(names) == 1 && names[0] != "Claude Code") {
+				detail = fmt.Sprintf("%d checks passed: every hook and the MCP server of %s, a retain/recall round trip", checks, joinedToolNames(names))
 			}
 			return setup.Step{Name: "verify", Status: "done", Detail: detail}, nil
 		}},
@@ -1438,9 +1511,9 @@ func (s *setupEnv) steps(answers map[string]string, interactive bool, restart *b
 	return steps
 }
 
-// clientSteps wire Claude Code: a server-only host has none, they are
+// clientSteps wire the coding tools: a server-only host has none, they are
 // skipped there.
-var clientSteps = []string{"client", "retention", "codex", "verify", "reference", "backfill", "import", "codex_import", "codex_memories"}
+var clientSteps = []string{"client", "retention", "codex", "vibe", "verify", "reference", "backfill", "import", "codex_import", "codex_memories"}
 
 func serverOnlyStep(name string) setup.Step {
 	return setup.Step{Name: name, Status: "skipped", Detail: "server-only host"}
@@ -1742,6 +1815,10 @@ func (s *setupEnv) execute(ctx context.Context, res setupResult, interactive boo
 		res.RestartRequired = res.RestartRequired || s.codexAdded
 		res.NextSteps = append(res.NextSteps, next...)
 	}
+	if s.vibeAdded {
+		res.RestartRequired = true
+		res.NextSteps = append(res.NextSteps, vibeRestartStep)
+	}
 	if answers["backfill"] == "yes" {
 		res.NextSteps = append(res.NextSteps, "your past sessions are being imported in the background: backsight doctor shows the backfill's progress")
 	}
@@ -1767,9 +1844,13 @@ func (s *setupEnv) execute(ctx context.Context, res setupResult, interactive boo
 		res.NextSteps = append(res.NextSteps, hint)
 	}
 	res.NextSteps = append(res.NextSteps, "to reverse it: backsight setup --undo (config, secrets and memories are kept)")
+	claude, codexOn, vibeOn := setup.Tools(answers)
 	res.TryFirst = "In a new Claude Code session, ask: \"What do you remember about this project?\""
-	if claude, _ := setup.Tools(answers); !claude {
+	if !claude {
 		res.TryFirst = "In a new Codex session, ask: \"What do you remember about this project?\""
+		if vibeOn && !codexOn {
+			res.TryFirst = "In a new Mistral Vibe session, ask: \"What do you remember about this project?\""
+		}
 	}
 	if answers["role"] == config.RoleServer {
 		res.TryFirst = "backsight doctor: the server's own checks (the client ones read \"not a client: server-only host\")"
@@ -1963,11 +2044,22 @@ func (s *setupEnv) planSteps(a map[string]string) []setup.Step {
 	backfill := "start empty"
 	if a["backfill"] == "yes" {
 		backfill = "queue past sessions for jobs tick"
-		switch claude, withCodex := s.backfillTools(setup.Tools(a)); {
-		case claude && withCodex:
-			backfill = "queue past sessions of Claude Code and Codex for jobs tick"
-		case withCodex:
-			backfill = "queue past Codex sessions for jobs tick"
+		claude, withCodex, withVibe := s.backfillTools(setup.Tools(a))
+		var names []string
+		if claude {
+			names = append(names, "Claude Code")
+		}
+		if withCodex {
+			names = append(names, "Codex")
+		}
+		if withVibe {
+			names = append(names, "Mistral Vibe")
+		}
+		switch {
+		case len(names) == 1 && names[0] != "Claude Code": // one other tool alone: its sessions, as Codex's was
+			backfill = "queue past " + names[0] + " sessions for jobs tick"
+		case len(names) > 1:
+			backfill = "queue past sessions of " + joinedToolNames(names) + " for jobs tick"
 		}
 	}
 	importDetail := "no import"

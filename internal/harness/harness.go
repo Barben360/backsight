@@ -23,6 +23,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 
 	"github.com/Barben360/backsight/internal/config"
@@ -104,6 +105,16 @@ type Runner func(ctx context.Context, env []string, args ...string) ([]byte, err
 // missing tool from a failing one (errors.Is(err, ErrMissing)).
 var ErrMissing = errors.New("the tool's command was not found")
 
+// ErrNotImplemented: an adapter method its block has not implemented yet
+// (the skeleton blocks' stubs wrap it; errors.Is tells it apart).
+var ErrNotImplemented = errors.New("not implemented yet")
+
+// notYetFor is ErrNotImplemented for what, prefixed with the harness's
+// id, on one line.
+func notYetFor(id, what string) error {
+	return fmt.Errorf("%s %s: %w", id, what, ErrNotImplemented)
+}
+
 // MissingError is ErrMissing naming the command.
 type MissingError struct{ Command string }
 
@@ -161,17 +172,25 @@ type Installer interface {
 
 // Integration is what an install generates from: backsight's data
 // directory, the stable shim every generated file runs, the binary's
-// version, and the config (whose switches wire optional hooks).
+// version, and the config (whose switches wire optional hooks). Home is
+// the BACKSIGHT_HOME value the install resolved ("" for the default
+// home): Vibe writes it as mcp.json's env literal so the server
+// reconstructs the same directories (vibe.go's MCPEnv); the other
+// harnesses pass their home through their own means and leave it "".
 type Integration struct {
 	Data, Shim, BinaryVersion string
+	Home                      string
 	Config                    config.Config
 }
 
 // Recorded is what the last install recorded: the integration's version
 // and the binary the shim pointed to, for this data directory and binary.
+// Home is the BACKSIGHT_HOME value at install (""), which Vibe's Drift
+// rebuilds the plugin tree with (vibe_install.go).
 type Recorded struct {
 	Version, ShimTarget string
 	Data, BinaryVersion string
+	Home                string
 }
 
 // InstallResult is what an install did: its steps, and the version of
@@ -192,6 +211,10 @@ type Step struct {
 type InstallError struct {
 	Stage Stage
 	Err   error
+	// Files are the absolute paths a Conflict names (files the profile
+	// holds that this generation did not produce), so the caller can offer
+	// to remove exactly those. Nil for a Conflict that names none.
+	Files []string
 }
 
 func (e *InstallError) Error() string { return e.Err.Error() }
@@ -222,13 +245,17 @@ type Hooks interface {
 	// EncodeHook is the answer the tool reads; nil prints nothing.
 	EncodeHook(out HookOutput) []byte
 	// MCPCallSession is the session a memory tool call belongs to, from
-	// the call's _meta (meta, nil when the call has none) and the memory
-	// server's environment (getenv, nil when none); "" when neither names
-	// one. It is asked on every call, never once per server: a harness may
+	// the call's _meta (meta, nil when the call has none), its arguments
+	// (args, nil when none or not an object — backsight's hook-injected
+	// identity channel, 0104 D4) and the memory server's environment
+	// (getenv, nil when none); "" when none of them names one. Each
+	// harness reads the sources it trusts and ignores the others: a
+	// model-supplied argument never overrides a harness's own channel.
+	// It is asked on every call, never once per server: a harness may
 	// give each call its session (and share one server between several),
 	// another hands its server one at start. The session is the one its
 	// hooks name (HookInput.SessionID), the key of the record they keep.
-	MCPCallSession(meta map[string]any, getenv func(string) string) string
+	MCPCallSession(meta map[string]any, args map[string]any, getenv func(string) string) string
 	// PairsBySession says hooks also record their session under its id,
 	// because the tool's process tree may not pair the memory server with
 	// the hooks by process id on goos.
@@ -269,22 +296,47 @@ type HookInput struct {
 	AgentID              string
 	AgentType            string
 	AgentTranscriptPath  string
-	LastAssistantMessage string
+	LastAssistantMessage string // a stop's last answer (Vibe's post_agent response_text)
 	Reason               string
-	Error                string // a failed tool call
+	Error                string // a failed tool call (Vibe's tool_error)
 	IsInterrupt          bool   // a failed tool call: the user interrupted it
 	StopHookActive       bool   // a stop: the turn goes on from a stop hook's block
 	// The fields Codex adds (Claude Code's decoder leaves them zero): the
-	// turn of a turn-scoped event, the tool call's id (equal to the memory
-	// call's _meta.callId), the model, the permission mode.
+	// turn of a turn-scoped event, the tool call's id (Codex's tool_use_id,
+	// equal to the memory call's _meta.callId; Vibe's tool_call_id), the
+	// model, the permission mode.
 	TurnID         string
 	ToolUseID      string
 	Model          string
 	PermissionMode string
+	// The fields Mistral Vibe adds (the other decoders leave them zero,
+	// 0104 D3/D4): the parent session of a subagent's event (Vibe has no
+	// SubagentStart/SubagentStop events; a child's pre_agent/post_agent
+	// carry parent_session_id, and the subagent rows guard on it), the
+	// agent config name (Vibe's agent_name: the child's type in a
+	// subagent; the reserved alias main matches root sessions and forks
+	// but never subagents), a tool call's status (success or failure:
+	// the post-tool handlers filter on it — postToolUse skips a failed
+	// call, the failure handler skips a non-failure one; the rows
+	// cannot, their hooks.toml cannot express the condition), and a
+	// pre_agent's
+	// input kind (a turn that starts on the user's typed text, or on
+	// machine context queued while idle — runtime notifications and the
+	// like, which no recall answers).
+	ParentSessionID string
+	AgentName       string
+	ToolStatus      string
+	InputKind       string
 }
 
+// InputKindContext is Vibe's pre_agent input_kind for a turn that starts
+// on context rather than a typed prompt (protocol.py's RustTurnInputKind:
+// "user" or "context"). Such a turn's input is machine-written, so the
+// prompt handler skips it like any machine prompt.
+const InputKindContext = "context"
+
 // HookOutput is a hook's answer before encoding. At most one of Block and
-// Deny is set; either one wins over Context and Banner.
+// Deny is set; either one wins over Context, Banner and ToolInput.
 type HookOutput struct {
 	// Event is backsight's event id the answer is for.
 	Event string
@@ -296,6 +348,12 @@ type HookOutput struct {
 	Block string
 	// Deny refuses the tool call, with this reason for the agent.
 	Deny string
+	// ToolInput is a pre-tool answer's rewritten tool_input (Vibe's
+	// identity injection, 0104 D4: the call's arguments plus the
+	// hook-injected _backsight_session). Only Vibe's EncodeHook emits
+	// it; the harnesses that name the call's session themselves leave
+	// it nil.
+	ToolInput json.RawMessage
 }
 
 // Conversations finds and parses the conversations a harness stores.

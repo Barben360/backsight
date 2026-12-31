@@ -1,0 +1,377 @@
+{
+ "approve-auto-keys": {
+  "config_template": "config/config-keys.toml",
+  "effective_config": "config/effective-approve-auto-keys.json",
+  "effective_tool_keys": [
+   "backsight_memory_credit",
+   "backsight_memory_read",
+   "backsight_memory_search",
+   "backsight_memory_store"
+  ],
+  "hooks_variant": "default",
+  "policy": "auto-approve",
+  "run_config": "config/run-approve-auto-keys.toml",
+  "scenario": "call:memory_search",
+  "session_id": "09d6f0bf-1758-28e8-bf96-4efb79db6d60"
+ },
+ "approve-auto-nokeys": {
+  "config_template": "config/config-base.toml",
+  "effective_config": "config/effective-approve-auto-nokeys.json",
+  "effective_tool_keys": [],
+  "hooks_variant": "default",
+  "policy": "auto-approve",
+  "run_config": "config/run-approve-auto-nokeys.toml",
+  "scenario": "call:memory_search",
+  "session_id": "87dda4da-3248-a820-4644-4bd2f5a47abb"
+ },
+ "approve-edits-keys": {
+  "config_template": "config/config-keys.toml",
+  "effective_config": "config/effective-approve-edits-keys.json",
+  "effective_tool_keys": [
+   "backsight_memory_credit",
+   "backsight_memory_read",
+   "backsight_memory_search",
+   "backsight_memory_store",
+   "edit",
+   "write_file"
+  ],
+  "hooks_variant": "default",
+  "policy": "accept-edits",
+  "run_config": "config/run-approve-edits-keys.toml",
+  "scenario": "call:memory_search",
+  "session_id": "344cedf1-1a1b-1354-25c7-6849e91821ec"
+ },
+ "approve-edits-nokeys": {
+  "config_template": "config/config-base.toml",
+  "effective_config": "config/effective-approve-edits-nokeys.json",
+  "effective_tool_keys": [
+   "edit",
+   "write_file"
+  ],
+  "hooks_variant": "default",
+  "policy": "accept-edits",
+  "run_config": "config/run-approve-edits-nokeys.toml",
+  "scenario": "call:memory_search",
+  "session_id": "4f1639c4-34c4-29e7-7dce-def39587c8eb"
+ },
+ "basic": {
+  "config_template": "config/config-base.toml",
+  "effective_tool_keys": [],
+  "hooks_variant": "default",
+  "policy": "auto-approve",
+  "scenario": "basic",
+  "session_id": "bcd64888-1c5b-4b27-ad73-82d228501201"
+ },
+ "call-credit": {
+  "config_template": "config/config-base.toml",
+  "effective_tool_keys": [],
+  "hooks_variant": "default",
+  "policy": "auto-approve",
+  "scenario": "call:memory_credit",
+  "session_id": "546363d7-51df-ad15-97bd-46b70de95968"
+ },
+ "call-failing": {
+  "config_template": "config/config-base.toml",
+  "effective_tool_keys": [],
+  "hooks_variant": "default",
+  "policy": "auto-approve",
+  "scenario": "call:failing_tool",
+  "session_id": "0e501bb1-dbc3-b3f3-d079-13143e73e50e"
+ },
+ "call-read": {
+  "config_template": "config/config-base.toml",
+  "effective_tool_keys": [],
+  "hooks_variant": "default",
+  "policy": "auto-approve",
+  "scenario": "call:memory_read",
+  "session_id": "4625cd86-96ed-bb48-7777-936864613bbc"
+ },
+ "call-search": {
+  "config_template": "config/config-base.toml",
+  "effective_tool_keys": [],
+  "hooks_variant": "default",
+  "policy": "auto-approve",
+  "scenario": "call:memory_search",
+  "session_id": "b5fe4525-642d-cfcf-8519-5de393360c44"
+ },
+ "call-store": {
+  "config_template": "config/config-base.toml",
+  "effective_tool_keys": [],
+  "hooks_variant": "default",
+  "policy": "auto-approve",
+  "scenario": "call:memory_store",
+  "session_id": "ea5eafdf-9ad9-2fe9-9c66-5910523ba027"
+ },
+ "context": {
+  "config_template": "config/config-base.toml",
+  "effective_tool_keys": [],
+  "hooks_variant": "context",
+  "policy": "auto-approve",
+  "scenario": "basic",
+  "session_id": "c640d579-b96a-01af-b3fe-d771c62e6c7f"
+ },
+ "deny-postagent": {
+  "config_template": "config/config-base.toml",
+  "effective_tool_keys": [],
+  "hooks_variant": "deny-postagent",
+  "policy": "auto-approve",
+  "scenario": "basic",
+  "session_id": "3af0475d-000e-9834-836a-b22705dbf227"
+ },
+ "deny-pretool": {
+  "config_template": "config/config-base.toml",
+  "effective_tool_keys": [],
+  "hooks_variant": "deny-pretool",
+  "policy": "auto-approve",
+  "scenario": "call:memory_search",
+  "session_id": "7d3d7e45-65ba-7c07-fd88-38ee44fdad18"
+ },
+ "inject-real": {
+  "config_template": "config/config-base.toml",
+  "effective_tool_keys": [],
+  "hooks_variant": "inject-session",
+  "policy": "auto-approve",
+  "scenario": "call:memory_search",
+  "session_id": "8c5097e5-d04e-a10b-ca71-c9fd3c85db12"
+ },
+ "matcher": {
+  "config_template": "config/config-base.toml",
+  "effective_tool_keys": [],
+  "hooks_variant": "matcher",
+  "policy": "auto-approve",
+  "scenario": "call:memory_search",
+  "session_id": "d383a6a3-51c2-8edd-8f72-35d7cfdc19a7"
+ },
+ "nousage": {
+  "config_template": "config/config-base.toml",
+  "effective_tool_keys": [],
+  "hooks_variant": "default",
+  "policy": "auto-approve",
+  "scenario": "nousage",
+  "session_id": "b4d95080-9c4e-2b8a-7d4c-35292cfddd89"
+ },
+ "proc1": {
+  "config_template": "config/config-base.toml",
+  "effective_tool_keys": [],
+  "hooks_variant": "default",
+  "policy": "auto-approve",
+  "scenario": "call:memory_search",
+  "session_id": "e1c8df4e-cb4a-9498-9cba-5d0a4ab85001"
+ },
+ "proc2": {
+  "config_template": "config/config-base.toml",
+  "effective_tool_keys": [],
+  "hooks_variant": "default",
+  "policy": "auto-approve",
+  "scenario": "call:memory_search",
+  "session_id": "be4ba09e-d77e-1b9b-aa88-01857cdff9d0"
+ },
+ "resume": {
+  "config_template": "config/config-base.toml",
+  "effective_tool_keys": [],
+  "hooks_variant": "default",
+  "policy": "auto-approve",
+  "scenario": "(vibe --resume <basic session id>)",
+  "session_id": "bcd64888-1c5b-4b27-ad73-82d228501201"
+ },
+ "search": {
+  "config_template": "config/config-base.toml",
+  "effective_tool_keys": [],
+  "hooks_variant": "default",
+  "policy": "auto-approve",
+  "scenario": "search",
+  "session_id": "ff76ee99-d1cb-85eb-4db6-2ac8637fecb1"
+ },
+ "strict-denied": {
+  "config_template": "config/config-base.toml",
+  "effective_tool_keys": [],
+  "hooks_variant": "strict-inject",
+  "policy": "auto-approve",
+  "scenario": "call:strict_tool",
+  "session_id": "86c733e7-3f89-e1bb-a27b-24a80d3c450b"
+ },
+ "b3-search": {
+  "scenario": "search",
+  "policy": "auto-approve",
+  "session_id": "71c49a1e-9038-9257-1256-78a4ba4c2d4c",
+  "plugin": "plugin-path/harness/plugin",
+  "tools_keys_mode": "none",
+  "note": "block-3 plugin-path run: server and hooks only from the plugin; no [[mcp_servers]], no user hooks.toml"
+ },
+ "b3-callruled": {
+  "scenario": "callfull:mcp_backsight.memory_search",
+  "policy": "auto-approve",
+  "session_id": "b5d8e80f-aa12-ac92-d1b9-b8e005da67d8",
+  "plugin": "plugin-path/harness/plugin",
+  "tools_keys_mode": "none",
+  "note": "block-3 plugin-path run: the ruled group name resolves and the call succeeds"
+ },
+ "b3-callalias": {
+  "scenario": "callfull:mcp_plugin_b85d083ac2707b5d_backsight.memory_search",
+  "policy": "auto-approve",
+  "session_id": "bf20be06-f172-5129-088a-3de3cd587473",
+  "plugin": "plugin-path/harness/plugin",
+  "tools_keys_mode": "none",
+  "note": "block-3 plugin-path run: the source-derived alias group is undefined (TypeError)"
+ },
+ "b3-keys-none": {
+  "scenario": "callfull:mcp_backsight.memory_search",
+  "policy": "accept-edits",
+  "session_id": "5f6323e3-8d95-dbc5-2bc7-acd2543dfe61",
+  "plugin": "plugin-path/harness/plugin",
+  "tools_keys_mode": "none",
+  "note": "block-3 plugin-path run: denied by the approval callback after pre_tool fired"
+ },
+ "b3-keys-ruled": {
+  "scenario": "callfull:mcp_backsight.memory_search",
+  "policy": "accept-edits",
+  "session_id": "021a5f87-d5fe-634a-087b-19e9219eccce",
+  "plugin": "plugin-path/harness/plugin",
+  "tools_keys_mode": "ruled ([tools.backsight_memory_search])",
+  "note": "block-3 plugin-path run: the ruled key allows the call"
+ },
+ "b3-keys-alias": {
+  "scenario": "callfull:mcp_backsight.memory_search",
+  "policy": "accept-edits",
+  "session_id": "3f7abf61-23cb-7e81-83fa-c0c4fd5741ce",
+  "plugin": "plugin-path/harness/plugin",
+  "tools_keys_mode": "alias ([tools.plugin_b85d083ac2707b5d_backsight_memory_search])",
+  "note": "block-3 plugin-path run: negative control, the alias key still denies"
+ },
+ "b3-wrap": {
+  "scenario": "callfull:mcp_backsight.memory_search",
+  "policy": "auto-approve",
+  "session_id": "f8574f40-a9f1-d5c9-ecef-8345474fe886",
+  "plugin": "plugin-path/wrapper (mcp.json command ./probe-wrap.sh)",
+  "tools_keys_mode": "none",
+  "note": "block-3 plugin-path run: the ./-wrapper command form works, exec bit survives pinning"
+ },
+ "gen-search": {
+  "scenario": "search",
+  "policy": "auto-approve",
+  "session_id": "",
+  "plugin": "plugin-path/generated/tree (real Vibe.Install output)",
+  "tools_keys_mode": "keys",
+  "note": "block-3 generated-plugin run: loads with no config issues, real tools listed as mcp_backsight.*"
+ },
+ "gen-nokeys3": {
+  "scenario": "callfull:mcp_backsight.memory_search:{\"queries\":[\"spike\"]}",
+  "policy": "accept-edits",
+  "session_id": "",
+  "plugin": "plugin-path/generated/tree",
+  "tools_keys_mode": "none",
+  "note": "block-3 generated-plugin run: denied without the approval keys (headless cannot give approval)"
+ },
+ "gen-keys3": {
+  "scenario": "callfull:mcp_backsight.memory_search:{\"queries\":[\"spike\"]}",
+  "policy": "accept-edits",
+  "session_id": "e5dd97b1-ee5f-1101-9a97-ff82151039be",
+  "plugin": "plugin-path/generated/tree",
+  "tools_keys_mode": "keys",
+  "note": "block-3 generated-plugin run: allowed with the keys, the call reached the real server; hooks registered (hook-bindings.json)"
+ },
+ "b4-sub": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "tap (b4: every wired event tapped)",
+  "policy": "auto-approve",
+  "scenario": "spawn",
+  "session_id": "1da1eefb-ae6d-8504-aa5b-51a30828f0b7",
+  "note": "block-4 subagent run: parent spawns an explore child via tools.agents.spawn in run_typescript; child session child-64fc103b3a23033621ccd38e; no [[mcp_servers]] (config-base.toml with the mcp_servers tail stripped)"
+ },
+ "b4-deny": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "deny (b4: post_agent answers decision deny with a reason)",
+  "policy": "auto-approve",
+  "scenario": "basic",
+  "session_id": "4b8727bc-6a27-1bec-45f8-d161bb1a7ba3",
+  "note": "block-4 post_agent deny run: 4 requests, 4 denies, the 3-retry budget then force-accept; stdout 'hello from the fake model (request 3)'"
+ },
+ "b4-ask": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "tap (b4)",
+  "policy": "auto-approve",
+  "scenario": "callfull:ui.ask_user_question",
+  "session_id": "b0750c9d-edc2-a742-1e65-267781f7e823",
+  "note": "block-4 question-tool probe: tools.ui undefined in the headless sandbox, no question tool in the model's list, no pre_tool fired"
+ },
+ "b4-huge": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "huge (b4: session_start + pre_agent answer 200 KB each)",
+  "policy": "auto-approve",
+  "scenario": "basic",
+  "session_id": "bf3b6424-9635-e9dc-2398-ffc7199df0e9",
+  "note": "block-4 cap run: 404,037-char user message, all 4,000 markers verbatim, order prompt -> pre_agent -> session_start. Reproduced by b4-huge-r2 (404,040 chars; the 3-char delta is the run name in the prompt)"
+ },
+ "b4-hugexl": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "hugexl (b4: 1.2 MB answer)",
+  "policy": "auto-approve",
+  "scenario": "basic",
+  "session_id": "05f995a0-4f4a-bb01-f969-c94732a5360a",
+  "note": "block-4 cap run: over the 1,000,000-byte hook-stdout cap, answer truncated, context dropped silently"
+ },
+ "b4-n9800": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "hugen-9800 (b4: 999,650-byte answer, just under the cap)",
+  "policy": "auto-approve",
+  "scenario": "basic",
+  "session_id": "79204bed-5793-8350-5558-14104d13f548",
+  "note": "block-4 cap run: hook layer accepts, then Core auto-compacts before the first real request (summarizer request 0, <conversation_transcript> 942,345 chars with a middle gap); the injected text is destroyed. Reproduced by b4-n9800-r2 with the committed parameterized scripts"
+ },
+ "b4-n9900": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "hugen-9900 (b4: 1,009,850-byte answer)",
+  "policy": "auto-approve",
+  "scenario": "basic",
+  "session_id": "ef5b6d8b-bca6-0686-b9b1-df766e3094d9",
+  "note": "block-4 cap run: over the 1,000,000-byte hook-stdout cap, dropped silently. Reproduced by b4-n9900-r2"
+ },
+ "b4-n10000": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "hugen-10000 (b4: 1,020,050-byte answer)",
+  "policy": "auto-approve",
+  "scenario": "basic",
+  "session_id": "442e8a76-50d4-d46d-042e-1a9f122107a6",
+  "note": "block-4 cap run: over the cap, dropped silently"
+ },
+ "b4-n10400": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "hugen-10400 (b4: 1,060,850-byte answer)",
+  "policy": "auto-approve",
+  "scenario": "basic",
+  "session_id": "833a09ed-5f74-63bc-fe3e-f52f7df581f1",
+  "note": "block-4 cap run: over the cap, dropped silently"
+ },
+ "b4-n9800-r2": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "hugen-9800 (committed parameterized scripts)",
+  "policy": "auto-approve",
+  "scenario": "basic",
+  "session_id": "54ac6d35-9080-9750-aae5-b3d64a546e47",
+  "note": "block-4 review-round-1 verification re-run of b4-n9800 with the committed harness/b4 scripts: reproduced the auto-compaction (2 requests)"
+ },
+ "b4-n9900-r2": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "hugen-9900 (committed parameterized scripts)",
+  "policy": "auto-approve",
+  "scenario": "basic",
+  "session_id": "ea7b0f02-d59d-a898-fb9e-ac41968f9eac",
+  "note": "block-4 review-round-1 verification re-run of b4-n9900: reproduced the silent over-cap drop (1 request)"
+ },
+ "b4-huge-r2": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "huge (committed scripts)",
+  "policy": "auto-approve",
+  "scenario": "basic",
+  "session_id": "cc67a378-0eae-2452-fda4-f324e4900113",
+  "note": "block-4 review-round-1 verification re-run of b4-huge: reproduced the verbatim landing (404,040-char user message, all 4,000 markers)"
+ },
+ "b6-resume": {
+  "config_template": "config/config-base.toml",
+  "hooks_variant": "none (no hooks.toml; config-base.toml with the mcp_servers tail stripped)",
+  "policy": "auto-approve",
+  "scenario": "basic, twice: started under --session-id b6e50000-…, then continued by --resume <id> with a second prompt",
+  "session_id": "b6e50000-0000-4000-8000-000000000006",
+  "note": "block-6 resume pair (b6/run_b6_resume.sh): two turns in ONE folder — journal segments 0000000000000009 and 0000000000000017, generations 0000000000000008 and 0000000000000016; the current generation's projection timeline holds both turns"
+ }
+}

@@ -114,8 +114,8 @@ type Inputs struct {
 	ReferencePieces int
 	// Backfill estimates the sessions backfill would send for a model, per
 	// coding tool it covers, and the cost to show, given the tools this
-	// setup wires (claude, codex); 0 sessions: no backfill question.
-	Backfill func(model string, claude, codex bool) Backlog
+	// setup wires (claude, codex, vibe); 0 sessions: no backfill question.
+	Backfill func(model string, claude, codex, vibe bool) Backlog
 	// Import checks a folder to import (decision 0081) and estimates it for
 	// a model: the folder as an absolute path, the files it would send and
 	// the cost to show. nil: no import question.
@@ -129,6 +129,10 @@ type Inputs struct {
 	// question's default). CodexMemories: Codex's own memories are on
 	// there (decision 0085 D10).
 	Codex, ClaudeFound, CodexMemories bool
+	// Vibe: the vibe command answers in the Mistral Vibe home setup acts
+	// on (the tools question's found list and default). On Windows the
+	// wiring checks Git Bash is discoverable first (phase 3b).
+	Vibe bool
 	// CodexImport counts the files `backsight import --from codex` would
 	// send from Codex's own memories, priced for a model; nil or 0 files:
 	// no codex_import question (decision 0085 D10).
@@ -197,23 +201,85 @@ func RefreshInterval(v string) (string, error) {
 const (
 	ToolsClaude = "claude-code"
 	ToolsCodex  = "codex"
-	ToolsBoth   = "both"
+	ToolsVibe   = "vibe"
+	ToolsBoth   = "both" // legacy alias of claude-code,codex, kept for recorded answers and scripts
 )
 
-// Tools reads the tools answer: which of Claude Code and Codex setup
-// wires. No answer is Claude Code alone, as before Codex.
-func Tools(answers map[string]string) (claude, codex bool) {
-	switch answers["tools"] {
-	case ToolsCodex:
-		return false, true
-	case ToolsBoth:
-		return true, true
+// Tools reads the tools answer: which of Claude Code, Codex and Mistral
+// Vibe setup wires. The answer is a comma-separated list of tool ids in
+// any order; the legacy "both" reads as claude-code,codex. No answer is
+// Claude Code alone, as before Codex; an id setup does not know counts
+// for nothing (Resolve refuses it before this is read).
+func Tools(answers map[string]string) (claude, codex, vibe bool) {
+	v := answers["tools"]
+	if v == "" {
+		return true, false, false
 	}
-	return true, false
+	for _, id := range strings.Split(v, ",") {
+		switch strings.TrimSpace(id) {
+		case ToolsClaude:
+			claude = true
+		case ToolsCodex:
+			codex = true
+		case ToolsVibe:
+			vibe = true
+		case ToolsBoth:
+			claude, codex = true, true
+		}
+	}
+	return claude, codex, vibe
+}
+
+// ToolsAnswer refuses a tools answer naming an id setup does not know, or
+// naming none (a non-empty answer whose canonical form is empty, such as
+// ",": silently selecting no tool would install nothing without a word),
+// naming the ones it does. "" is no answer (Claude Code alone).
+func ToolsAnswer(v string) error {
+	if v == "" {
+		return nil
+	}
+	for _, id := range strings.Split(v, ",") {
+		switch strings.TrimSpace(id) {
+		case ToolsClaude, ToolsCodex, ToolsVibe, ToolsBoth, "":
+		default:
+			return &UsageError{"tools=" + v + ": setup knows " + ToolsClaude + ", " + ToolsCodex + ", " + ToolsVibe + " (comma-separated for several)"}
+		}
+	}
+	if canonicalToolsAnswer(v) == "" {
+		return &UsageError{"tools=" + v + ": name at least one of " + ToolsClaude + ", " + ToolsCodex + ", " + ToolsVibe}
+	}
+	return nil
+}
+
+// canonicalToolsAnswer normalizes a tools answer: the legacy "both" alias
+// expanded, ids in the canonical order (claude-code, codex, vibe), no
+// duplicates, so it matches the tools question's options however it was
+// written. Unknown ids are kept as they are (ToolsAnswer refuses them).
+func canonicalToolsAnswer(v string) string {
+	var ids []string
+	seen := map[string]bool{}
+	for _, id := range strings.Split(v, ",") {
+		id = strings.TrimSpace(id)
+		if id == ToolsBoth {
+			for _, alias := range []string{ToolsClaude, ToolsCodex} {
+				if !seen[alias] {
+					ids, seen[alias] = append(ids, alias), true
+				}
+			}
+			continue
+		}
+		if id == "" || seen[id] {
+			continue
+		}
+		ids, seen[id] = append(ids, id), true
+	}
+	order := map[string]int{ToolsClaude: 0, ToolsCodex: 1, ToolsVibe: 2}
+	slices.SortStableFunc(ids, func(a, b string) int { return order[a] - order[b] })
+	return strings.Join(ids, ",")
 }
 
 // Backlog is what a backfill would send: the past sessions of each coding
-// tool it covers (ToolsClaude, ToolsCodex), in order, and the cost to show
+// tool it covers (ToolsClaude, ToolsCodex, ToolsVibe), in order, and the cost to show
 // for them all.
 type Backlog struct {
 	Tools []ToolSessions
@@ -248,7 +314,7 @@ func (b Backlog) past() string {
 	if len(b.Tools) == 1 && b.Tools[0].Tool == ToolsClaude {
 		return fmt.Sprintf("%d past %s", n, plural(n))
 	}
-	label := map[string]string{ToolsClaude: "Claude Code", ToolsCodex: "Codex"}
+	label := map[string]string{ToolsClaude: "Claude Code", ToolsCodex: "Codex", ToolsVibe: "Mistral Vibe"}
 	var parts, only []string
 	for _, t := range b.Tools {
 		if t.Sessions > 0 {
@@ -284,6 +350,21 @@ func Resolve(in Inputs) ([]Question, map[string]string, error) {
 		if !slices.Contains(known, k) {
 			return nil, nil, &UsageError{fmt.Sprintf("unknown answer %q: setup knows %s", k, strings.Join(known, ", "))}
 		}
+	}
+	if err := ToolsAnswer(in.Answers["tools"]); err != nil {
+		return nil, nil, err
+	}
+	// A tools answer reads the same once canonical — the legacy "both"
+	// expanded, ids in the canonical order, no duplicates — so a recorded
+	// answer still matches the tools question's options however it was
+	// written.
+	if v := in.Answers["tools"]; v != "" {
+		in.Answers = maps.Clone(in.Answers)
+		in.Answers["tools"] = canonicalToolsAnswer(v)
+	}
+	if v := in.Saved["tools"]; v != "" {
+		in.Saved = maps.Clone(in.Saved)
+		in.Saved["tools"] = canonicalToolsAnswer(v)
 	}
 	if v := in.Answers["briefing_refresh"]; v != "" { // "360m" is the "6h" config.toml may hold
 		if n, err := RefreshInterval(v); err == nil && n != v {
@@ -431,21 +512,49 @@ func Resolve(in Inputs) ([]Question, map[string]string, error) {
 		}
 	}
 
-	// Which coding tools to wire, asked only when Codex is there: without
-	// it, setup wires Claude Code as it always did.
-	claude, codex := !serverOnly, false
-	if in.Codex && !serverOnly {
-		tq := Question{ID: "tools", Prompt: "Which coding tools should backsight wire? Both share one memory.", Default: ToolsCodex, Recommended: ToolsCodex,
-			Options: []Option{{Value: ToolsClaude, Label: "Claude Code"}, {Value: ToolsCodex, Label: "Codex"}, {Value: ToolsBoth, Label: "Claude Code and Codex"}}}
+	// Which coding tools to wire, asked when Codex or Mistral Vibe is
+	// there: without either, setup wires Claude Code as it always did.
+	// The default is every tool found; the options offer each found tool
+	// alone, each found pair, and all found. On Windows, Vibe is offered
+	// when detectVibe found it; the wiring itself (client install --vibe)
+	// checks Git Bash is discoverable first (0104 D2, phase 3b).
+	claude, codex, vibe := !serverOnly, false, false
+	if (in.Codex || in.Vibe) && !serverOnly {
+		found := []string{}
 		if in.ClaudeFound {
-			tq.Default, tq.Recommended = ToolsBoth, ToolsBoth
+			found = append(found, ToolsClaude)
 		}
+		if in.Codex {
+			found = append(found, ToolsCodex)
+		}
+		if in.Vibe {
+			found = append(found, ToolsVibe)
+		}
+		label := map[string]string{ToolsClaude: "Claude Code", ToolsCodex: "Codex", ToolsVibe: "Mistral Vibe"}
+		var options []Option
+		for _, id := range found {
+			options = append(options, Option{Value: id, Label: label[id]})
+		}
+		for i, a := range found {
+			for _, b := range found[i+1:] {
+				options = append(options, Option{Value: a + "," + b, Label: label[a] + " and " + label[b]})
+			}
+		}
+		if len(found) > 2 {
+			options = append(options, Option{Value: strings.Join(found, ","), Label: "all found tools"})
+		}
+		def := strings.Join(found, ",")
+		tq := Question{ID: "tools", Prompt: "Which coding tools should backsight wire? They share one memory.", Default: def, Recommended: def, Options: options}
 		if err := add(tq); err != nil {
 			return nil, nil, err
 		}
-		claude, codex = Tools(map[string]string{"tools": orDefault(qs[len(qs)-1].Value, tq.Default)})
-	} else if _, wantsCodex := Tools(in.Answers); wantsCodex && !serverOnly {
-		return nil, nil, &UsageError{"tools=" + in.Answers["tools"] + ": the codex command was not found (install Codex, or answer tools=" + ToolsClaude + ")"}
+		claude, codex, vibe = Tools(map[string]string{"tools": orDefault(qs[len(qs)-1].Value, tq.Default)})
+	} else if _, wantsCodex, wantsVibe := Tools(in.Answers); (wantsCodex && !in.Codex || wantsVibe && !in.Vibe) && !serverOnly {
+		missing := ToolsCodex
+		if wantsVibe && !in.Vibe {
+			missing = ToolsVibe
+		}
+		return nil, nil, &UsageError{"tools=" + in.Answers["tools"] + ": the " + missing + " command was not found (install it, or answer tools=" + ToolsClaude + ")"}
 	}
 
 	if claude {
@@ -504,8 +613,8 @@ func Resolve(in Inputs) ([]Question, map[string]string, error) {
 			return nil, nil, err
 		}
 	}
-	if in.Backfill != nil && (claude || codex) {
-		if b := in.Backfill(model, claude, codex); b.Total() > 0 {
+	if in.Backfill != nil && (claude || codex || vibe) {
+		if b := in.Backfill(model, claude, codex, vibe); b.Total() > 0 {
 			bq := Question{ID: "backfill", Prompt: "Send your " + b.past() + " to the memory, in the background?", Default: "yes", Recommended: "yes",
 				Options: []Option{{Value: "yes", Label: "backfill in the background (jobs tick), within a spending cap", Cost: b.Cost}, {Value: "no", Label: "start empty"}}}
 			if provider == "claude-code" {

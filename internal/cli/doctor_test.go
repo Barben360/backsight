@@ -62,6 +62,11 @@ func isolate(t *testing.T) string {
 	oldCodex := codexRunner
 	codexRunner = &fakeCodexCLI{t: t, home: home, missing: true}
 	t.Cleanup(func() { codexRunner = oldCodex })
+	t.Setenv("VIBE_HOME", "") // never the machine's Mistral Vibe home
+	// Nor the machine's vibe: a test that wants Vibe fakes it (withVibeRunner).
+	oldVibe := vibeRunner
+	vibeRunner = fakeVibeRunner{missing: true}
+	t.Cleanup(func() { vibeRunner = oldVibe })
 	// The git-bash check (Windows) finds this one, not the machine's Git.
 	bash := filepath.Join(home, "git", "bin", "bash.exe")
 	_ = os.MkdirAll(filepath.Dir(bash), 0o700)

@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -206,7 +205,7 @@ func newRetainBackfillCmd(e *env) *cobra.Command {
 	cmd.Flags().Int64Var(&fl.maxTokens, "max-tokens", 0, "token cap, for models without a price")
 	cmd.Flags().BoolVar(&fl.allowSubscription, "allow-subscription", false, "accept backfill on the Claude subscription lane")
 	cmd.Flags().StringVar(&fl.dir, "projects-dir", "", "read transcripts from another Claude Code profile's projects directory")
-	cmd.Flags().StringVar(&fl.tools, "tools", "", "the coding tools whose past sessions to send: claude-code, codex or both (default: every tool wired; claude-code alone with --projects-dir)")
+	cmd.Flags().StringVar(&fl.tools, "tools", "", "the coding tools whose past sessions to send: claude-code, codex, vibe, comma-separated for several (default: every tool wired; claude-code alone with --projects-dir)")
 	cmd.Flags().BoolVar(&fl.status, "status", false, "show the progress of the queued backfill, sending nothing (no server needed)")
 	cmd.Flags().BoolVar(&fl.queue, "queue", false, "queue the backfill for jobs tick and return")
 	_ = cmd.Flags().MarkHidden("queue")
@@ -228,12 +227,12 @@ func backfillFiles(home string, fl backfillFlags) ([]string, error) {
 		}
 		return allConversations(home), nil
 	}
-	if !slices.Contains([]string{setup.ToolsClaude, setup.ToolsCodex, setup.ToolsBoth}, fl.tools) {
-		return nil, &output.Error{Code: output.Usage, Message: "--tools takes " + setup.ToolsClaude + ", " + setup.ToolsCodex + " or " + setup.ToolsBoth}
+	if err := setup.ToolsAnswer(fl.tools); err != nil {
+		return nil, &output.Error{Code: output.Usage, Message: "--tools " + strings.TrimPrefix(err.Error(), "tools=")}
 	}
-	claude, withCodex := setup.Tools(map[string]string{"tools": fl.tools})
+	claude, withCodex, withVibe := setup.Tools(map[string]string{"tools": fl.tools})
 	if fl.dir != "" && !claude {
-		return nil, &output.Error{Code: output.Usage, Message: "--projects-dir is Claude Code's: it goes with --tools " + setup.ToolsClaude + " or " + setup.ToolsBoth}
+		return nil, &output.Error{Code: output.Usage, Message: "--projects-dir is Claude Code's: it goes with --tools " + setup.ToolsClaude + " or a list naming it"}
 	}
 	var files []string
 	switch {
@@ -248,6 +247,13 @@ func backfillFiles(home string, fl backfillFlags) ([]string, error) {
 				Actions: []output.Action{{Kind: "run_as_user", Cmd: "backsight client install --codex", Why: "wires Codex; its past sessions can be sent after"}}}
 		}
 		files = append(files, conversations(home, codex)...)
+	}
+	if withVibe {
+		if !toolWired(vibe) {
+			return nil, &output.Error{Code: output.NeedsUser, Message: "--tools " + fl.tools + ": Mistral Vibe is not wired on this machine, so none of its sessions is read",
+				Actions: []output.Action{{Kind: "run_as_user", Cmd: "backsight client install --vibe", Why: "wires Mistral Vibe; its past sessions can be sent after"}}}
+		}
+		files = append(files, conversations(home, vibe)...)
 	}
 	return files, nil
 }
@@ -422,9 +428,9 @@ func runBackfill(ctx context.Context, f *retain.Flusher, d paths.Dirs, cfg confi
 			res.Finished = true
 			return res, nil
 		}
-		if codexUnheld(home, st, b.Sessions[0]) {
-			// Codex unwired since it was queued (client uninstall --codex,
-			// or a run under way when it ran): never read, dropped.
+		if unheldQueued(home, st, b.Sessions[0]) {
+			// Codex or Vibe unwired since it was queued (client uninstall,
+			// setup --undo, or a run under way when it ran): never read, dropped.
 			path := b.Sessions[0]
 			if err := backfillUpdate(d, f, func(s *state.State) {
 				if s.Backfill != nil && len(s.Backfill.Sessions) > 0 && s.Backfill.Sessions[0] == path {
@@ -609,7 +615,7 @@ func dropSettled(d paths.Dirs) (int, error) {
 		allNotes := true
 		unheld := 0
 		for _, p := range b.Sessions {
-			if codexUnheld(home, *s, p) { // Codex unwired since: out of the queue and its total
+			if unheldQueued(home, *s, p) { // Codex or Vibe unwired since: out of the queue and its total
 				unheld++
 				continue
 			}
@@ -644,6 +650,25 @@ func codexUnheld(home string, st state.State, path string) bool {
 	}
 	dir, ok := codexWired(home, st)
 	return !ok || !underDir(codex.Locate(harness.Env{Home: home, Profile: dir}).Conversations, path)
+}
+
+// vibeUnheld: path is a Vibe conversation that no wired Vibe home holds
+// (Vibe unwired since it was queued, its record removed): it is never
+// read, as nothing of an unwired Vibe home is (codexUnheld, for Vibe).
+func vibeUnheld(home string, st state.State, path string) bool {
+	if retain.HarnessOf(conversationReaders(), path).ID() != harnessid.Vibe {
+		return false
+	}
+	dir, ok := vibeWired(home, st)
+	return !ok || !underDir(vibe.Locate(harness.Env{Home: home, Profile: dir}).Conversations, path)
+}
+
+// unheldQueued: path is a queued conversation of a tool home no longer
+// wired (Codex or Vibe unwired since it was queued): it is never read, as
+// nothing of an unwired home is. Claude Code's transcripts have no home to
+// unwire and are always read.
+func unheldQueued(home string, st state.State, path string) bool {
+	return codexUnheld(home, st, path) || vibeUnheld(home, st, path)
 }
 
 // underDir: path is dir or inside it.

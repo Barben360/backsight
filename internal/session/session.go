@@ -97,6 +97,13 @@ type State struct {
 	// 398). Kept past a stop that blocks, since the subagent goes on and
 	// stops again; dropped at its last stop, or 12 hours after it began.
 	SubagentFrom map[string]JournalMark `json:"subagent_from,omitempty"`
+	// SubagentGuided: this session already got the subagent short guide.
+	// Vibe only (0104 D3): a child's every pre_agent fires the
+	// subagent-start row, and only the first is the start signal; the
+	// mark lives in the child's own state, which the child's payloads
+	// name. Claude Code and Codex fire SubagentStart once per subagent,
+	// so the mark is never set for them.
+	SubagentGuided bool `json:"subagent_guided,omitempty"`
 }
 
 // JournalMark is a position in the feedback journal (a month file and a

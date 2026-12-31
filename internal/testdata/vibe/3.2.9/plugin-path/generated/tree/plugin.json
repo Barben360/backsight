@@ -1,0 +1,16 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "author": {
+    "name": "backsight"
+  },
+  "description": "Long-term memory for Mistral Vibe on your own Hindsight server: the memory tools, hooks and skills",
+  "extensions": {
+    "ai.mistral.vibe": {
+      "defaultEnabled": true,
+      "displayName": "backsight",
+      "schemaVersion": 1
+    }
+  },
+  "name": "backsight",
+  "version": "0.0.0-gen+1df56bba70f8"
+}

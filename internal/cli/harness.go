@@ -15,13 +15,19 @@ import (
 // Code (client, setup, uninstall, update).
 var claudeCode = harness.Claude{}
 
+// vibe is Mistral Vibe's adapter, for the commands that read its side of
+// this machine (doctor, report); the commands that wire it are block 9's.
+var vibe = harness.Vibe{}
+
 // toolRunner runs the command of harness id: the claude CLI through
-// claudeRunner, the codex CLI through codexRunner (tests replace both);
-// nil for a harness whose command backsight never runs.
+// claudeRunner, the codex CLI through codexRunner, the vibe CLI through
+// vibeRunner (tests replace all three); nil for a harness whose command
+// backsight never runs.
 func toolRunner(id string) harness.Runner {
 	runner := map[string]func() claudeCLI{
 		harness.ClaudeCode: func() claudeCLI { return claudeRunner },
 		harnessid.Codex:    func() claudeCLI { return codexRunner },
+		harnessid.Vibe:     func() claudeCLI { return vibeRunner },
 	}[id]
 	if runner == nil {
 		return nil
@@ -43,7 +49,10 @@ func harnessEnv(a harness.Adapter, home, profile string) harness.Env {
 // records, never a shell's (0085 D1).
 func wiredRecord(a harness.Adapter, home, data string, st state.State) (harness.Env, harness.Recorded) {
 	env := harness.Env{Home: home}
-	rec := harness.Recorded{ShimTarget: st.ShimTarget, Data: data, BinaryVersion: buildinfo.Version}
+	// Home is the BACKSIGHT_HOME value the current run resolved, read the
+	// same way paths.Default does: Vibe's Drift rebuilds the plugin tree
+	// with it (harness.Recorded.Home), as Data is rebuilt from the param.
+	rec := harness.Recorded{ShimTarget: st.ShimTarget, Data: data, Home: os.Getenv("BACKSIGHT_HOME"), BinaryVersion: buildinfo.Version}
 	if a.ID() == harness.ClaudeCode {
 		env.Profile, rec.Version = os.Getenv(a.ProfileVar()), st.PluginVersion
 		return env, rec

@@ -1,0 +1,62 @@
+[
+ {
+  "request": 0,
+  "messages": [
+   {
+    "role": "user",
+    "content": "B4 run b4-deny: say hello and stop."
+   }
+  ]
+ },
+ {
+  "request": 1,
+  "messages": [
+   {
+    "role": "user",
+    "content": "B4 run b4-deny: say hello and stop."
+   },
+   {
+    "role": "user",
+    "content": "B4 deny reason: revise"
+   }
+  ]
+ },
+ {
+  "request": 2,
+  "messages": [
+   {
+    "role": "user",
+    "content": "B4 run b4-deny: say hello and stop."
+   },
+   {
+    "role": "user",
+    "content": "B4 deny reason: revise"
+   },
+   {
+    "role": "user",
+    "content": "B4 deny reason: revise"
+   }
+  ]
+ },
+ {
+  "request": 3,
+  "messages": [
+   {
+    "role": "user",
+    "content": "B4 run b4-deny: say hello and stop."
+   },
+   {
+    "role": "user",
+    "content": "B4 deny reason: revise"
+   },
+   {
+    "role": "user",
+    "content": "B4 deny reason: revise"
+   },
+   {
+    "role": "user",
+    "content": "B4 deny reason: revise"
+   }
+  ]
+ }
+]

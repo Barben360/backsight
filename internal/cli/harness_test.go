@@ -59,8 +59,8 @@ func (fakeTool) DecodeHook(_ string, raw []byte) (harness.HookInput, error) {
 }
 
 // MCPCallSession is the call's own _meta.sessionId: one server may serve
-// several sessions.
-func (fakeTool) MCPCallSession(meta map[string]any, _ func(string) string) string {
+// several sessions. The arguments channel is ignored, as Codex's is.
+func (fakeTool) MCPCallSession(meta map[string]any, _ map[string]any, _ func(string) string) string {
 	s, _ := meta["sessionId"].(string)
 	return s
 }

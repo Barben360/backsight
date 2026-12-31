@@ -14,7 +14,6 @@ import (
 
 	"github.com/Barben360/backsight/internal/buildinfo"
 	"github.com/Barben360/backsight/internal/harness"
-	"github.com/Barben360/backsight/internal/state"
 )
 
 // verify --codex (the Codex parity gaps, epic
@@ -23,12 +22,6 @@ import (
 // recorded in internal/testdata/codex/0.167.0/hooks/), the memory server as
 // Codex starts it (`mcp --harness codex`), its calls naming their session
 // in _meta (decision 0085 D4), then the same scratch-bank round trip.
-
-// codexOnRecord: client install --codex recorded a Codex home.
-func codexOnRecord(home string, st state.State) bool {
-	_, ok := codexWired(home, st)
-	return ok
-}
 
 // codexSyntheticInput is a synthetic Codex event for e, as Codex 0.167
 // sends it: Claude Code's fields plus turn_id, model and permission_mode,

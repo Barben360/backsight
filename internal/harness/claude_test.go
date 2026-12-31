@@ -203,10 +203,10 @@ func TestClaudeMCPCallSession(t *testing.T) {
 		return ""
 	}
 	c := Claude{}
-	if s := c.MCPCallSession(map[string]any{"sessionId": "s-meta"}, env); s != "s-env" {
+	if s := c.MCPCallSession(map[string]any{"sessionId": "s-meta"}, nil, env); s != "s-env" {
 		t.Errorf("with _meta: %q", s)
 	}
-	if s := c.MCPCallSession(nil, nil); s != "" {
+	if s := c.MCPCallSession(nil, nil, nil); s != "" {
 		t.Errorf("no environment: %q", s)
 	}
 }

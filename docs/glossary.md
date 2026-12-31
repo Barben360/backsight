@@ -16,7 +16,7 @@ One thing the server remembers: a short fact in English, tagged with its project
 
 ## Fact
 
-Short for **raw fact**: what extraction writes from one document, one durable statement with a kind (decision, correction, convention, pitfall, state, lesson, plan) and a date. `memory_store` and `backsight store` take every kind but `plan`: plans come from the sessions. Facts you or Claude store with `backsight store` or `memory_store` are raw facts too.
+Short for **raw fact**: what extraction writes from one document, one durable statement with a kind (decision, correction, convention, pitfall, state, lesson, plan) and a date. `memory_store` and `backsight store` take every kind but `plan`: plans come from the sessions. Facts you or your agent store with `backsight store` or `memory_store` are raw facts too.
 
 The server also gives each raw fact one of two types, and `backsight stats bank` and the dashboard count them apart. An **agent action** (the server's `experience`) is a fact the extraction model read as something the agent did itself ("I changed the retry delay"); a **fact** (the server's `world`) is everything else, rules and decisions stated in a session included. Both come from the same documents, sessions mostly. The split is the model's judgement, so it moves when the extraction model changes. backsight treats both types alike: recall reads observations, and falls back to both types together.
 
@@ -46,19 +46,19 @@ Projects that a repository's untracked `.backsight.toml` lists under `related`: 
 
 ## Recall
 
-Finding the memories that match a prompt or a question and bringing them into Claude's context: on each prompt (the prompt hook), at session start (the briefing), and when Claude calls `memory_search`. See [how-it-works.md](how-it-works.md).
+Finding the memories that match a prompt or a question and bringing them into the agent's context: on each prompt (the prompt hook), at session start (the briefing), and when the agent calls `memory_search`. See [how-it-works.md](how-it-works.md).
 
 ## Briefing
 
-The short page Claude gets at session start about the current project: open items, recent work, rules in force. The server writes it from the project's memories, as notes to verify: your words in the session and the project's `CLAUDE.md` or `AGENTS.md` take precedence.
+The short page the agent gets at session start about the current project: open items, recent work, rules in force. The server writes it from the project's memories, as notes to verify: your words in the session and the project's `CLAUDE.md` or `AGENTS.md` take precedence.
 
 ## Credit, confident miss
 
-How a memory shown to Claude counts once its turn is over: a **credit** when Claude reported using it, a **confident miss** when it was shown near the top and Claude, reporting on that turn, did not use it then or later in the session, before the showing settles (at least 30 minutes old and its turn over), **unknown** when Claude never reported. Recall ranks memories by these counts ([how-it-works.md](how-it-works.md#which-memories-helped)).
+How a memory shown to the agent counts once its turn is over: a **credit** when the agent reported using it, a **confident miss** when it was shown near the top and the agent, reporting on that turn, did not use it then or later in the session, before the showing settles (at least 30 minutes old and its turn over), **unknown** when the agent never reported. Recall ranks memories by these counts ([how-it-works.md](how-it-works.md#which-memories-helped)).
 
 ## Save prompt
 
-The line the prompt hook adds when your prompt looks like a rule, a correction or an approval, asking Claude to store it with `memory_store` if it is durable.
+The line the prompt hook adds when your prompt looks like a rule, a correction or an approval, asking the agent to store it with `memory_store` if it is durable.
 
 ## Retain
 
@@ -70,7 +70,7 @@ A session settles when it ends, or once its last turn is 30 minutes old (the tur
 
 ## Backfill
 
-Sending your past sessions, the ones Claude Code still keeps on disk, so memory starts with your history. It runs in the background within a spending cap (`backsight retain backfill`).
+Sending your past sessions, the ones each coding tool still keeps on disk, so memory starts with your history. It runs in the background within a spending cap (`backsight retain backfill`).
 
 ## Outbox
 
@@ -90,7 +90,7 @@ Short for **restore epoch**: a counter that each restore of a backup raises on t
 
 ## Host
 
-The machine that runs the memory server your PCs share: a PC that also uses Claude Code, or a home server set up with `backsight setup --role server`. The server's backups, updates and restores are its job. See [several-pcs.md](several-pcs.md).
+The machine that runs the memory server your PCs share: a PC that also runs a coding tool, or a home server set up with `backsight setup --role server`. The server's backups, updates and restores are its job. See [several-pcs.md](several-pcs.md).
 
 ## Client
 
@@ -110,13 +110,13 @@ A session resumed on two PCs from a copied transcript. Each PC sends the turns t
 
 ## Shim
 
-The small program `~/.local/bin/backsight` points to. It always starts the current version of backsight, so an update or a rollback changes one link, and Claude Code's hooks never call a stale binary. On Windows it is `current.exe`, a copy of the current version, and the command on PATH (`%LOCALAPPDATA%\Programs\backsight\backsight.exe`) is a copy of it: an update renames a running copy aside (`.old-<n>`) and puts the new one in its place ([Windows](windows.md#updates-and-uninstall-while-claude-code-runs)).
+The small program `~/.local/bin/backsight` points to. It always starts the current version of backsight, so an update or a rollback changes one link, and the hooks never call a stale binary. On Windows it is `current.exe`, a copy of the current version, and the command on PATH (`%LOCALAPPDATA%\Programs\backsight\backsight.exe`) is a copy of it: an update renames a running copy aside (`.old-<n>`) and puts the new one in its place ([Windows](windows.md#updates-and-uninstall-while-claude-code-runs)).
 
 ## Hooks, plugin, memory tools, skills
 
 How backsight plugs into Claude Code. The **plugin** `backsight` holds the **hooks** (commands Claude Code runs at session start, on each prompt, and so on), the four **memory tools** Claude calls (`memory_search`, `memory_read`, `memory_store`, `memory_credit`, served over MCP) and the **skills** (`/backsight:remember`, `/backsight:pause`, `/backsight:memory-retro`, `/backsight:memory`, `/backsight:doctor`, `/backsight:update`). See [how-it-works.md](how-it-works.md#hooks).
 
-In Codex, the same pieces come as two plugins: `backsight@backsight` (the memory tools, from a server Codex names `backsight`, and the skills, called `$backsight:remember` and so on) and `backsight-hooks@backsight` (the hooks). See [Codex](codex.md).
+In Codex, the same pieces come as two plugins: `backsight@backsight` (the memory tools, from a server Codex names `backsight`, and the skills, called `$backsight:remember` and so on) and `backsight-hooks@backsight` (the hooks). See [Codex](codex.md). In Mistral Vibe they come as one generated plugin directory (`<vibe home>/plugins/backsight/`): the memory tools as `mcp_backsight.memory_search` and so on, the skills invoked `/backsight:remember` and so on, and the hooks. See [Mistral Vibe](vibe.md).
 
 ## Embedding model and reranker
 

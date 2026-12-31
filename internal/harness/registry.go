@@ -7,15 +7,17 @@ import (
 )
 
 var (
-	mu       sync.RWMutex
-	adapters = []Adapter{Claude{}, Codex{}}
+	mu sync.RWMutex
+	// adapters are the harnesses that are on: those whose conversations
+	// backsight reads. Vibe moved here from known on 2026-12-30, its
+	// install (block 3) and conversations (block 6) having landed
+	// (0104 D1), as Codex did on 2026-11-11.
+	adapters = []Adapter{Claude{}, Codex{}, Vibe{}}
 	// known are the adapters ByID finds that are not on yet: a command
 	// line naming one (`hook --harness <id>`, `mcp --harness <id>`)
 	// reaches it, but nothing iterates it (All) and nothing defaults to
 	// it. A harness moves from here to adapters once its blocks land.
-	// None today: Codex moved on 2026-11-11, once its install (block 3)
-	// and its rollouts (block 6) had landed.
-	known []Adapter
+	known = []Adapter{}
 )
 
 // All are the adapters that are on, Claude Code's first, then in the

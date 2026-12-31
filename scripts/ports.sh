@@ -22,6 +22,7 @@
 #   28750  native-chain-windows.ps1 28750-28780 29861-29891 (its own Get-NcSlotPort)
 #   28800  codex/run.sh    28800-28830     29911-29941
 #   28850  macos-chain.sh  28850-28880     29961-29991 (no UI)
+#   28900  vibe/run.sh     28900-28930     30011-30041
 
 # slot_port base [port]: the port given, else base + slot x 10; refuses a
 # slot outside 0-3, no slot on CI, and an API or UI port of the live

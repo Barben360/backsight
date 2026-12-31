@@ -1,0 +1,40 @@
+{
+ "approve-auto-keys": {
+  "backsight_tools_keys": [
+   "backsight_memory_credit",
+   "backsight_memory_read",
+   "backsight_memory_search",
+   "backsight_memory_store"
+  ],
+  "mcp_calls_reaching_server": 1,
+  "policy": "auto-approve",
+  "session_id": "09d6f0bf-1758-28e8-bf96-4efb79db6d60",
+  "stderr": ""
+ },
+ "approve-auto-nokeys": {
+  "backsight_tools_keys": [],
+  "mcp_calls_reaching_server": 1,
+  "policy": "auto-approve",
+  "session_id": "87dda4da-3248-a820-4644-4bd2f5a47abb",
+  "stderr": ""
+ },
+ "approve-edits-keys": {
+  "backsight_tools_keys": [
+   "backsight_memory_credit",
+   "backsight_memory_read",
+   "backsight_memory_search",
+   "backsight_memory_store"
+  ],
+  "mcp_calls_reaching_server": 1,
+  "policy": "accept-edits",
+  "session_id": "344cedf1-1a1b-1354-25c7-6849e91821ec",
+  "stderr": ""
+ },
+ "approve-edits-nokeys": {
+  "backsight_tools_keys": [],
+  "mcp_calls_reaching_server": 0,
+  "policy": "accept-edits",
+  "session_id": "4f1639c4-34c4-29e7-7dce-def39587c8eb",
+  "stderr": "Tool call denied: mcp_backsight.memory_search (needs approval, which a headless run cannot give)"
+ }
+}

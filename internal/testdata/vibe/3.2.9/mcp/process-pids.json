@@ -1,0 +1,15 @@
+{
+ "note": "two separate vibe -p CLI invocations (each with its own app server), same VIBE_HOME: a new server process per CLI run. This does NOT exercise cross-session process sharing within one app server \u2014 that remains source-only (LH/vibe/_mcp_pool.py).",
+ "runs": {
+  "proc1": {
+   "pid": 498628,
+   "getcwd": "/tmp/vibe-spike/project",
+   "session_id": "e1c8df4e-cb4a-9498-9cba-5d0a4ab85001"
+  },
+  "proc2": {
+   "pid": 498804,
+   "getcwd": "/tmp/vibe-spike/project",
+   "session_id": "be4ba09e-d77e-1b9b-aa88-01857cdff9d0"
+  }
+ }
+}

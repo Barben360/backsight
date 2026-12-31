@@ -24,6 +24,13 @@ import (
 // is checked like any other and the test asks for its entry to be removed.
 var docsPending []string
 
+// pendingFlags names, per command path ("client install"), flags a text
+// already names that a later block builds. Each is accepted only while it
+// is missing; once built, it is checked like any other and the test that
+// declares the entry asks for its removal, as docsPending does for
+// commands. Doctor's advice test declares its entries.
+var pendingFlags = map[string][]string{}
+
 // docFiles lists the documents checked, relative to the repository root.
 func docFiles(t *testing.T) []string {
 	t.Helper()
@@ -175,6 +182,9 @@ func checkMention(root *cobra.Command, args []string, pending []string) error {
 				continue
 			}
 			if resolved && cmd.Flag(f) == nil {
+				if slices.Contains(pendingFlags[path], f) {
+					continue // named ahead of its build: accepted while missing
+				}
 				return fmt.Errorf("%q has no flag --%s", "backsight "+path, f)
 			}
 			if !resolved && root.PersistentFlags().Lookup(f) == nil && f != "help" {
