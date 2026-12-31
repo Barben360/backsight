@@ -227,7 +227,7 @@ Everything else in Codex's `config.toml` stays as it was. When `codex` is no lon
 
 `backsight setup --undo` removes the plugins, their marketplace and the hook trust from each Codex home setup wired (not from one that had them before), and puts Codex's memories back as they were. A `marketplace` named `backsight` that backsight did not create (a git one, say) is never removed: setup and `client install --codex` refuse it, naming it.
 
-`client uninstall --codex` also forgets the Codex home: no Codex session is read after it, and its sessions still queued for a backfill are dropped, never sent. `--codex-home <dir>` names another home than the recorded one; `--plan` shows what it would remove. A later `backsight setup --undo` leaves Codex alone, its memories setting included. `client install --codex` wires it again. `client uninstall` without `--codex` is refused: `backsight uninstall` removes backsight from every tool.
+`client uninstall --codex` also forgets the Codex home: no Codex session is read after it, and its sessions still queued for a backfill are dropped, never sent. `--codex-home <dir>` names another home than the recorded one; `--plan` shows what it would remove. A later `backsight setup --undo` leaves Codex alone, its memories setting included. `client install --codex` wires it again. `client uninstall` with neither `--codex` nor `--vibe` is refused: `backsight uninstall` removes backsight from this machine, every tool's wiring too.
 
 ## Windows
 

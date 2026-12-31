@@ -19,7 +19,7 @@ Long-term memory for [Claude Code](https://code.claude.com/docs/en/overview), [C
 
 > A *backsight* is the surveying reading taken back on a known point before moving forward.
 
-backsight is an independent project, not affiliated with or endorsed by Anthropic, OpenAI or Vectorize.
+backsight is an independent project, not affiliated with or endorsed by Anthropic, OpenAI, Vectorize or Mistral AI.
 
 ## Quick install
 
@@ -251,7 +251,7 @@ Every detail: [docs/install.md](docs/install.md).
 
 ## Check it works
 
-1. `backsight verify` runs every hook and the memory tools as Claude Code does, then stores and recalls a test memory; `backsight verify --codex` does the same as Codex does. Setup already ran the one for each tool it wired. No line should say `fail`.
+1. `backsight verify` runs every hook and the memory tools as Claude Code does, then stores and recalls a test memory; `backsight verify --codex` does the same as Codex does, and `backsight verify --vibe` as Mistral Vibe does. Setup already ran the one for each tool it wired. No line should say `fail`.
 2. Start a Claude Code session in one of your projects. Its first line is `🧠 backsight · 🗂️ <project>`; the very first session also shows `👋 Memory is on`, with where sessions go. In Codex, these lines come with your first prompt.
 3. `backsight doctor` checks the whole install. Right after setup, a warning that there is no backup yet is expected: the first one runs tonight, or now with `backsight backup create`.
 4. Work as usual. Once your first session has ended (or sat idle for 30 minutes) and a few minutes more have passed, `backsight verify --live` confirms it reached the server and became memories, and `backsight search "<a topic of that session>"` finds them.
@@ -270,7 +270,8 @@ Memory files from another tool ([LifeOS](https://github.com/danielmiessler/LifeO
 |---|---|---|
 | Stop recording this session | `/backsight:pause` in Claude Code (`/backsight:pause resume` to go on), `$backsight:pause` in Codex, `/backsight:pause` in Mistral Vibe | Recall keeps working. |
 | Never record a project | `backsight pause --project` in its directory | Recall keeps working there. |
-| Remove backsight from Codex only | `backsight client uninstall --codex` | Claude Code's wiring, your memory. |
+| Remove backsight from Codex only | `backsight client uninstall --codex` | Claude Code's and Vibe's wiring, your memory. |
+| Remove backsight from Mistral Vibe only | `backsight client uninstall --vibe` | Claude Code's and Codex's wiring, your memory. |
 | Undo setup | `backsight setup --undo` | backsight, your config and your memory; Claude Code, Codex and Vibe are as before. |
 | Remove backsight | `backsight uninstall` | Your memory server and backups. |
 | Remove everything | `backsight uninstall --delete-data --purge-local` | Your backups, and the Docker images ([uninstall.md](docs/uninstall.md)). |
@@ -359,7 +360,7 @@ You mostly use Claude Code, Codex or Mistral Vibe as before. Commands you may ne
 
 ## Status
 
-backsight is stable from v1.0.0: a one-person project, used daily by its author. Linux is the main tested platform. Windows 11 x86_64 is new: CI runs its tests and a full native install, store, backup, restore and uninstall on every pull request that changes more than documentation. Codex support is new in v1.2.0: CI drives a real Codex through setup, hook trust, a session, recall, credit, update and uninstall against a scripted model on every such pull request, and a test bench shares one memory between Claude Code on one PC and Codex on another; daily use with a real model is still young. Each release pins one Hindsight version, listed in [docs/compatibility.md](docs/compatibility.md).
+backsight is stable from v1.0.0: a one-person project, used daily by its author. Linux is the main tested platform. Windows 11 x86_64 is new: CI runs its tests and a full native install, store, backup, restore and uninstall on every pull request that changes more than documentation. Codex support is new in v1.2.0: CI drives a real Codex through setup, hook trust, a session, recall, credit, update and uninstall against a scripted model on every such pull request, and a test bench shares one memory between Claude Code on one PC and Codex on another; daily use with a real model is still young. Mistral Vibe support is new in this source tree, not yet in a release: CI drives a real Vibe through setup, a session, recall, credit, update and uninstall against a scripted model on every such pull request (the `vibe-chain` job, `scripts/vibe/`); daily use with a real model is still young. Each release pins one Hindsight version, listed in [docs/compatibility.md](docs/compatibility.md).
 
 Found a problem? Ask your agent: `/backsight:doctor` in Claude Code, `$backsight:doctor` in Codex, `/backsight:doctor` in Mistral Vibe. It diagnoses, fixes with your OK, and drafts the issue it files only once you confirm. Or run `backsight report` yourself: it prints a redacted diagnostic and a link to file a GitHub issue, and sends nothing itself. For a security problem, see [SECURITY.md](SECURITY.md).
 

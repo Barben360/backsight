@@ -46,7 +46,7 @@ Projects that a repository's untracked `.backsight.toml` lists under `related`: 
 
 ## Recall
 
-Finding the memories that match a prompt or a question and bringing them into Claude's context: on each prompt (the prompt hook), at session start (the briefing), and when Claude calls `memory_search`. See [how-it-works.md](how-it-works.md).
+Finding the memories that match a prompt or a question and bringing them into the agent's context: on each prompt (the prompt hook), at session start (the briefing), and when the agent calls `memory_search`. See [how-it-works.md](how-it-works.md).
 
 ## Briefing
 
@@ -70,7 +70,7 @@ A session settles when it ends, or once its last turn is 30 minutes old (the tur
 
 ## Backfill
 
-Sending your past sessions, the ones Claude Code still keeps on disk, so memory starts with your history. It runs in the background within a spending cap (`backsight retain backfill`).
+Sending your past sessions, the ones each coding tool still keeps on disk, so memory starts with your history. It runs in the background within a spending cap (`backsight retain backfill`).
 
 ## Outbox
 
@@ -90,7 +90,7 @@ Short for **restore epoch**: a counter that each restore of a backup raises on t
 
 ## Host
 
-The machine that runs the memory server your PCs share: a PC that also uses Claude Code, or a home server set up with `backsight setup --role server`. The server's backups, updates and restores are its job. See [several-pcs.md](several-pcs.md).
+The machine that runs the memory server your PCs share: a PC that also runs a coding tool, or a home server set up with `backsight setup --role server`. The server's backups, updates and restores are its job. See [several-pcs.md](several-pcs.md).
 
 ## Client
 

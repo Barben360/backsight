@@ -8,7 +8,7 @@ What to do when setup or memory stops working, and how to report a problem. Word
 backsight doctor
 ```
 
-doctor checks the whole install and changes nothing: the server, the bank, Claude Code's wiring, the jobs, the queues, backups, updates, disk and recent usage. Each line is `ok`, `info`, `WARN` or `ERROR`, and every problem comes with a `fix:` line, usually a command to run. `backsight doctor --json` gives the same report as JSON.
+doctor checks the whole install and changes nothing: the server, the bank, each tool's wiring, the jobs, the queues, backups, updates, disk and recent usage. Each line is `ok`, `info`, `WARN` or `ERROR`, and every problem comes with a `fix:` line, usually a command to run. `backsight doctor --json` gives the same report as JSON.
 
 `backsight verify` goes further: it runs every hook and the memory tools as Claude Code does, then a store-and-recall round trip (`--no-round-trip` skips the round trip and its LLM call); `backsight verify --codex` does the same for Codex, `backsight verify --vibe` for Mistral Vibe. `backsight verify --live` checks real use, read-only: this PC's latest settled session (30 minutes after its last turn) reached the server whole and its facts were consolidated, with an observation from it or, failing that, from one of this PC's 5 previous sessions. "pending" means not yet, with how long to wait; "fail" comes with a fix.
 
@@ -102,7 +102,7 @@ backsight server status
 backsight server start
 ```
 
-While the server is down, nothing is lost: sessions stay in Claude Code's transcripts and notes wait in a local queue. They are sent once it is back. If doctor says Docker is not running, start it (`systemctl start docker`) and check that your user can run `docker` without `sudo`.
+While the server is down, nothing is lost: sessions stay in each tool's transcripts and notes wait in a local queue. They are sent once it is back. If doctor says Docker is not running, start it (`systemctl start docker`) and check that your user can run `docker` without `sudo`.
 
 If the server rejects the API key, the key in `secrets.toml` and the server's `.env` differ: `backsight server render` writes the `.env` from your secrets again, then `backsight server start`.
 
@@ -202,7 +202,7 @@ On Windows, when Task Scheduler does not answer for the task (`schtasks` fails, 
 
 doctor's `server-id` check in error, and the session banner "⚠️ a different memory server answers at the joined address": this PC joined a server, and the one answering at its address now has another id (or none). Its host was reinstalled without a restore, or the address now leads to another machine. Each server has its own id, kept in its data, so a host replaced by a fresh install and a restore of its backup keeps its id. Its API key is new, though, and it listens on `127.0.0.1` only (a restore brings back the database, not `config.toml` nor `secrets.toml`): open it there again with `backsight server expose --private <ip> --out <file>`, then join it from each PC with `backsight connect --token-file <file>`; their sends go on where they were ([Several PCs, one memory](several-pcs.md#restore-and-purge-with-several-pcs)).
 
-While it lasts, this PC sends nothing: sessions stay in Claude Code's transcripts and notes in this PC's queue, so nothing is lost. Nor does it write anything else there: `forget` (with `--restore`, `--purge` or `--project`) refuses, `verify`'s round trip fails saying why, and no briefing page is created at session start; recall and the briefing still read what that server holds. To go on with the server now at that address, make a token on its host (`backsight server token --out <file>`) and join it again with `backsight connect --token-file <file>`. If the old server comes back at the address, sending resumes on its own at the next `backsight jobs tick`.
+While it lasts, this PC sends nothing: sessions stay in each tool's transcripts and notes in this PC's queue, so nothing is lost. Nor does it write anything else there: `forget` (with `--restore`, `--purge` or `--project`) refuses, `verify`'s round trip fails saying why, and no briefing page is created at session start; recall and the briefing still read what that server holds. To go on with the server now at that address, make a token on its host (`backsight server token --out <file>`) and join it again with `backsight connect --token-file <file>`. If the old server comes back at the address, sending resumes on its own at the next `backsight jobs tick`.
 
 ## doctor: a session part was never confirmed
 
@@ -212,7 +212,7 @@ A part given up: each part of a session is a document of its own, and sending on
 
 A part sent while the server's extraction LLM failed (a rejected key, say) is absent there for that reason: the server accepted it, then failed it. `jobs tick` holds the sends while that lasts (see [Extraction fails or costs too much](#extraction-fails-or-costs-too-much)), so only the parts sent before it found the failure end here.
 
-Some of that session's turns from this PC may be missing on the server. They are not lost: they are still in Claude Code's transcript of the session on this PC, as long as its retention keeps it (doctor's `retention` check). `backsight retain resend-failed --plan` lists the sessions of such parts, with the cost of sending each again whole; `backsight retain resend-failed --answer resend=yes` does it (see [Extraction fails or costs too much](#extraction-fails-or-costs-too-much)). When the session named is this PC's latest settled one, `backsight verify --live` compares each of its documents on the server with what this PC sent, by where each part ends (its number and last turn), not by its turns: it fails naming one that is absent or ends elsewhere once the server has nothing left queued for it (pending until then). It passes, naming it as continued on another PC, a document whose later part is another PC's, even when that PC's first part replaced this one's: there the missing turns do not show. For an older session, no command compares it.
+Some of that session's turns from this PC may be missing on the server. They are not lost: they are still in the tool's transcript of the session on this PC, as long as its retention keeps it (doctor's `retention` check). `backsight retain resend-failed --plan` lists the sessions of such parts, with the cost of sending each again whole; `backsight retain resend-failed --answer resend=yes` does it (see [Extraction fails or costs too much](#extraction-fails-or-costs-too-much)). When the session named is this PC's latest settled one, `backsight verify --live` compares each of its documents on the server with what this PC sent, by where each part ends (its number and last turn), not by its turns: it fails naming one that is absent or ends elsewhere once the server has nothing left queued for it (pending until then). It passes, naming it as continued on another PC, a document whose later part is another PC's, even when that PC's first part replaced this one's: there the missing turns do not show. For an older session, no command compares it.
 
 ## doctor: a session holds back turns of a removed directory
 
