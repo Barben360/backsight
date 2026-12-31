@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -12,10 +13,11 @@ import (
 )
 
 // genVibeTree is vibeTree with the test's fatal. home is the BACKSIGHT_HOME
-// value the install resolved ("" for the default home).
+// value the install resolved ("" for the default home). The shim binary is
+// nil: these tests pin the Unix form, whose wrapper is the script.
 func genVibeTree(t *testing.T, shim, binary, home string, skills map[string][]byte) map[string][]byte {
 	t.Helper()
-	tree, err := vibeTree(shim, binary, home, skills)
+	tree, err := vibeTree(shim, nil, binary, home, skills)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,6 +67,8 @@ func decodeHooks(t *testing.T, raw []byte) []hookEntry {
 // a float timeout, unique names (Vibe skips a duplicate), and only the
 // strict schema's fields.
 func TestVibeHooksTOML(t *testing.T) {
+	defer func(old string) { vibeGOOS = old }(vibeGOOS)
+	vibeGOOS = "linux" // this test pins the generator's linux form; the Windows form has TestVibeTreeWindowsForm
 	raw, err := vibeHooksTOML("/d/bin/current")
 	if err != nil {
 		t.Fatal(err)
@@ -198,6 +202,8 @@ func fnmatchTranslate(pattern string) string {
 // / and is case-sensitive, where the wheel's fnmatch crosses / and lowercases
 // both sides — the discriminating cases below pin that difference.
 func TestVibeHooksTOMLMatchers(t *testing.T) {
+	defer func(old string) { vibeGOOS = old }(vibeGOOS)
+	vibeGOOS = "linux" // this test pins the generator's linux form; the Windows form has TestVibeTreeWindowsForm
 	// The helper reproduces the recorded run, call for call.
 	raw, err := os.ReadFile("../testdata/vibe/3.2.9/matcher/results.json")
 	if err != nil {
@@ -309,9 +315,9 @@ func TestVibeHooksTOMLMatchers(t *testing.T) {
 // root), the wrapper (exec the quoted shim with the args given).
 func TestVibeTreeFiles(t *testing.T) {
 	defer func(old string) { vibeGOOS = old }(vibeGOOS)
-	vibeGOOS = "linux" // these tests pin the generator's linux form; the Windows refusal has TestVibeWindowsRefused
+	vibeGOOS = "linux" // these tests pin the generator's linux form; the Windows form has TestVibeTreeWindowsForm
 	tree := genVibeTree(t, "/d/bin/current", "1.0.0", "/d", map[string][]byte{"skills/pause/SKILL.md": []byte("one")})
-	for _, p := range []string{"plugin.json", "mcp.json", vibeWrapper, "ai.mistral.vibe/hooks.toml", "skills/pause/SKILL.md"} {
+	for _, p := range []string{"plugin.json", "mcp.json", vibeWrapperName(), "ai.mistral.vibe/hooks.toml", "skills/pause/SKILL.md"} {
 		if _, ok := tree[p]; !ok {
 			t.Errorf("no %s in the tree", p)
 		}
@@ -345,7 +351,7 @@ func TestVibeTreeFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv, ok := mcp.MCPServers[VibeServer]
-	if !ok || srv.Type != "stdio" || srv.Command != "./"+vibeWrapper {
+	if !ok || srv.Type != "stdio" || srv.Command != "./"+vibeWrapperName() {
 		t.Errorf("mcp.json server %+v", mcp.MCPServers)
 	}
 	if strings.Join(srv.Args, " ") != "mcp --harness vibe" {
@@ -371,11 +377,11 @@ func TestVibeTreeFiles(t *testing.T) {
 	if env := mcpDefault.MCPServers[VibeServer].Env; len(env) != 0 {
 		t.Errorf("default home env %v, want none", env)
 	}
-	if got := string(tree[vibeWrapper]); got != "#!/bin/sh\nexec '/d/bin/current' \"$@\"\n" {
+	if got := string(tree[vibeWrapperName()]); got != "#!/bin/sh\nexec '/d/bin/current' \"$@\"\n" {
 		t.Errorf("wrapper %q", got)
 	}
 	// A shim with a space is quoted in the wrapper.
-	if got := string(genVibeTree(t, "/d/my bin/current", "1.0.0", "/d", nil)[vibeWrapper]); !strings.Contains(got, "exec '/d/my bin/current'") {
+	if got := string(genVibeTree(t, "/d/my bin/current", "1.0.0", "/d", nil)[vibeWrapperName()]); !strings.Contains(got, "exec '/d/my bin/current'") {
 		t.Errorf("wrapper with a spaced shim %q", got)
 	}
 }
@@ -389,7 +395,7 @@ func TestVibeTreeFiles(t *testing.T) {
 // production file count.
 func TestVibeTreeChangesOnlyWithItsInputs(t *testing.T) {
 	defer func(old string) { vibeGOOS = old }(vibeGOOS)
-	vibeGOOS = "linux" // these tests pin the generator's linux form; the Windows refusal has TestVibeWindowsRefused
+	vibeGOOS = "linux" // these tests pin the generator's linux form; the Windows form has TestVibeTreeWindowsForm
 	skills := map[string][]byte{"skills/pause/SKILL.md": []byte("one")}
 	base := genVibeTree(t, "/d/bin/current", "1.0.0", "/d", skills)
 	if vibeChanged(base, genVibeTree(t, "/d/bin/current", "1.0.0", "/d", skills)) {
@@ -420,6 +426,66 @@ func TestVibeTreeChangesOnlyWithItsInputs(t *testing.T) {
 	}
 	if d := diff(genVibeTree(t, "/d/bin/current", "1.0.0", "/d", map[string][]byte{"skills/pause/SKILL.md": []byte("two")})); len(d) != 1 || d[0] != "skills/pause/SKILL.md" {
 		t.Errorf("a changed skill: %v", d)
+	}
+}
+
+// The Windows form (0104 D2, phase 3a): vibeTree generates instead of
+// refusing. The wrapper is a copy of the shim binary, current.exe inside
+// the plugin root (Vibe spawns the MCP stdio command with CreateProcess,
+// which cannot start an sh script); mcp.json's command is "./current.exe";
+// the hook commands keep the sh form with the shim in forward slashes,
+// run through Git Bash. Without the shim binary the form refuses, rather
+// than write an empty wrapper no check would flag.
+func TestVibeTreeWindowsForm(t *testing.T) {
+	defer func(old string) { vibeGOOS = old }(vibeGOOS)
+	vibeGOOS = "windows"
+	shim := `C:\Users\bstest\data\bin\current.exe`
+	bin := []byte("MZ-fake-shim-binary")
+	tree, err := vibeTree(shim, bin, "1.0.0", `C:\Users\bstest`, map[string][]byte{"skills/pause/SKILL.md": []byte("one")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := tree["current.exe"]; !bytes.Equal(got, bin) {
+		t.Errorf("current.exe %q, want a copy of the shim binary", got)
+	}
+	if _, ok := tree["backsight-shim"]; ok {
+		t.Error("the Unix script wrapper is in the Windows tree")
+	}
+	for _, p := range []string{"plugin.json", "mcp.json", "ai.mistral.vibe/hooks.toml", "skills/pause/SKILL.md"} {
+		if _, ok := tree[p]; !ok {
+			t.Errorf("no %s in the tree", p)
+		}
+	}
+	var mcp struct {
+		MCPServers map[string]struct {
+			Command string            `json:"command"`
+			Env     map[string]string `json:"env"`
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(tree["mcp.json"], &mcp); err != nil {
+		t.Fatal(err)
+	}
+	srv := mcp.MCPServers[VibeServer]
+	if srv.Command != "./current.exe" {
+		t.Errorf("mcp.json command %q, want ./current.exe", srv.Command)
+	}
+	if srv.Env["BACKSIGHT_HOME"] != `C:\Users\bstest` {
+		t.Errorf("env %v, want the home root", srv.Env)
+	}
+	entries := decodeHooks(t, tree["ai.mistral.vibe/hooks.toml"])
+	events := (Vibe{}).Events()
+	if len(entries) != len(events) {
+		t.Fatalf("%d hook entries, %d ruled rows", len(entries), len(events))
+	}
+	for i, e := range entries {
+		if !strings.HasPrefix(e.Command, "'C:/Users/bstest/data/bin/current.exe' ") ||
+			!strings.HasSuffix(e.Command, " hook --harness vibe "+events[i].Event) {
+			t.Errorf("row %d: command %q, want the forward-slash shim then the event", i, e.Command)
+		}
+	}
+	// No shim binary: the form refuses, rather than write an empty wrapper.
+	if _, err := vibeTree(shim, nil, "1.0.0", "", nil); err == nil || !strings.Contains(err.Error(), "copy of the shim") {
+		t.Errorf("the Windows form without the shim binary: %v", err)
 	}
 }
 
