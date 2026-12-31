@@ -28,7 +28,7 @@ The plugin comes from the same source as the Claude Code plugin and Codex's, so 
 
 ## Requirements
 
-- **Mistral Vibe 3.2.9 or newer**, with `vibe` on your PATH (`pip install mistral-vibe`). Setup and `backsight client install --vibe` refuse an older version: 3.2.9 is the oldest backsight was checked on. [compatibility.md](compatibility.md) lists it.
+- **Mistral Vibe 3.2.9 or newer on Linux and macOS, 3.2.10 or newer on Windows**, with `vibe` on your PATH (`pip install mistral-vibe`). Setup and `backsight client install --vibe` refuse an older version for the platform: 3.2.9 is the oldest checked on Unix, and 3.2.10 the oldest whose Windows wrapper and hook-shell behavior were checked. [compatibility.md](compatibility.md) lists both.
 - What backsight itself needs: Linux, macOS or Windows 11 x86_64 ([Windows](#windows) requires Git Bash for Vibe), and an LLM provider for the server ([install](install.md#requirements)). Claude Code and Codex are not needed for Vibe alone.
 - No MCP server of yours named `backsight` in Vibe ([the memory server's name](#the-memory-servers-name)).
 

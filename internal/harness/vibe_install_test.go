@@ -21,7 +21,7 @@ import (
 // implemented here, with its tests below.
 func init() {
 	vibeOwns("vibe_install.go", vibePart{over: true,
-		done: []string{"MinVersion", "ProfileVar", "IsDefaultProfile", "Locate", "Detect", "Install", "Uninstall",
+		done: []string{"MinVersion", "MinVersionFor", "ProfileVar", "IsDefaultProfile", "Locate", "Detect", "Install", "Uninstall",
 			"Installed", "Drift", "HookCommand", "ShellHome", "RecordHome", "RecordedHome"}})
 }
 

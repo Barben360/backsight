@@ -24,15 +24,30 @@ import (
 // internal/vibecfg's, applied by the caller through the config editor (as
 // Codex's are), never written behind Vibe's back.
 
-// VibeMinVersion is the oldest Mistral Vibe every fact of C15 was
-// observed on (0104 D8); setup and doctor refuse an older one.
-const VibeMinVersion = "3.2.9"
+const (
+	// VibeMinVersion is the oldest Mistral Vibe every Unix fact of C15 was
+	// observed on (0104 D8); setup and doctor refuse an older one.
+	VibeMinVersion = "3.2.9"
+	// VibeMinVersionWindows is the oldest Mistral Vibe the Windows plugin
+	// was verified on: its CreateProcess wrapper and Git Bash hook-shell
+	// auto-detection were checked on 3.2.10, not on 3.2.9.
+	VibeMinVersionWindows = "3.2.10"
+)
 
 // vibeHomeVar moves Vibe's home; unlike Codex, Vibe creates it at its
 // first run, so a named home need not exist yet.
 const vibeHomeVar = "VIBE_HOME"
 
-func (Vibe) MinVersion() string { return VibeMinVersion }
+// MinVersionFor is the oldest Mistral Vibe backsight verified on goos.
+func (Vibe) MinVersionFor(goos string) string {
+	if goos == "windows" {
+		return VibeMinVersionWindows
+	}
+	return VibeMinVersion
+}
+
+// MinVersion is the minimum for the host runtime; setup and doctor use it.
+func (Vibe) MinVersion() string { return Vibe{}.MinVersionFor(runtime.GOOS) }
 
 // ProfileVar is "": the Vibe home is resolved once (ShellHome) and
 // recorded, never read from a shell afterwards, so the shared

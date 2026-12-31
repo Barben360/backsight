@@ -191,7 +191,7 @@ func TestClientInstallVibeWindowsGitBash(t *testing.T) {
 	clientVibeGOOS = "windows"
 	home := devInstall(t, true)
 	withClaude(t)
-	withVibeRunner(t, "3.2.9")
+	withVibeRunner(t, "3.2.10")
 
 	// No Git Bash discoverable: NeedsUser, naming Git Bash and the install
 	// action, and nothing written — no plugin, no recorded home.
@@ -218,6 +218,32 @@ func TestClientInstallVibeWindowsGitBash(t *testing.T) {
 	}
 }
 
+// Windows verified the binary wrapper and Git Bash hook-shell behavior on
+// Vibe 3.2.10, so 3.2.9 is too old there even with Git Bash present. Unix
+// keeps its 3.2.9 minimum (TestClientInstallVibeFirstTime).
+func TestClientInstallVibeWindowsMinVersion(t *testing.T) {
+	defer func(old string) { clientVibeGOOS = old }(clientVibeGOOS)
+	defer func(old func() string) { vibeGitBash = old }(vibeGitBash)
+	clientVibeGOOS = "windows"
+	vibeGitBash = func() string { return `C:\Git\bin\bash.exe` }
+	home := devInstall(t, true)
+	withClaude(t)
+	withVibeRunner(t, "3.2.9")
+
+	code, out, _ := run(t, "client", "install", "--vibe", "--json")
+	if code != output.NeedsUser || !strings.Contains(out, "Mistral Vibe 3.2.9") || !strings.Contains(out, "older than 3.2.10") {
+		t.Errorf("Windows with Vibe 3.2.9: exit %d\n%s", code, out)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".vibe", "plugins", "backsight")); !os.IsNotExist(err) {
+		t.Errorf("the refused install wrote the plugin: %v", err)
+	}
+
+	withVibeRunner(t, "3.2.10")
+	if res := installVibe(t); res.Client != harnessid.Vibe {
+		t.Errorf("Windows with Vibe 3.2.10: %+v", res)
+	}
+}
+
 // A plan on a Windows FIRST install, with no shim on disk (the shim step
 // only plans): the plan must not error — the Windows wrapper is a copy of
 // the shim binary, which does not exist yet — and must report the plugin
@@ -231,7 +257,7 @@ func TestClientInstallVibeWindowsPlanFirstInstall(t *testing.T) {
 	vibeGitBash = func() string { return `C:\Git\bin\bash.exe` }
 	home := devInstall(t, true)
 	withClaude(t)
-	withVibeRunner(t, "3.2.9")
+	withVibeRunner(t, "3.2.10")
 
 	code, out, errOut := run(t, "client", "install", "--vibe", "--plan", "--json")
 	if code != output.OK {

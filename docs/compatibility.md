@@ -12,7 +12,7 @@ What this source tree pins and requires. A release built from it ships exactly t
 | PostgreSQL | `pgvector/pgvector:pg18@sha256:2358fcba361ed2233a5ed81b5fe4ca779ccb304120ce531a3bf51c0ed7e2bc11` | the binary: `server render` writes this image |
 | Claude Code | `2.1.309` or newer | setup's pre-flight and `client install` refuse an older version |
 | Codex | `0.167.0` or newer, only to wire Codex ([Codex](codex.md)) | setup's pre-flight and `client install --codex` refuse an older version |
-| Mistral Vibe | `3.2.9` or newer, only to wire Vibe ([Mistral Vibe](vibe.md)); Windows is supported behind the Git Bash check | setup's pre-flight and `client install --vibe` refuse an older version, and the Windows install refuses when Git Bash is not discoverable |
+| Mistral Vibe | `3.2.9` or newer on Linux and macOS, `3.2.10` or newer on Windows, only to wire Vibe ([Mistral Vibe](vibe.md)); Windows is supported behind the Git Bash check | setup's pre-flight and `client install --vibe` refuse an older version for the platform, and the Windows install refuses when Git Bash is not discoverable |
 | Docker | Docker Engine (Linux) or Docker Desktop, usable by your user without `sudo` (the `docker` group, or rootless Docker) | setup's pre-flight runs `docker info`; it checks no minimum version |
 | Docker Compose | v2 or newer, the `docker compose` plugin (not the old `docker-compose` v1) | setup's pre-flight runs `docker compose version` and refuses v1 |
 

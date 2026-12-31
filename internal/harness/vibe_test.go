@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -150,8 +151,14 @@ func TestVibeIdentityAndTools(t *testing.T) {
 	if got := v.ToolNames(); !slices.Equal(got, want) {
 		t.Errorf("tools %v", got)
 	}
-	if v.MinVersion() != "3.2.9" {
-		t.Error(v.MinVersion())
+	if got := v.MinVersionFor("linux"); got != "3.2.9" {
+		t.Errorf("Unix minimum %q, want 3.2.9", got)
+	}
+	if got := v.MinVersionFor("windows"); got != "3.2.10" {
+		t.Errorf("Windows minimum %q, want 3.2.10", got)
+	}
+	if got, want := v.MinVersion(), v.MinVersionFor(runtime.GOOS); got != want {
+		t.Errorf("host minimum %q, want %q for %s", got, want, runtime.GOOS)
 	}
 	// The home is recorded, never read from a shell: no variable for the
 	// shared lookup to read (0104 D1).

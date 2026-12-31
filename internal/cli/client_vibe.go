@@ -204,8 +204,9 @@ func clientInstallVibe(ctx context.Context, flag string, plan bool) (clientInsta
 	if err != nil {
 		return res, needsVibe("the vibe command is missing or failed: " + err.Error())
 	}
-	if !atLeast(version, vibe.MinVersion()) {
-		return res, needsVibe(fmt.Sprintf("Mistral Vibe %s is older than %s, the oldest version backsight was verified on", version, vibe.MinVersion()))
+	minimum := vibe.MinVersionFor(clientVibeGOOS)
+	if !atLeast(version, minimum) {
+		return res, needsVibe(fmt.Sprintf("Mistral Vibe %s is older than %s, the oldest version backsight was verified on", version, minimum))
 	}
 	add("vibe", "done", version+" in "+dir)
 
