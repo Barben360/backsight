@@ -333,7 +333,8 @@ func TestVibeHookCommand(t *testing.T) {
 		}
 	}
 	// Windows: the sh form again (Vibe runs the command through Git Bash,
-	// command_environment="git_bash", phase 3b), the shim path in forward
+	// which it auto-detects via host_command_environment_mode, phase 3b),
+	// the shim path in forward
 	// slashes — bash runs a C:/…/current.exe directly. The conversion must
 	// hold on any host, vibeGOOS being test-overridden.
 	win, err := v.HookCommand(`C:\Users\bstest\data\bin\current.exe`, EventStop, true)
