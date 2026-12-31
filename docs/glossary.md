@@ -16,7 +16,7 @@ One thing the server remembers: a short fact in English, tagged with its project
 
 ## Fact
 
-Short for **raw fact**: what extraction writes from one document, one durable statement with a kind (decision, correction, convention, pitfall, state, lesson, plan) and a date. `memory_store` and `backsight store` take every kind but `plan`: plans come from the sessions. Facts you or Claude store with `backsight store` or `memory_store` are raw facts too.
+Short for **raw fact**: what extraction writes from one document, one durable statement with a kind (decision, correction, convention, pitfall, state, lesson, plan) and a date. `memory_store` and `backsight store` take every kind but `plan`: plans come from the sessions. Facts you or your agent store with `backsight store` or `memory_store` are raw facts too.
 
 The server also gives each raw fact one of two types, and `backsight stats bank` and the dashboard count them apart. An **agent action** (the server's `experience`) is a fact the extraction model read as something the agent did itself ("I changed the retry delay"); a **fact** (the server's `world`) is everything else, rules and decisions stated in a session included. Both come from the same documents, sessions mostly. The split is the model's judgement, so it moves when the extraction model changes. backsight treats both types alike: recall reads observations, and falls back to both types together.
 
@@ -50,15 +50,15 @@ Finding the memories that match a prompt or a question and bringing them into th
 
 ## Briefing
 
-The short page Claude gets at session start about the current project: open items, recent work, rules in force. The server writes it from the project's memories, as notes to verify: your words in the session and the project's `CLAUDE.md` or `AGENTS.md` take precedence.
+The short page the agent gets at session start about the current project: open items, recent work, rules in force. The server writes it from the project's memories, as notes to verify: your words in the session and the project's `CLAUDE.md` or `AGENTS.md` take precedence.
 
 ## Credit, confident miss
 
-How a memory shown to Claude counts once its turn is over: a **credit** when Claude reported using it, a **confident miss** when it was shown near the top and Claude, reporting on that turn, did not use it then or later in the session, before the showing settles (at least 30 minutes old and its turn over), **unknown** when Claude never reported. Recall ranks memories by these counts ([how-it-works.md](how-it-works.md#which-memories-helped)).
+How a memory shown to the agent counts once its turn is over: a **credit** when the agent reported using it, a **confident miss** when it was shown near the top and the agent, reporting on that turn, did not use it then or later in the session, before the showing settles (at least 30 minutes old and its turn over), **unknown** when the agent never reported. Recall ranks memories by these counts ([how-it-works.md](how-it-works.md#which-memories-helped)).
 
 ## Save prompt
 
-The line the prompt hook adds when your prompt looks like a rule, a correction or an approval, asking Claude to store it with `memory_store` if it is durable.
+The line the prompt hook adds when your prompt looks like a rule, a correction or an approval, asking the agent to store it with `memory_store` if it is durable.
 
 ## Retain
 
@@ -110,7 +110,7 @@ A session resumed on two PCs from a copied transcript. Each PC sends the turns t
 
 ## Shim
 
-The small program `~/.local/bin/backsight` points to. It always starts the current version of backsight, so an update or a rollback changes one link, and Claude Code's hooks never call a stale binary. On Windows it is `current.exe`, a copy of the current version, and the command on PATH (`%LOCALAPPDATA%\Programs\backsight\backsight.exe`) is a copy of it: an update renames a running copy aside (`.old-<n>`) and puts the new one in its place ([Windows](windows.md#updates-and-uninstall-while-claude-code-runs)).
+The small program `~/.local/bin/backsight` points to. It always starts the current version of backsight, so an update or a rollback changes one link, and the hooks never call a stale binary. On Windows it is `current.exe`, a copy of the current version, and the command on PATH (`%LOCALAPPDATA%\Programs\backsight\backsight.exe`) is a copy of it: an update renames a running copy aside (`.old-<n>`) and puts the new one in its place ([Windows](windows.md#updates-and-uninstall-while-claude-code-runs)).
 
 ## Hooks, plugin, memory tools, skills
 
