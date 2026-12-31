@@ -180,6 +180,44 @@ func TestClientInstallVibeRefusals(t *testing.T) {
 	}
 }
 
+// Windows (phases 3b/3c): the install is offered, but refuses before
+// writing anything when no Git Bash is discoverable — backsight's hook
+// commands are sh-form (phase 3a) and Vibe runs them through the shell it
+// resolves, another shell when no bash.exe is found — and proceeds when
+// one is.
+func TestClientInstallVibeWindowsGitBash(t *testing.T) {
+	defer func(old string) { clientVibeGOOS = old }(clientVibeGOOS)
+	defer func(old func() string) { vibeGitBash = old }(vibeGitBash)
+	clientVibeGOOS = "windows"
+	home := devInstall(t, true)
+	withClaude(t)
+	withVibeRunner(t, "3.2.9")
+
+	// No Git Bash discoverable: NeedsUser, naming Git Bash and the install
+	// action, and nothing written — no plugin, no recorded home.
+	vibeGitBash = func() string { return "" }
+	code, out, _ := run(t, "client", "install", "--vibe", "--json")
+	if code != output.NeedsUser || !strings.Contains(out, "Git Bash") || !strings.Contains(out, "winget install --id Git.Git") {
+		t.Errorf("without Git Bash: exit %d\n%s", code, out)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".vibe", "plugins", "backsight")); !os.IsNotExist(err) {
+		t.Errorf("the refused install wrote the plugin: %v", err)
+	}
+	st, err := state.Load(pathsOf(home).StateFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := st.ClientOf(harnessid.Vibe); c != nil {
+		t.Errorf("the refused install recorded a Vibe home: %+v", c)
+	}
+
+	// Git Bash discoverable: the install proceeds.
+	vibeGitBash = func() string { return `C:\Git\bin\bash.exe` }
+	if res := installVibe(t); res.Client != harnessid.Vibe {
+		t.Errorf("with Git Bash: %+v", res)
+	}
+}
+
 // client install --vibe --plan writes nothing: no plugin, no config.toml,
 // no state entry, and says what it would do.
 func TestClientInstallVibePlan(t *testing.T) {

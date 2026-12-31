@@ -130,9 +130,8 @@ type Inputs struct {
 	// there (decision 0085 D10).
 	Codex, ClaudeFound, CodexMemories bool
 	// Vibe: the vibe command answers in the Mistral Vibe home setup acts
-	// on (the tools question's found list and default). Never offered on
-	// Windows (0104 D2: the plugin's Windows form is not ruled), so false
-	// there.
+	// on (the tools question's found list and default). On Windows the
+	// wiring checks Git Bash is discoverable first (phase 3b).
 	Vibe bool
 	// CodexImport counts the files `backsight import --from codex` would
 	// send from Codex's own memories, priced for a model; nil or 0 files:
