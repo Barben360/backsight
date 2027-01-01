@@ -6,7 +6,7 @@ How backsight finds, checks and installs new releases.
 
 The daily job checks backsight's GitHub releases. When a newer one exists:
 
-- the next Claude Code session shows one line with the installed and new versions only, and the two ways to update: "⬆️ backsight 0.1.14-m6 → 0.1.15-m6 · update here: `/backsight:update` · or in a terminal: `backsight update apply`" (with "(3 newer)" after the new version when several releases are newer);
+- the next session shows one line with the installed and new versions only, and the two ways to update: "⬆️ backsight 0.1.14-m6 → 0.1.15-m6 · update here: `/backsight:update` · or in a terminal: `backsight update apply`" (in Codex it names `$backsight:update`; "(3 newer)" follows the new version when several releases are newer);
 - `backsight doctor` shows it in its `update` check.
 
 `backsight update check` asks now and lists the newer releases with their notes. `backsight changelog` prints the notes of every release (`--since <version>` for the newer ones only). Release notes are not signed, so no session line shows them; `/backsight:update` summarises them only when you ask for an update.
@@ -57,7 +57,7 @@ backsight update apply
 `update apply`:
 
 1. downloads the release archive with its `checksums.txt` and signature, and verifies both; if either fails, nothing changes (exit 20);
-2. takes the maintenance lock, installs the new binary next to the old one, and switches the shim, so `backsight` on your PATH runs the new version (on Windows, where running Claude Code sessions hold the shim, it renames the running copy aside: [Windows](windows.md#updates-and-uninstall-while-claude-code-runs));
+2. takes the maintenance lock, installs the new binary next to the old one, and switches the shim, so `backsight` on your PATH runs the new version (on Windows, where running coding tool sessions hold the shim, it renames the running copy aside: [Windows](windows.md#updates-and-uninstall-while-claude-code-runs));
 3. runs the new version's client migrations, its plugin update and its scheduler refresh, and with Codex wired, its `client install --codex`, which adds again the Codex plugins whose files changed, and with Vibe wired, its `client install --vibe`, which regenerates Vibe's plugin;
 4. if the new release pins another Hindsight version, upgrades the server (below);
 5. runs the new version's `bank apply`, which sends its bank template when it differs from the one the bank was given (a failure there is only a warning: run `backsight bank apply`). From v0.1.4-m5 it first renames a bank still called `claude-memory` to `backsight` (`backsight bank rename`); when the server is busy, the daily job does it after its backup;

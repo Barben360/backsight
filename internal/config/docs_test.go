@@ -37,7 +37,7 @@ func tomlKeys(prefix string, v reflect.Value) map[string]reflect.Value {
 	t := v.Type()
 	for i := range t.NumField() {
 		tag, _, _ := strings.Cut(t.Field(i).Tag.Get("toml"), ",")
-		if tag == "" || tag == "-" {
+		if tag == "" || tag == "-" || t.Field(i).Tag.Get("removed") != "" {
 			continue
 		}
 		key := prefix + tag

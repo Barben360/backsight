@@ -54,7 +54,7 @@ The files follow the [Open Knowledge Format](https://github.com/GoogleCloudPlatf
 - The text of a source that belongs to another project than its observation: only its id and dates are given.
 - What the server keeps beside a memory's text: the context it was extracted with, its metadata, its entities and links.
 
-A memory hidden on this PC after it was reported wrong or never used is exported: the server still holds it.
+A memory hidden on this PC after it was reported wrong or outdated is exported: the server still holds it.
 
 ## Search the files
 

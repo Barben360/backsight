@@ -18,7 +18,7 @@ Setup generates one plugin in the Vibe home it wired, at `<vibe home>/plugins/ba
 With it, a Vibe session works as a Claude Code one ([daily use](daily-use.md)):
 
 - **At session start**, the memory guide and the project's briefing, and backsight's first line (`🧠 backsight · 🗂️ <project>`).
-- **On each prompt**, up to 3 relevant memories (5 when the extra ones are confidently relevant), the reminder, the nudge and the save prompt. A subagent's task gets no recall: its start already gave it a short guide and the top of the briefing.
+- **On each prompt**, up to 3 relevant memories, the reminder, the nudge and the save prompt. A subagent's task gets no recall: its start already gave it a short guide and the top of the briefing.
 - **The memory tools** `memory_search`, `memory_read`, `memory_store` and `memory_credit`. Vibe names a server's tools `mcp_<server>.<tool>`, so they are `mcp_backsight.memory_search` and so on, and it exposes them to the model inside its `run_typescript` tool, as `tools.mcp_backsight.<tool>`: the model finds them with its tool search and calls them there. Each call carries its session in a `_backsight_session` argument the pre-tool hook injects into the call's arguments ([how Vibe differs](#how-mistral-vibe-differs-from-claude-code)).
 - **The end-of-turn check**: a turn that showed memories and ends without `memory_credit` is held once — the hook's deny answers the reason as a user message and the turn continues — then ends undeclared, as in Claude Code.
 - **Subagents**: a short guide and the top of the briefing when one starts, and its searches journaled under its own session. Its final report is not kept as a note yet and its end-of-turn check does not run yet — one design item, pending.
@@ -140,7 +140,7 @@ Each PC that joins a shared memory runs Claude Code, Codex, Vibe or any combinat
 
 ## Checking Mistral Vibe
 
-`backsight verify --vibe` runs each of backsight's hooks as Vibe sends it, its memory server as Vibe starts it (each call's session read from its `_backsight_session` argument, and the pre-tool hook's answer checked for the injection), then a store-and-recall round trip; setup runs it when it wires Vibe ([when it fails](troubleshooting.md)).
+`backsight verify --vibe` runs each of backsight's hooks as Vibe sends it, its memory server as Vibe starts it (each call's session read from its `_backsight_session` argument, and the pre-tool hook's answer checked for the injection), then a store-and-recall round trip; setup runs it when it wires Vibe ([when it fails](troubleshooting.md#verify---vibe-fails)).
 
 Once Vibe is wired, `backsight doctor` adds its Vibe checks: `vibe` (the version), `vibe-plugin` (the plugin installed), `vibe-drift` (the plugin files are this binary's), `vibe-hooks` (the hooks ran in the latest session since the wiring), `vibe-tools` (the served tools declare the identity field the hook injects), `vibe-records` (session records backsight does not know), `vibe-mcp-name` (another server named `backsight`) and `vibe-shim` (the program behind the shim). A machine without Vibe wired shows none of them. Each check, and its fix: [troubleshooting](troubleshooting.md#other-doctor-warnings).
 
