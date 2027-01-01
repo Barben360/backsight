@@ -206,3 +206,22 @@ func TestPrintCommandsWarnOfACleartextLAN(t *testing.T) {
 		t.Errorf("answered, yet the comment stays:\n%s", out)
 	}
 }
+
+func TestPrintCommandsNormalizesMistral(t *testing.T) {
+	setBuild(t, "9.9.9", "abc1234")
+	code, out, errOut := run(t, "server", "install", "--print-commands", "--provider", "mistral")
+	if code != output.OK {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+	for _, want := range []string{
+		"backsight secret set llm_api_key",
+		"--answer provider=mistral --answer model=mistral-small-2603 --answer base_url=https://api.mistral.ai/v1",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "--answer provider=openai") {
+		t.Errorf("the setup command lost the distinct Mistral answer identity:\n%s", out)
+	}
+}

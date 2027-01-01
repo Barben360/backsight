@@ -1412,3 +1412,52 @@ func TestSSHInstallMasksAnEscapedKeyInAHostQuestion(t *testing.T) {
 		t.Errorf("exit %d, want the question masked\n%s%s", code, out, errOut)
 	}
 }
+
+func TestSSHInstallNormalizesMistral(t *testing.T) {
+	_, src, h := sshMachine(t, "100.101.1.2")
+	code, out, errOut := run(t, sshInstallArgs(src, "--provider", "mistral", "--json")...)
+	if code != output.OK {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+	setupCall := h.call("setup")
+	if setupCall == nil {
+		t.Fatal("the host ran no setup step")
+	}
+	words := strings.Join(setupCall.words, " ")
+	for _, want := range []string{
+		"--answer provider=mistral",
+		"--answer model=mistral-small-2603",
+		"--answer base_url=https://api.mistral.ai/v1",
+	} {
+		if !strings.Contains(words, want) {
+			t.Errorf("host setup lacks %q: %s", want, words)
+		}
+	}
+	if strings.Contains(words, "--answer provider=openai") {
+		t.Errorf("host setup lost the distinct Mistral answer identity: %s", words)
+	}
+	if h.call("secret set") == nil {
+		t.Error("the normalized native openai provider did not require its LLM key")
+	}
+}
+
+func TestSSHInstallKeyRequirementUsesNormalizedProvider(t *testing.T) {
+	tests := []struct {
+		name     string
+		answerID string
+		keyless  map[string]bool
+		want     bool
+	}{
+		{name: "Mistral uses the native openai entry", answerID: "mistral", keyless: map[string]bool{"openai": true}, want: true},
+		{name: "an alias entry is not consulted", answerID: "mistral", keyless: map[string]bool{"mistral": true}, want: false},
+		{name: "an existing keyless provider is unchanged", answerID: "ollama", keyless: map[string]bool{"ollama": true}, want: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := keylessProvider(tc.answerID, "model", "https://api.mistral.ai/v1", tc.keyless)
+			if got != tc.want {
+				t.Errorf("keylessProvider(%q) = %v, want %v", tc.answerID, got, tc.want)
+			}
+		})
+	}
+}

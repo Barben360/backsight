@@ -702,3 +702,65 @@ func TestMistralAndOpenAIProviderQuestionsStayDistinct(t *testing.T) {
 		})
 	}
 }
+
+func TestAnExistingConfigMapsNativeProviderIdentity(t *testing.T) {
+	tests := []struct {
+		name       string
+		llm        config.LLM
+		wantID     string
+		contradict string
+	}{
+		{name: "native Mistral triple", llm: config.LLM{Provider: "openai", Model: "mistral-small-2603", BaseURL: "https://api.mistral.ai/v1"}, wantID: "mistral", contradict: "openai"},
+		{name: "model-only change keeps Mistral identity", llm: config.LLM{Provider: "openai", Model: "mistral-5-nano", BaseURL: "https://api.mistral.ai/v1"}, wantID: "mistral", contradict: "openai"},
+		{name: "native OpenAI triple", llm: config.LLM{Provider: "openai", Model: "gpt-6-luna"}, wantID: "openai", contradict: "mistral"},
+		{name: "Mistral model on a custom endpoint stays OpenAI-compatible", llm: config.LLM{Provider: "openai", Model: "mistral-5-flash", BaseURL: "https://llm.example.test/v1"}, wantID: "openai", contradict: "mistral"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := adopted(t)
+			cfg.LLM = tc.llm
+			qs, _, err := Resolve(Inputs{Config: cfg, Answers: map[string]string{"provider": tc.wantID}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if provider := find(t, qs, "provider"); provider.Value != tc.wantID || provider.Source != "config" {
+				t.Errorf("provider = %+v, want config identity %q", provider, tc.wantID)
+			}
+			if model := find(t, qs, "model"); model.Value != tc.llm.Model || model.Source != "config" {
+				t.Errorf("model = %+v, want config model %q", model, tc.llm.Model)
+			}
+			if base := find(t, qs, "base_url"); base.Value != tc.llm.BaseURL || base.Source != "config" {
+				t.Errorf("base URL = %+v, want config value %q", base, tc.llm.BaseURL)
+			}
+			_, _, err = Resolve(Inputs{Config: cfg, Answers: map[string]string{"provider": tc.contradict}})
+			var ue *UsageError
+			if !errors.As(err, &ue) || !strings.Contains(ue.Msg, "llm.provider") {
+				t.Errorf("provider=%s against this config: %v, want an llm.provider contradiction", tc.contradict, err)
+			}
+		})
+	}
+}
+
+func TestAnExistingConfigIdentityForNativeLLM(t *testing.T) {
+	tests := []struct {
+		name     string
+		llm      config.LLM
+		wantID   string
+		wantHost string
+	}{
+		{name: "Mistral endpoint", llm: config.LLM{Provider: "openai", Model: "mistral-small-2603", BaseURL: "https://api.mistral.ai/v1"}, wantID: "mistral", wantHost: "api.mistral.ai"},
+		{name: "host case port and trailing dot normalize", llm: config.LLM{Provider: "openai", Model: "mistral-small-2603", BaseURL: "https://API.MISTRAL.AI.:443/v1"}, wantID: "mistral", wantHost: "api.mistral.ai"},
+		{name: "model-only change keeps identity", llm: config.LLM{Provider: "openai", Model: "mistral-5-nano", BaseURL: "https://api.mistral.ai/v1"}, wantID: "mistral", wantHost: "api.mistral.ai"},
+		{name: "model name never claims a custom endpoint", llm: config.LLM{Provider: "openai", Model: "mistral-5-flash", BaseURL: "https://LLM.Example.Test:8443/v1"}, wantID: "openai", wantHost: "llm.example.test"},
+		{name: "model name never claims an empty endpoint", llm: config.LLM{Provider: "openai", Model: "mistral-5-flash"}, wantID: "openai"},
+		{name: "native provider must also match", llm: config.LLM{Provider: "anthropic", Model: "mistral-5-flash", BaseURL: "https://api.mistral.ai/v1"}, wantID: "anthropic", wantHost: "api.mistral.ai"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			answerID, host := IdentityForConfig(tc.llm)
+			if answerID != tc.wantID || host != tc.wantHost {
+				t.Errorf("IdentityForConfig(%+v) = (%q, %q), want (%q, %q)", tc.llm, answerID, host, tc.wantID, tc.wantHost)
+			}
+		})
+	}
+}

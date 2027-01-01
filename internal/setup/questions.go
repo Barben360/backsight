@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	neturl "net/url"
 	"regexp"
 	"slices"
 	"sort"
@@ -117,6 +118,44 @@ func NormalizeProvider(answerID, model, baseURL string) (provider, normalizedMod
 		normalizedBase = preset.BaseURL
 	}
 	return provider, normalizedModel, normalizedBase
+}
+
+// IdentityForConfig maps a native LLM triple back to its setup answer id and
+// normalized endpoint host. Mistral requires both native openai and Mistral's
+// host; a model name alone never claims an arbitrary endpoint.
+func IdentityForConfig(llm config.LLM) (answerID, normalizedBaseHost string) {
+	answerID, normalizedBaseHost = llm.Provider, baseURLHost(llm.BaseURL)
+	if llm.Provider == "openai" && normalizedBaseHost == "api.mistral.ai" {
+		answerID = "mistral"
+	}
+	return answerID, normalizedBaseHost
+}
+
+// baseURLHost is the comparison form of an endpoint host: lowercase, without
+// a port or a final root dot. A bare host/path is accepted as a convenience.
+func baseURLHost(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	u, err := neturl.Parse(raw)
+	if (err != nil || u.Hostname() == "") && !strings.Contains(raw, "://") {
+		u, err = neturl.Parse("https://" + raw)
+	}
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+}
+
+// ProviderChangeInvalidates reports the saved answers that belong to the old
+// provider identity and must not become defaults for a new one.
+func ProviderChangeInvalidates(answerID string) bool {
+	switch answerID {
+	case "model", "base_url", "ack_subscription":
+		return true
+	}
+	return false
 }
 
 // SubscriptionQuestion is the acknowledgement of extracting with a Claude
@@ -506,8 +545,10 @@ func Resolve(in Inputs) ([]Question, map[string]string, error) {
 		// The provider changed: the earlier model, URL and acknowledgement
 		// belonged to the old one.
 		in.Saved = maps.Clone(in.Saved)
-		for _, k := range []string{"model", "base_url", "ack_subscription"} {
-			delete(in.Saved, k)
+		for k := range in.Saved {
+			if ProviderChangeInvalidates(k) {
+				delete(in.Saved, k)
+			}
 		}
 	}
 	preset, listed := PresetFor(provider)
@@ -787,8 +828,9 @@ func configAnswers(c *config.Config) map[string]string {
 	if c == nil {
 		return out
 	}
-	out["provider"], out["model"] = c.LLM.Provider, c.LLM.Model
-	if c.LLM.Provider != "deepseek" && c.LLM.Provider != "claude-code" {
+	answerID, _ := IdentityForConfig(c.LLM)
+	out["provider"], out["model"] = answerID, c.LLM.Model
+	if answerID != "deepseek" && answerID != "claude-code" {
 		out["base_url"] = c.LLM.BaseURL
 	}
 	if c.Clients.ClaudeCode.RetentionDays > 0 { // 0: not managed yet, still a question

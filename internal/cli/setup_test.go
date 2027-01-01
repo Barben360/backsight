@@ -2444,3 +2444,57 @@ func TestSetupConfigNormalizesProviderAnswers(t *testing.T) {
 		})
 	}
 }
+
+func TestSetupAdoptsMistralNativeConfig(t *testing.T) {
+	home, f := setupMachine(t)
+	withLLMKey(t, home)
+	cfg := pathsOf(home).ConfigFile()
+	raw := []byte("schema_version = 1\n[server]\nurl = \"http://127.0.0.1:18888\"\nui_port = 19999\n[llm]\nprovider = \"openai\"\nmodel = \"mistral-small-2603\"\nbase_url = \"https://api.mistral.ai/v1\"\n")
+	if err := os.WriteFile(cfg, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := run(t, "setup", "--answer", "provider=mistral", "--answer", "consent=yes", "--non-interactive", "--json")
+	if code != output.OK {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+	if after, _ := os.ReadFile(cfg); string(after) != string(raw) {
+		t.Errorf("adoption rewrote the native config:\n%s", after)
+	}
+	rec, _ := setup.Load(pathsOf(home).SetupFile())
+	if rec == nil {
+		t.Fatal("adoption wrote no setup record")
+	}
+	if rec.Answers["provider"] != "mistral" || rec.Answers["model"] != "mistral-small-2603" || rec.Answers["base_url"] != "https://api.mistral.ai/v1" {
+		t.Errorf("record answers = %v, want the Mistral identity and native triple", rec.Answers)
+	}
+	if len(f.calls) == 0 {
+		t.Error("adoption ran no setup steps")
+	}
+}
+
+func TestSetupKeepsMistralIdentityAfterAModelOnlyEdit(t *testing.T) {
+	home, _ := setupMachine(t)
+	withLLMKey(t, home)
+	code, out, errOut := run(t, "setup", "--answer", "provider=mistral", "--answer", "consent=yes", "--non-interactive", "--json")
+	if code != output.OK {
+		t.Fatalf("initial setup: exit %d\n%s%s", code, out, errOut)
+	}
+	cfg := pathsOf(home).ConfigFile()
+	raw, _ := os.ReadFile(cfg)
+	edited := strings.Replace(string(raw), `model = "mistral-small-2603"`, `model = "mistral-5-nano"`, 1)
+	if edited == string(raw) {
+		t.Fatalf("initial config has no Small 4 model to edit:\n%s", raw)
+	}
+	if err := os.WriteFile(cfg, []byte(edited), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	atATerminal(t, "\n\nn\n")
+	code, out, errOut = run(t, "setup", "--reconfigure")
+	if code != output.OK || !strings.Contains(out, "provider=mistral") || !strings.Contains(out, "model=mistral-5-nano") {
+		t.Errorf("reconfigure lost the Mistral identity: exit %d\n%s%s", code, out, errOut)
+	}
+	after, _ := os.ReadFile(cfg)
+	if !strings.Contains(string(after), `provider = "openai"`) || !strings.Contains(string(after), `model = "mistral-5-nano"`) || strings.Contains(string(after), `provider = "mistral"`) {
+		t.Errorf("reconfigure changed the native triple:\n%s", after)
+	}
+}

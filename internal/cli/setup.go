@@ -575,7 +575,7 @@ func (s *setupEnv) resolve(interactive bool) ([]setup.Question, map[string]strin
 		q := *next
 		if v := prev[q.ID]; v != "" && (q.Free || slices.ContainsFunc(q.Options, func(o setup.Option) bool { return o.Value == v })) {
 			// The last run's answer, unless it belonged to another provider.
-			if !slices.Contains([]string{"model", "base_url", "ack_subscription"}, q.ID) || in.Answers["provider"] == prev["provider"] {
+			if !setup.ProviderChangeInvalidates(q.ID) || in.Answers["provider"] == prev["provider"] {
 				q.Default = v
 			}
 		}

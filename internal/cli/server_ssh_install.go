@@ -70,6 +70,13 @@ func (f sshInstallFlags) flagValue(flag string) (string, bool) {
 	return "", false
 }
 
+// keylessProvider looks up key requirements by native provider, never by a
+// setup alias such as mistral.
+func keylessProvider(answerID, model, baseURL string, keyless map[string]bool) bool {
+	nativeProvider, _, _ := setup.NormalizeProvider(answerID, model, baseURL)
+	return keyless[nativeProvider]
+}
+
 // planCommand is this run's plan: command without the key flags, which
 // --plan refuses (it reads no key).
 func (f sshInstallFlags) planCommand() string {
@@ -467,6 +474,25 @@ func checkAnswers(f sshInstallFlags) (map[string]string, error) {
 			return nil, &output.Error{Code: output.Usage, Message: "--" + p[0] + " " + v + " and --answer " + p[1] + "=" + answers[p[1]] + " disagree: give one"}
 		}
 	}
+	// Flags are answers too. Overlay them only after checking the raw values,
+	// so Mistral and OpenAI cannot become the same answer through normalization.
+	for _, p := range installFlagAnswers {
+		if v, ok := f.flagValue(p[0]); ok {
+			answers[p[1]] = v
+		}
+	}
+	answerID := answers["provider"]
+	if preset, listed := setup.PresetFor(answerID); listed && preset.AnswerID() != preset.Provider {
+		// An alias needs its native defaults made explicit for the host. Existing
+		// provider ids keep their current commands; setup resolves their defaults.
+		_, model, base := setup.NormalizeProvider(answerID, answers["model"], answers["base_url"])
+		if _, ok := answers["model"]; !ok && model != "" {
+			answers["model"] = model
+		}
+		if _, ok := answers["base_url"]; !ok && base != "" {
+			answers["base_url"] = base
+		}
+	}
 	return answers, nil
 }
 
@@ -601,7 +627,7 @@ func runSSHInstall(ctx context.Context, e *env, f sshInstallFlags) (sshInstallRe
 		if !given {
 			provider = config.Default(d, home).LLM.Provider
 		}
-		keyNeeded = !config.KeylessProviders[provider]
+		keyNeeded = !keylessProvider(provider, answers["model"], answers["base_url"], config.KeylessProviders)
 	}
 	keyFlag := f.keyEnv != "" || f.keyFile != ""
 	needKey := keyNeeded && (keyFlag || !h.LLMKeySet)
