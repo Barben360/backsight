@@ -305,6 +305,9 @@ func searchFailure(cfg config.Config, bank string, err error) string {
 	case errors.As(err, &apiErr) && apiErr.Kind == hindsight.Unauthorized:
 		return "the server refused the API key"
 	case errors.As(err, &se) && se.Stage == "refresh":
+		if errors.As(se.Err, &apiErr) && apiErr.RolledBack() {
+			return "the docs bank " + bank + " is missing or on other docs and could not be refreshed after a database deadlock or serialization failure"
+		}
 		return "the docs bank " + bank + " is missing or on other docs and could not be refreshed: " + se.Err.Error()
 	}
 	return err.Error()
