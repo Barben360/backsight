@@ -56,13 +56,14 @@ type docsHindsight struct {
 	rank    []string
 	retains int
 	recall  int
-	status  map[string]int // "METHOD /sub" (or "*") → the status answered instead
-	delay   time.Duration  // recall answers after this long
+	status  map[string]int    // "METHOD /sub" (or "*") → the status answered instead
+	body    map[string]string // "METHOD /sub" → the body answered with that status
+	delay   time.Duration     // recall answers after this long
 }
 
 func newDocsHindsight(t *testing.T, home string) *docsHindsight {
 	t.Helper()
-	f := &docsHindsight{docs: map[string]map[string][]string{}, meta: map[string]map[string]string{}, names: map[string]string{}, status: map[string]int{}}
+	f := &docsHindsight{docs: map[string]map[string][]string{}, meta: map[string]map[string]string{}, names: map[string]string{}, status: map[string]int{}, body: map[string]string{}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -84,8 +85,10 @@ func newDocsHindsight(t *testing.T, home string) *docsHindsight {
 		rawBank, sub, _ := strings.Cut(rest, "/")
 		bank, _ := url.PathUnescape(rawBank)
 		f.calls = append(f.calls, r.Method+" "+bank+" /"+sub)
-		if st := max(f.status["*"], f.status[r.Method+" /"+sub]); st != 0 {
+		key := r.Method + " /" + sub
+		if st := max(f.status["*"], f.status[key]); st != 0 {
 			w.WriteHeader(st)
+			_, _ = w.Write([]byte(f.body[key]))
 			return
 		}
 		docs, ok := f.docs[bank]
@@ -486,6 +489,70 @@ func TestGuideSearchSaysWhyItFellBack(t *testing.T) {
 			}
 			if len(env.Data.Hits) == 0 || env.Data.Hits[0].Ref != "install#uninstall" {
 				t.Errorf("the keyword search did not answer: %+v", env.Data.Hits)
+			}
+		})
+	}
+}
+
+// A rolled-back refresh gets a concise reason, without the server's raw
+// response; any other refresh error keeps its detail. Every case sends one
+// POST: this fallback is not a retry path.
+func TestGuideSearchRefreshFailureReason(t *testing.T) {
+	const concise = "could not be refreshed after a database deadlock or serialization failure"
+	deadlock := `{"detail":"deadlock detected\nDETAIL: Process 104 waits for ShareLock on transaction 2205."}`
+	tests := []struct {
+		name       string
+		body       string
+		args       []string
+		wantCode   int
+		wantMode   string
+		wantReason string
+		keepRaw    bool
+	}{
+		{name: "deadlock", body: deadlock, wantCode: output.OK, wantMode: modeKeyword, wantReason: concise},
+		{name: "serialization", body: `{"detail":"could not serialize access due to concurrent update"}`, wantCode: output.OK, wantMode: modeKeyword, wantReason: concise},
+		{name: "forced semantic deadlock", body: deadlock, args: []string{"--mode", "semantic"}, wantCode: output.Blocked, wantMode: modeSemantic, wantReason: concise},
+		{name: "other server error", body: `{"detail":"plain failure"}`, wantCode: output.OK, wantMode: modeKeyword, wantReason: "plain failure", keepRaw: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			home := devInstall(t, true)
+			withGuideDocs(t)
+			f := newDocsHindsight(t, home)
+			f.status["POST /memories"] = http.StatusInternalServerError
+			f.body["POST /memories"] = tt.body
+			args := append([]string{"guide", "search"}, tt.args...)
+			args = append(args, "uninstall")
+			code, env, out := guideRun(t, args...)
+			if code != tt.wantCode || env.OK != (tt.wantCode == output.OK) || env.Data.Mode != tt.wantMode || !strings.Contains(env.Data.Reason, tt.wantReason) {
+				t.Fatalf("exit %d, envelope %+v: %s", code, env, out)
+			}
+			if tt.keepRaw {
+				if !strings.Contains(env.Data.Reason, tt.body) {
+					t.Errorf("the other server error lost its detail: %q", env.Data.Reason)
+				}
+			} else {
+				for _, raw := range []string{"HTTP 500", "server_error", "ShareLock", "POST /v1/default", "deadlock detected", "could not serialize access"} {
+					if strings.Contains(env.Data.Reason, raw) || strings.Contains(out, raw) {
+						t.Errorf("the raw server detail %q reached the answer: %s", raw, out)
+					}
+				}
+			}
+			if tt.wantCode == output.OK {
+				if len(env.Data.Hits) == 0 || env.Data.Hits[0].Ref != "install#uninstall" {
+					t.Errorf("the keyword search did not answer: %+v", env.Data.Hits)
+				}
+			} else if len(env.Data.Hits) != 0 {
+				t.Errorf("forced semantic search returned keyword hits: %+v", env.Data.Hits)
+			}
+			posts := 0
+			for _, call := range f.calls {
+				if call == "POST claude-memory-docs /memories" {
+					posts++
+				}
+			}
+			if posts != 1 {
+				t.Errorf("got %d refresh POSTs, want exactly one: %v", posts, f.calls)
 			}
 		})
 	}
