@@ -2550,3 +2550,25 @@ func TestSetupStopsAndRecoversForChangedLLMKeyScope(t *testing.T) {
 		t.Errorf("a new setup run dropped an unknown newer field: %s", rawRecord)
 	}
 }
+
+func TestMistralSetupPlanUsesModelFallback(t *testing.T) {
+	_, f := setupMachine(t)
+	code, out, errOut := run(t, "setup", "--plan",
+		"--answer", "provider=openai",
+		"--answer", "model=mistral-small-2603",
+		"--answer", "base_url=https://llm.example.test/v1",
+		"--json")
+	env := parseSetup(t, out)
+	var detail string
+	for _, st := range env.Data.Steps {
+		if st.Name == "server" {
+			detail = st.Detail
+		}
+	}
+	if code != output.OK || !strings.Contains(detail, "mistral/mistral-small-2603") || strings.Contains(detail, "openai/mistral-small-2603") {
+		t.Errorf("exit %d, server step %q\n%s%s", code, detail, out, errOut)
+	}
+	if len(f.calls) != 0 {
+		t.Errorf("--plan changed something: %v", f.commands())
+	}
+}

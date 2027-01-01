@@ -39,7 +39,7 @@ func checkPrice(l config.LLM, cfgFile string, cfgErr error) Check {
 		c.Status = Warn
 		c.Summary = "no price known for " + l.Model
 		c.Detail = "backsight stats shows its tokens without a cost, a backfill or an import is capped by tokens, not by " + l.Currency + ", and retain backfill --max-cost is refused"
-		c.Fix = fmt.Sprintf("set price_input, price_cached and price_output (per million tokens, from %s's pricing page) under [llm] in %s", l.Provider, cfgFile)
+		c.Fix = fmt.Sprintf("set price_input, price_cached and price_output (per million tokens, from %s's pricing page) under [llm] in %s", l.DisplayProvider(), cfgFile)
 		return c
 	}
 	from := "the built-in table"

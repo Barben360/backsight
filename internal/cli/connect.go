@@ -1027,8 +1027,9 @@ func connectPlan(d paths.Dirs, home string, f connectFlags, tok token.Token, sit
 		verb = "write "
 	}
 	llm := "the host's LLM for cost estimates"
+	displayProvider := config.LLM{Provider: tok.LLM.Provider, Model: tok.LLM.Model}.DisplayProvider()
 	if tok.LLM.Model != "" {
-		llm = "the host's LLM (" + tok.LLM.Provider + "/" + tok.LLM.Model + ") for cost estimates"
+		llm = "the host's LLM (" + displayProvider + "/" + tok.LLM.Model + ") for cost estimates"
 	}
 	steps := []step{{Name: "config", Status: "planned", Detail: verb + d.ConfigFile() + ": [server] url " + tok.URL + ", bank " + tok.Bank + ", mode remote; [llm] " + llm + ", never a key"}}
 	steps = append(steps, step{Name: "secrets", Status: "planned", Detail: "api_key in " + d.SecretsFile() + " " + privateNote(connectGOOS)})

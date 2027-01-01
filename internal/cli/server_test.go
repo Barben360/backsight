@@ -1718,3 +1718,37 @@ func TestServerInstallAdoptionRecordsScopeAfterProviderCheck(t *testing.T) {
 		t.Errorf("adopted scope = %+v, %v", rec, err)
 	}
 }
+
+func TestMistralServerLLMCheckDisplayIdentity(t *testing.T) {
+	t.Run("success", func(t *testing.T) {
+		home := devInstall(t, true)
+		pointAt(t, home, fakeHindsight(t))
+		writeMistralLLM(t, home)
+		code, out, errOut := run(t, "server", "llm", "check")
+		if code != output.OK || !strings.Contains(out, "mistral/mistral-small-2603: 1 fact(s) in English") || strings.Contains(out, "openai/mistral-small-2603") {
+			t.Errorf("exit %d\n%s%s", code, out, errOut)
+		}
+	})
+	t.Run("rejected key", func(t *testing.T) {
+		home := devInstall(t, true)
+		pointAt(t, home, fakeHindsight(t))
+		writeMistralLLM(t, home)
+		extractFails.Store(true)
+		code, out, errOut := run(t, "server", "llm", "check")
+		combined := out + errOut
+		if code == output.OK || !strings.Contains(combined, "the mistral API rejected the key") || strings.Contains(combined, "the openai API") || strings.Contains(combined, "fakellmkey") {
+			t.Errorf("exit %d\n%s%s", code, out, errOut)
+		}
+	})
+}
+
+func TestMistralServerInstallDisplayIdentity(t *testing.T) {
+	home := devInstall(t, true)
+	pointAt(t, home, fakeHindsight(t))
+	withCompose(t)
+	writeMistralLLM(t, home)
+	code, out, errOut := run(t, "server", "install")
+	if code != output.OK || !strings.Contains(out, "mistral/mistral-small-2603 extracted 1 English fact(s)") || strings.Contains(out, "openai/mistral-small-2603") {
+		t.Errorf("exit %d\n%s%s", code, out, errOut)
+	}
+}

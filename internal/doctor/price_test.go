@@ -92,3 +92,10 @@ func TestPriceOutputOnlyIsTheConfigs(t *testing.T) {
 		t.Errorf("%+v", c)
 	}
 }
+
+func TestMistralPriceGuidance(t *testing.T) {
+	c := checkPrice(config.LLM{Provider: "openai", Model: "mistral-unpriced", Currency: "USD"}, "cfg", nil)
+	if c.Status != Warn || !strings.Contains(c.Fix, "mistral's pricing page") || strings.Contains(c.Fix, "openai's pricing page") {
+		t.Errorf("%+v", c)
+	}
+}

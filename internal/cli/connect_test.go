@@ -1917,3 +1917,19 @@ func openSessionSaid(steps []string) bool {
 			strings.Contains(s, "prompt recall") && strings.Contains(s, "sent whole") && !strings.Contains(s, "keeps the server it started with")
 	})
 }
+
+func TestMistralConnectPlanUsesModelFallback(t *testing.T) {
+	home := isolate(t)
+	tok := joinableHost(t)
+	// Connection tokens carry no base URL: the known model prefix must name
+	// the display provider without adding an endpoint to the token.
+	tok.LLM.Provider = "openai"
+	tok.LLM.Model = "mistral-small-2603"
+	before := treeOf(t, home)
+	code, out, errOut := run(t, "connect", "--token-file", tokenFile(t, tok), "--plan", "--json")
+	steps := parseConnect(t, out).Data.Steps
+	if code != output.OK || !hasConnectStep(steps, "config", "planned", "mistral/mistral-small-2603") || hasConnectStep(steps, "config", "planned", "openai/mistral-small-2603") {
+		t.Errorf("exit %d\n%s%s", code, out, errOut)
+	}
+	sameTree(t, before, treeOf(t, home))
+}

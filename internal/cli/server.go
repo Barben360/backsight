@@ -630,7 +630,7 @@ func newServerInstallCmd(e *env) *cobra.Command {
 					}
 				}
 			}
-			add("provider", "done", fmt.Sprintf("%s/%s extracted %d English fact(s)", cfg.LLM.Provider, cfg.LLM.Model, pr.Facts))
+			add("provider", "done", fmt.Sprintf("%s/%s extracted %d English fact(s)", cfg.LLM.DisplayProvider(), cfg.LLM.Model, pr.Facts))
 			res.URL, res.Version = cfg.Server.URL, v.APIVersion
 			if !res.native {
 				res.UI = uiURL(cfg)
@@ -1139,7 +1139,7 @@ func checkProvider(ctx context.Context, cfg config.Config, sec config.Secrets) (
 	if err != nil {
 		return server.ProviderResult{}, blocked(err)
 	}
-	res, err := server.CheckProvider(ctx, cl, cfg.Server.Bank, cfg.LLM.Provider)
+	res, err := server.CheckProvider(ctx, cl, cfg.Server.Bank, cfg.LLM.DisplayProvider())
 	var pe *server.ProviderError
 	if errors.As(err, &pe) && pe.KeyRejected {
 		// The user's to fix: the key, then the same command again.
@@ -1173,7 +1173,7 @@ func newServerLLMCmd(e *env) *cobra.Command {
 			}
 			return e.emit("server llm check", res, func() string {
 				var b strings.Builder
-				fmt.Fprintf(&b, "%s/%s: %d fact(s) in English, %d input and %d output tokens\n", cfg.LLM.Provider, cfg.LLM.Model, res.Facts, res.InputTokens, res.OutputTokens)
+				fmt.Fprintf(&b, "%s/%s: %d fact(s) in English, %d input and %d output tokens\n", cfg.LLM.DisplayProvider(), cfg.LLM.Model, res.Facts, res.InputTokens, res.OutputTokens)
 				for _, f := range res.Sample {
 					fmt.Fprintf(&b, "  - %s\n", f)
 				}

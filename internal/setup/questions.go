@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	neturl "net/url"
 	"regexp"
 	"slices"
 	"sort"
@@ -134,18 +133,7 @@ func IdentityForConfig(llm config.LLM) (answerID, normalizedBaseHost string) {
 // baseURLHost is the comparison form of an endpoint host: lowercase, without
 // a port or a final root dot. A bare host/path is accepted as a convenience.
 func baseURLHost(raw string) string {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return ""
-	}
-	u, err := neturl.Parse(raw)
-	if (err != nil || u.Hostname() == "") && !strings.Contains(raw, "://") {
-		u, err = neturl.Parse("https://" + raw)
-	}
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	return config.BaseURLHost(raw)
 }
 
 // ProviderChangeInvalidates reports the saved answers that belong to the old

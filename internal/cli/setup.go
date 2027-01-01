@@ -2083,14 +2083,15 @@ func (s *setupEnv) planSteps(a map[string]string) []setup.Step {
 			importDetail = fmt.Sprintf("backsight import %s: queue %d file(s) for jobs tick (%s)", a["import_path"], n, cost)
 		}
 	}
-	serverStep := setup.Step{Name: "server", Status: "planned", Detail: fmt.Sprintf("backsight server install: %s/%s, API on 127.0.0.1:%s, UI on %s", a["provider"], a["model"], a["api_port"], a["ui_port"])}
+	displayProvider := config.LLM{Provider: a["provider"], Model: a["model"], BaseURL: a["base_url"]}.DisplayProvider()
+	serverStep := setup.Step{Name: "server", Status: "planned", Detail: fmt.Sprintf("backsight server install: %s/%s, API on 127.0.0.1:%s, UI on %s", displayProvider, a["model"], a["api_port"], a["ui_port"])}
 	if a["runtime"] == "native" {
 		project := a["project"]
 		serverStep.Detail = fmt.Sprintf("backsight server install on the native runtime (Hindsight from PyPI under the systemd user units %s-db.service and %s-server.service): %s/%s, API on 127.0.0.1:%s, %s",
-			project, project, a["provider"], a["model"], a["api_port"], noUI)
+			project, project, displayProvider, a["model"], a["api_port"], noUI)
 		if setupGOOS == "windows" {
 			serverStep.Detail = fmt.Sprintf(`backsight server install on the native runtime (Hindsight from PyPI under the scheduled task \%s\server): %s/%s, API on 127.0.0.1:%s, %s`,
-				project, a["provider"], a["model"], a["api_port"], noUI)
+				project, displayProvider, a["model"], a["api_port"], noUI)
 		}
 	}
 	docsStep := setup.Step{Name: "docs", Status: "planned", Detail: "backsight guide index: the documentation into the server's docs bank, for backsight guide search (0 LLM calls)"}
