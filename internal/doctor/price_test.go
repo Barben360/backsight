@@ -99,3 +99,11 @@ func TestMistralPriceGuidance(t *testing.T) {
 		t.Errorf("%+v", c)
 	}
 }
+
+func TestPriceMistralSmall4FromTable(t *testing.T) {
+	c := checkPrice(config.LLM{Provider: "openai", Model: "mistral-small-2603", BaseURL: "https://api.mistral.ai/v1", Currency: "USD"}, "cfg", nil)
+	want := "mistral-small-2603 priced from the built-in table: 0.15 input, 0.015 cached, 0.6 output USD per million tokens"
+	if c.Status != OK || c.Summary != want {
+		t.Errorf("got %+v, want summary %q", c, want)
+	}
+}

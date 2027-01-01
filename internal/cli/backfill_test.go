@@ -1040,3 +1040,26 @@ func TestBackfillSendsNoRefusedNote(t *testing.T) {
 		})
 	}
 }
+
+func TestPriceBackfillMistralSmall4MaxCost(t *testing.T) {
+	home := devInstall(t, true)
+	pointAt(t, home, fakeHindsight(t))
+	writeMistralLLM(t, home)
+	fastBackfill(t)
+	oldSession(t, home, "a", time.Date(2026, 9, 20, 9, 0, 0, 0, time.UTC), false)
+	oldSession(t, home, "b", time.Date(2026, 9, 21, 9, 0, 0, 0, time.UTC), false)
+	llmPerRetain.Store(10_000_000)
+	t.Cleanup(func() { llmPerRetain.Store(0) })
+	before := retained.Load()
+	code, out, errOut := run(t, "retain", "backfill", "--max-cost", "1")
+	if code != output.Partial || !strings.Contains(out+errOut, "paused: budget") || retained.Load() != before+1 {
+		t.Fatalf("exit %d, retained %d\n%s%s", code, retained.Load()-before, out, errOut)
+	}
+	st, _ := state.Load(pathsOf(home).StateFile())
+	// The first 10M input tokens cost 1.50 USD at Small 4's 0.15 input
+	// price, so the 1.00 USD cap pauses with the second session queued.
+	if st.Backfill == nil || st.Backfill.Paused != "budget" || len(st.Backfill.Sessions) != 1 ||
+		st.Backfill.SpentCost < 1.49 || st.Backfill.SpentCost > 1.51 || st.Backfill.MaxCost != 1 || st.Backfill.Currency != "USD" {
+		t.Errorf("state %+v", st.Backfill)
+	}
+}

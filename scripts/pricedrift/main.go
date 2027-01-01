@@ -91,7 +91,7 @@ func parse(data []byte) (map[string]entry, error) {
 }
 
 // prefixes are the provider prefixes LiteLLM may file a model under.
-var prefixes = []string{"", "anthropic/", "deepseek/", "openai/"}
+var prefixes = []string{"", "anthropic/", "deepseek/", "mistral/", "openai/"}
 
 type diff struct {
 	Model, Price  string

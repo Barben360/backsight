@@ -17,9 +17,10 @@ func ptr(v float64) *float64 { return &v }
 func perToken(perMillion float64) *float64 { return ptr(perMillion / 1e6) }
 
 var table = map[string]retain.Prices{
-	"claude-sonnet-5-5": {Input: 2, Write: 2.5, Cached: 0.10, Output: 10},
-	"deepseek-flash":    {Input: 0.30, Cached: 0.006, Output: 1.20},
-	"gpt-6-luna":        {Input: 0.10, Cached: 0.01, Output: 0.50},
+	"claude-sonnet-5-5":  {Input: 2, Write: 2.5, Cached: 0.10, Output: 10},
+	"deepseek-flash":     {Input: 0.30, Cached: 0.006, Output: 1.20},
+	"gpt-6-luna":         {Input: 0.10, Cached: 0.01, Output: 0.50},
+	"mistral-small-2603": {Input: 0.15, Cached: 0.015, Output: 0.60},
 }
 
 func matching() map[string]entry {
@@ -27,6 +28,7 @@ func matching() map[string]entry {
 		"anthropic/claude-sonnet-5-5": {Input: perToken(2), Output: perToken(10), Cached: perToken(0.10), Write: perToken(2.5)},
 		"deepseek/deepseek-flash":     {Input: perToken(0.30), Output: perToken(1.20), Cached: perToken(0.006), Write: ptr(0)}, // LiteLLM lists 0 for no write price
 		"gpt-6-luna":                  {Input: perToken(0.10), Output: perToken(0.50), Cached: perToken(0.01), Write: perToken(0.10)},
+		"mistral/mistral-small-2603":  {Input: perToken(0.15), Output: perToken(0.60), Cached: perToken(0.015), Write: ptr(0)},
 	}
 }
 
@@ -179,7 +181,7 @@ func TestRunExitStatus(t *testing.T) {
 		{"matching", writeList(t, matching()), 0, "lists every model"},
 		{"a changed price", writeList(t, changed), 1, "| `gpt-6-luna` | output | 0.5 | 0.6 |"},
 		{"a model no longer listed", writeList(t, oneMissing), 1, "`gpt-6-luna`"},
-		{"most models missing", writeList(t, mostMissing), 2, "only 1 of the table's 3 models"},
+		{"most models missing", writeList(t, mostMissing), 2, "only 1 of the table's 4 models"},
 		{"not JSON", garbage, 2, "not LiteLLM's price list"},
 		{"no file", filepath.Join(t.TempDir(), "none.json"), 2, "pricedrift:"},
 	} {
