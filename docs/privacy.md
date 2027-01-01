@@ -17,7 +17,7 @@ backsight keeps a small database on your machine, `metrics.db` in the `index/` f
 The views (`backsight stats overview`, `quality`, `sessions`…) read this index and make read-only calls to your server. They print counts, times, ids, and project and session names; they never print the text of a memory, a prompt or an error, except `backsight stats memories <id> --text`, which you ask for.
 
 - It holds ids, numbers, fixed words and timestamps only: never the text of a memory, a prompt, an error or the configuration. A value that is not a known word or a plain name is stored as `other`, or not at all.
-- Project names and session ids in it are local names (from your folders and Claude Code's session ids). They never leave this machine, `backsight report` included.
+- Project names and session ids in it are local names (from your folders and your coding tools' session ids). They never leave this machine, `backsight report` included.
 - `backsight stats index rebuild` recreates it from the files on disk. `backsight uninstall --purge-local` deletes it.
 
 ## The local record
@@ -60,7 +60,7 @@ Four kinds of file in the `metrics/` folder of the state directory (`backsight p
 | **Hugging Face** (`huggingface.co`) | Nothing of yours: the server downloads its embedding model and its reranker from there, into a Docker volume (on the native runtime, into `server/native/hf`). | The server's first start (native: its install), and after its model cache is deleted. |
 | **The image registries** (`ghcr.io` for Hindsight, Docker Hub for pgvector) | Nothing of yours: Docker pulls the server's images, by digest. | Setup, and server upgrades. |
 | **The native runtime's sources**, on the native runtime only | Nothing of yours: backsight downloads the pinned uv from GitHub and checks its SHA-256; uv downloads the pinned Python from its own source for Python builds, and Hindsight's packages from PyPI, checked against the hashes of backsight's lock. | Setup, and server upgrades. |
-| **GitHub** | Nothing of yours: the install script and `update` download releases, and the binary checks once a day for a newer one. | Install, updates, the daily check. |
+| **GitHub** | The install script and `update` download releases, and the binary checks once a day for a newer one: nothing of yours. On a PC where `gh` is installed and logged in, the delivered-state check also asks GitHub, under your `gh` login, about the repositories, pull requests, issues and releases your memories name (`feedback.states_check = "off"` stops it). | Install, updates, the daily check, and at most every 6 hours for that check. |
 
 Setup shows the provider data flow and asks for your consent before anything is stored. Nothing else leaves the machine:
 
@@ -158,7 +158,7 @@ doctor's `noise-headless` check names the projects that got headless sessions se
 ## Removing what was stored
 
 - `backsight forget <id>` retires a memory; recall stops returning it, and `--restore` brings it back.
-- `backsight forget <id> --purge --yes` deletes the memory, its source facts and the documents they came from (for a session, every part of its document). A part the server is still storing when you purge is purged too: the purge says so, and `jobs tick` deletes it as soon as it lands (with the `claude-code` provider, or a server this machine does not run, `backsight doctor` names it and `backsight retain purge-again --allow-subscription` deletes it). A purge never waits for the server's queue.. Backups made before the purge still hold them; the command lists those backups, which you can delete yourself.
+- `backsight forget <id> --purge --yes` deletes the memory, its source facts and the documents they came from (for a session, every part of its document). A part the server is still storing when you purge is purged too: the purge says so, and `jobs tick` deletes it as soon as it lands (with the `claude-code` provider, or a server this machine does not run, `backsight doctor` names it and `backsight retain purge-again --allow-subscription` deletes it). A purge never waits for the server's queue. Backups made before the purge still hold them; the command lists those backups, which you can delete yourself.
 - `backsight forget --project <name> --plan` lists what a whole project holds in the bank: its documents and its memory counts. Without `--purge`, `backsight forget --project <name>` then retires every raw fact of it (each can be brought back with `backsight forget <id> --restore`); with `--purge`, it deletes those documents and the project's observations for good, and lists the older backups that still hold them. `--source <s>` keeps to one source (`chat`, `subagent`, `note`) and the observations drawn from it. Either way it asks you to type the project name: `--answer confirm_project=<name>`.
 
 Memory is deleted only by these commands, with one exception: `jobs maintain` deletes, once, the stored subagent reports that fail the rule above (shorter than `hooks.subagent_report_min_chars`, with no URL, no issue or pull request reference and no commit hash), as `forget --purge` does but without tombstones, after the daily backup that still holds them, and again only when you change that setting or restore the server ([how it works](how-it-works.md#subagents)).
