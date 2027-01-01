@@ -1,11 +1,12 @@
 # Mistral API provider design — issue #520
 
 - **Date:** 2027-01-01
-- **Status:** proposed; author approval pending
+- **Status:** approved by the author on 2027-01-01; implementation in progress
 - **Branch:** `feat/520-mistral-api`
 - **Base:** `016d20499224b125384fdd652bc64131edccf772` (latest `origin/main` when the worktree was created)
 - **Issue:** https://github.com/Barben360/backsight/issues/520
 - **Decision record:** planned as `docs/spec/decisions/0105-mistral-api-provider.md`, with its INDEX and SPEC amendments in the implementation plan
+- **Implementation plans:** [provider core](../plans/2027-01-01-mistral-provider-core.md), [Mistral 5 local/host](../plans/2027-01-01-mistral5-local.md), [remote consent](../plans/2027-01-01-mistral5-remote-consent.md)
 
 ## 1. Intent
 
@@ -60,7 +61,7 @@ Early connection resets were startup races; health-condition waits separated the
 - Native stored configuration that existing Hindsight versions understand: `provider = "openai"`, `model = "mistral-5-flash"`, `base_url = "https://api.mistral.ai/v1"`.
 - Correct Mistral 5 requests on Docker and native runtimes, with temperature omitted only for models that require it.
 - Correct setup, reconfigure, direct `server install`, SSH/print-command and remote-client estimate behavior.
-- Versioned remote consent that revokes old access on model/terms changes and makes every client, including an older one, reconnect under the new terms.
+- Versioned remote consent that revokes old access on provider/model/endpoint/terms changes and makes every client, including an older one, reconnect under the new terms.
 - Built-in standard on-demand prices, cost estimates, doctor/stats behavior and weekly price-drift coverage.
 - Explicit Public Preview disclosure at every point where a user consents to new or bulk session sends.
 - No regression for existing providers, custom OpenAI-compatible endpoints or the Vibe client integration.
@@ -142,9 +143,9 @@ Remote clients receive the host's model and prices already. The model-name fallb
 A connect-time warning alone cannot protect clients that already connected or older binaries after a host switches model. Remote consent therefore uses a **credential epoch**, not a new proxy or a per-client server database:
 
 - Non-Preview providers keep the current `bst1` token and wire format. Consent-bearing tokens use a new `bst2` prefix and add only `consent` metadata: a random epoch id, terms version, consent kind and notice URL. Redaction recognizes both prefixes. Current `token.Decode` rejects every prefix except `bst1`, so older clients refuse `bst2` before changing anything; new clients accept `bst1` for older or non-Preview hosts.
-- Host state records the current model, terms version, epoch and acknowledgment. Render, start, expose and token issuance refuse a missing or mismatched record. Entering Mistral 5, or changing its model or terms version, requires `ack_preview=yes` and the existing transactional `server token --rotate` flow (or the same rotation inside setup): a fresh API key and epoch are generated, the server restarts and health is checked on the new key, and failure restores the old key.
+- Host state records the current native provider, model, normalized endpoint host, terms version, epoch and acknowledgment. Render, start, expose and token issuance refuse a missing or mismatched record. Entering Mistral 5, or changing its provider, model, endpoint host or terms version, requires `ack_preview=yes` and the existing transactional `server token --rotate` flow (or the same rotation inside setup): a fresh API key and epoch are generated, the server restarts and health is checked on the new key, and failure restores the old key, LLM config and consent record. The implementation plan adds a write-ahead pending-rotation record so a crash cannot pair an old key with a new epoch.
 - Rotation revokes every earlier client credential. An already-connected older client then fails authentication and its unsent sessions remain held by the existing outage gate; it cannot resume until it reconnects. Older binaries also reject the `bst2` token itself, so they cannot bypass the new consent flow.
-- A new client decoding `bst2` sees the exact Preview notice and must answer `ack_preview=yes` **before** config, secrets or sends change. It records server id, epoch, model and terms version in its setup record. Resuming the same epoch keeps consent; a new epoch, model or terms version asks again. `consent=no` / `ack_preview=no` writes nothing and sends nothing.
+- A new client decoding `bst2` sees the exact Preview notice and must answer `ack_preview=yes` **before** config, secrets or sends change. It records server id, epoch, native provider, model and terms version in its setup record. Resuming the same epoch keeps consent; a new epoch, provider, model or terms version asks again. `consent=no` / `ack_preview=no` writes nothing and sends nothing.
 - Switching away from Mistral 5 rotates to a fresh ordinary credential and `bst1` token, so clients reconnect under the new provider's normal consent. The host never needs to store per-client consent rows, and no base URL containing credentials is shared.
 
 This protects against accidental sends by existing or older clients. Deliberately extracting a key from a token by the machine's owner is outside that accidental-consent threat model, as it is for the existing token design.
@@ -214,7 +215,7 @@ Final manual proof uses the development binary on **Linux Docker and Linux nativ
 - exact-marker search finds the consolidated observation and the second idea remains linked to the same source document;
 - stats reports a known Flash price;
 - on the Docker proof, a second isolated client joins with `bst2` only after `ack_preview=yes` and completes store/search, while a refusal changes and sends nothing;
-- automated compatibility proofs cover an older decoder rejecting `bst2`, rotation holding an older client's unsent sessions, and a model/terms change forcing a fresh epoch and acknowledgment;
+- automated compatibility proofs cover an older decoder rejecting `bst2`, rotation holding an older client's unsent sessions, and a provider/model/endpoint/terms change forcing a fresh epoch and acknowledgment;
 - the server is stopped and the throwaway environment is removed only with user approval; the user revokes the temporary key afterward.
 
 No branch is pushed and no PR is opened without the author's explicit go-ahead.
