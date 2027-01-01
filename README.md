@@ -198,6 +198,7 @@ backsight is free, and so is searching the memory: recall at each prompt, `memor
 | DeepSeek V4.1 Flash (default) | $0.05, $0.10 at peak hours | $5, up to $11 |
 | Claude Haiku 5.5 | $0.04 | $4 |
 | GPT-6 Luna | $0.04 | $4 |
+| Mistral Small 4 (GA) | $0.05 | $5 |
 | [Ollama](https://ollama.com/) on your machine | free, but slow on a CPU and lower quality | free |
 | Your Claude subscription | counts against your plan; [not recommended](docs/privacy.md#the-claude-subscription-lane) | |
 
@@ -206,7 +207,8 @@ How these figures are made, so you can redo them for your use:
 - **A session** is 30,000 characters of sent text (your prompts, the agent's replies and one line per tool call): the average of 42 real sessions of the author.
 - **Tokens per session**, from backsight's own estimate (the one `backsight retain backfill --plan` shows): about 92,000 input and 14,000 output tokens for extraction and consolidation. On top of that estimate, output is counted 2.5 times over for the model's thinking tokens, the ratio measured on the author's server, so these figures are higher than what `--plan` shows. Add one refresh of the project's briefing: about 96,000 input tokens on the author's average memory, up to about 130,000 on a well-filled one ([how-it-works.md](docs/how-it-works.md#time-and-context-it-costs)). A briefing is rewritten at most once every 6 hours per project, so sessions close together share one refresh.
 - **Prices**, per million tokens: DeepSeek V4.1 Flash $0.15 input and $0.60 output off-peak, twice that at peak hours (01:00–04:00 and 06:00–10:00 UTC on weekdays, [DeepSeek pricing](https://api-docs.deepseek.com/quick_start/pricing/)); Claude Haiku 5.5 $0.10 input and $0.50 output ([Claude pricing](https://claude.com/pricing)); GPT-6 Luna $0.10 input and $0.50 output ([OpenAI pricing](https://developers.openai.com/api/docs/pricing)). Checked on 2026-10-26 (DeepSeek), 2026-11-01 (Claude) and 2026-11-07 (OpenAI). Cached input, which is cheaper, is counted at the full price. backsight's own estimates and cap go further for Claude and OpenAI models: input not read from the cache counts at the cache-write price, 1.25 times the input price, so they never under-count ([configuration.md](docs/configuration.md#llm-the-model-that-extracts-memories)).
-- **In setup**, the providers are `deepseek` (model `deepseek-flash`, not the Pro model), `anthropic`, `openai`, `ollama` and `claude-code`. GPT-6 Luna (`gpt-6-luna`) is the default model for `openai`.
+- **Mistral Small 4**, per million tokens: $0.15 input, $0.015 cached and $0.60 output ([Mistral Small 4](https://docs.mistral.ai/models/mistral-small-4-0-26-03)), checked on 2027-01-01. It has no cache-write surcharge; batch discounts are not modelled.
+- **In setup**, the providers are `deepseek` (model `deepseek-flash`, not the Pro model), `anthropic`, `openai`, `mistral`, `ollama` and `claude-code`. GPT-6 Luna (`gpt-6-luna`) is the default model for `openai`; `mistral` selects Mistral Small 4 (GA, `mistral-small-2603`) with a separate Mistral API key and writes Mistral's native OpenAI-compatible configuration ([configuration.md](docs/configuration.md#llm-the-model-that-extracts-memories)).
 
 Long sessions cost more, short ones less. Importing your past sessions (backfill) is a one-off at about the same price per session: setup shows its estimate and a spending cap before you accept. `backsight stats` shows the tokens actually spent, and their cost once the model's price is known ([configuration.md](docs/configuration.md#llm-the-model-that-extracts-memories)).
 
@@ -226,6 +228,7 @@ You need:
    - DeepSeek: [platform.deepseek.com/api_keys](https://platform.deepseek.com/api_keys), then top up a few dollars. DeepSeek stores data in the People's Republic of China: read [privacy.md](docs/privacy.md#your-llm-provider) first;
    - Anthropic: [platform.claude.com/settings/keys](https://platform.claude.com/settings/keys);
    - OpenAI: [platform.openai.com/api-keys](https://platform.openai.com/api-keys);
+   - Mistral: [create an API key](https://docs.mistral.ai/getting-started/quickstarts/studio/activate-and-generate-api-key) for Small 4 (GA), separate from Mistral Vibe authentication;
    - or no key at all, with [Ollama](https://ollama.com/download) running on the machine.
 5. About **6 GB of free disk** (the server image and its models are about 2.4 GB to download), and `curl`, `tar`, and `minisign` or OpenSSL 3 to check the release signature (on a Mac, `brew install minisign`); on Windows, about 3.5 GB and PowerShell.
 

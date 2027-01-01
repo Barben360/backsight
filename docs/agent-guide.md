@@ -78,7 +78,7 @@ backsight setup --non-interactive --json --answer provider=<p> … --answer cons
 
 Progress lines `{"event":"progress","step","pct","eta_s"}` arrive on stderr; stdout holds the one envelope. During the server step a line comes every 5 seconds with a `detail` saying what runs (the image download, then the server's first start and its model download). The first run downloads about 2.4 GB: tell the user it takes several minutes.
 
-Expect exit 10 the first time: the LLM key is not set. Ask the user to run `backsight secret set llm_api_key` in a terminal of their own (with the `claude-code` provider, first `claude setup-token`), then run `backsight setup --resume --non-interactive --json`.
+Expect exit 10 the first time: the LLM key is not set. Ask the user to run `backsight secret set llm_api_key` in a terminal of their own (with the `claude-code` provider, first `claude setup-token`), then run `backsight setup --resume --non-interactive --json`. A provider or base URL host change since the key was confirmed also exits 10 before startup: ask the user to run `backsight secret set llm_api_key` on the server's host, then resume the original command; a model-only change within the same provider and endpoint keeps the confirmation. Never ask the user to paste the key into the conversation.
 
 ## 4. Finish
 

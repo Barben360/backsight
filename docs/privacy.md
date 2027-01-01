@@ -79,6 +79,7 @@ The provider receives the text of your sessions and handles it under its own ter
 | `deepseek` | **In the People's Republic of China**, as DeepSeek's privacy policy says. | [Open platform terms](https://cdn.deepseek.com/policies/en-US/deepseek-open-platform-terms-of-service.html) | [Privacy policy](https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html) |
 | `anthropic` | As Anthropic's commercial terms set. | [Commercial terms](https://www.anthropic.com/legal/commercial-terms) | [Privacy policy](https://www.anthropic.com/legal/privacy) |
 | `openai` | As OpenAI's services agreement sets. | [Services agreement](https://openai.com/policies/services-agreement/) | [Privacy policy](https://openai.com/policies/privacy-policy/) |
+| `mistral` | At `api.mistral.ai`, under Mistral's commercial terms; Small 4 is GA. | [Commercial terms](https://legal.mistral.ai/terms/commercial-terms-of-service/) | [Privacy policy](https://legal.mistral.ai/terms/privacy-policy/) |
 | `ollama` | On your machine: nothing is sent. | The model's licence ([Qwen3 8B](https://huggingface.co/Qwen/Qwen3-8B): Apache-2.0) | n/a |
 | `claude-code` | Anthropic, under your Claude plan's consumer terms; see [the subscription lane](#the-claude-subscription-lane). | [Consumer terms](https://www.anthropic.com/legal/consumer-terms) | [Privacy policy](https://www.anthropic.com/legal/privacy) |
 | A compatible endpoint (`--answer base_url=…`) | Wherever its operator runs it. | Its operator's | Its operator's |

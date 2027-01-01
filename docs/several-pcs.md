@@ -48,6 +48,8 @@ backsight server token --out <file>
 
 The file is readable by you only (mode 0600; on Windows an access list: you, SYSTEM and Administrators only, set before the token is written, whatever the folder allows; an existing file is replaced). Without `--out`, the token goes to a terminal only: `--json` or a piped output needs `--out`. The server must be exposed and running.
 
+Current connection tokens use `bst1`, including with Mistral Small 4. They carry the host's native provider, model and prices for cost estimates, but no base URL or LLM key; the client uses a known Mistral model prefix to display Mistral without receiving the endpoint.
+
 - Carry the file to the other PC yourself (`scp` over your own ssh, a USB stick), never through a chat or a shared folder.
 - Once `connect` is done, delete it on both machines: the host keeps the file it wrote, and connect reminds you but never deletes it itself.
 - Never paste it into a chat with Claude or another agent. backsight masks it before it stores the session, but the transcript on disk and the agent's provider have it: rotate the key ([A lost laptop](#a-lost-laptop)). connect refuses a token given on its command line, where your shell history keeps it, and tells you to rotate too.
