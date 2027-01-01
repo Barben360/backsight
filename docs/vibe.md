@@ -29,12 +29,14 @@ The plugin comes from the same source as the Claude Code plugin and Codex's, so 
 ## Requirements
 
 - **Mistral Vibe 3.2.9 or newer on Linux and macOS, 3.2.10 or newer on Windows**, with `vibe` on your PATH (`pip install mistral-vibe`). Setup and `backsight client install --vibe` refuse an older version for the platform: 3.2.9 is the oldest checked on Unix, and 3.2.10 the oldest whose Windows wrapper and hook-shell behavior were checked. [compatibility.md](compatibility.md) lists both.
+- **Session-store formats:** backsight reads unified-store minors 10 (plain chunks) and 11 (gzip chunks) only; any other minor is refused rather than misread. The version floors above are the oldest checked Vibe versions, not a promise that every newer store layout can be recorded or backfilled: a different minor needs a backsight update first.
+- **Directory environment:** Vibe forwards `HOME`, `PATH`, `TERM` and `LC_CTYPE` to the memory server, and backsight writes a literal `BACKSIGHT_HOME` when the install resolved a non-default home. The server does not receive `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME` or `BACKSIGHT_STATE_DIR`: with those variables, it resolves the default directories instead. Use the default directories or put every backsight directory under `BACKSIGHT_HOME` with Vibe ([install](install.md)).
 - What backsight itself needs: Linux, macOS or Windows 11 x86_64 ([Windows](#windows) requires Git Bash for Vibe), and an LLM provider for the server ([install](install.md#requirements)). Claude Code and Codex are not needed for Vibe alone.
-- No MCP server of yours named `backsight` in Vibe ([the memory server's name](#the-memory-servers-name)).
+- No MCP server of yours whose name normalizes to `backsight` in Vibe ([the memory server's name](#the-memory-servers-name)).
 
 ## Install
 
-`backsight setup` looks for Vibe in its home: `--vibe-home <dir>` when given, else `$VIBE_HOME` when set, else `~/.vibe`. When it finds a working `vibe` there, it asks which tools to wire (question `tools`): `claude-code`, `codex`, `vibe`, comma-separated for several. The default is every tool found. The question is asked when Codex or Vibe is found; with neither, setup asks nothing new and wires the tools it finds as before.
+`backsight setup` looks for Vibe in its home: `--vibe-home <dir>` when given, else the home recorded at install, else `$VIBE_HOME` when set, else `~/.vibe`. When it finds a working `vibe` there, it asks which tools to wire (question `tools`): `claude-code`, `codex`, `vibe`, comma-separated for several. The default is every tool found. The question is asked when Codex or Vibe is found; with neither, setup asks nothing new and wires the tools it finds as before.
 
 With Vibe picked, setup:
 
@@ -161,7 +163,7 @@ backsight retain backfill --tools vibe --plan
 backsight retain backfill --tools vibe
 ```
 
-`--tools claude-code`, `codex`, `vibe`, comma-separated for several, names whose sessions it sends; without it, every tool wired. Vibe's sessions are read only once Vibe is wired (exit 10 otherwise). Oldest first, within a spending cap, sessions already sent skipped ([daily use](daily-use.md#importing-past-sessions)).
+Run without `--plan` and the command sends in the foreground; setup's `backfill` question, above, is what queues sessions for the background job. `--tools claude-code`, `codex`, `vibe`, comma-separated for several, names whose sessions it sends; without it, every tool wired. Vibe's sessions are read only once Vibe is wired (exit 10 otherwise). Oldest first, within a spending cap, sessions already sent skipped ([daily use](daily-use.md#importing-past-sessions)).
 
 ## Updates
 
@@ -179,8 +181,8 @@ Then restart Mistral Vibe: sessions pin the plugin set they started with (by con
 
 A plugin directory that is not backsight's generated one — your own plugin now lives there — is left alone: the command says to remove that directory by hand, then rerun, rather than offering a rerun that could not finish. Everything else in Vibe's `config.toml` stays as it was. Then restart Mistral Vibe: open sessions still run the removed plugin.
 
-`backsight setup --undo` removes the plugin and the approval keys from each Vibe home setup wired (not from one that had them before), and forgets the home: no Vibe session is read after it, and its sessions still queued for a backfill are dropped, never sent. `client uninstall --vibe` forgets the home it acts on the same way. `--vibe-home <dir>` names another home than the recorded one; `--plan` shows what it would remove. A later `backsight setup --undo` leaves Vibe alone. `client install --vibe` wires it again. `client uninstall` with neither `--codex` nor `--vibe` is refused: `backsight uninstall` removes backsight from this machine, every tool's wiring too.
+`backsight setup --undo` removes the plugin and the approval keys from each Vibe home setup wired (not from one that had them before), and forgets the home: no Vibe session is read after it, and its sessions still queued for a backfill are dropped, never sent. A home wired only by `client install --vibe` is not in setup's undo record; use `client uninstall --vibe` or the full `backsight uninstall` for that home. `client uninstall --vibe` forgets the home it acts on the same way. `--vibe-home <dir>` names another home than the recorded one; `--plan` shows what it would remove. A later `backsight setup --undo` leaves Vibe alone. `client install --vibe` wires it again. `client uninstall` with neither `--codex` nor `--vibe` is refused: `backsight uninstall` removes backsight from this machine, every tool's wiring too.
 
 ## Windows
 
-backsight wires Vibe on Windows 11 x86_64 when Git Bash is discoverable. The plugin's MCP wrapper is `current.exe`, a copy of backsight's shim binary (`mcp.json` command `./current.exe`), because Vibe starts the stdio command directly with `CreateProcess` and cannot start an sh script. Hook commands keep the sh form, with the shim path in forward slashes; Vibe auto-detects Git Bash and runs them through `bash.exe -c`. `backsight client install --vibe` and setup's `vibe` step refuse with a `winget install --id Git.Git` action when no `bash.exe` is found on PATH, next to `git.exe`, or in the standard Git for Windows folders: without Git Bash Vibe falls back to PowerShell, where the sh-form hooks fail. See [backsight on Windows](windows.md) for the other Windows requirements.
+backsight wires Vibe on Windows 11 x86_64 when Git Bash is discoverable. Vibe does not read `CLAUDE_CODE_GIT_BASH_PATH`; that variable is Claude Code's. The plugin's MCP wrapper is `current.exe`, a copy of backsight's shim binary (`mcp.json` command `./current.exe`), because Vibe starts the stdio command directly with `CreateProcess` and cannot start an sh script. Hook commands keep the sh form, with the shim path in forward slashes; Vibe auto-detects Git Bash and runs them through `bash.exe -c`. `backsight client install --vibe` and setup's `vibe` step refuse with a `winget install --id Git.Git` action when no `bash.exe` is found on PATH, next to `git.exe`, or in the standard Git for Windows folders: without Git Bash Vibe falls back to PowerShell, where the sh-form hooks fail. See [backsight on Windows](windows.md) for the other Windows requirements.
