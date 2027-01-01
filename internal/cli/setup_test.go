@@ -2406,3 +2406,41 @@ func TestSetupPlanSaysNoBriefingFloor(t *testing.T) {
 	}
 	t.Errorf("no floor not in the plan:\n%s", out)
 }
+
+func TestSetupConfigNormalizesProviderAnswers(t *testing.T) {
+	tests := []struct {
+		name         string
+		answers      map[string]string
+		wantProvider string
+		wantModel    string
+		wantBaseURL  string
+	}{
+		{
+			name:         "Mistral answer becomes the native OpenAI triple",
+			answers:      map[string]string{"api_port": "8888", "ui_port": "9999", "provider": "mistral", "model": "mistral-small-2603", "base_url": "https://api.mistral.ai/v1"},
+			wantProvider: "openai", wantModel: "mistral-small-2603", wantBaseURL: "https://api.mistral.ai/v1",
+		},
+		{
+			name:         "an explicitly empty base URL stays empty",
+			answers:      map[string]string{"api_port": "8888", "ui_port": "9999", "provider": "ollama", "model": "qwen3:8b", "base_url": ""},
+			wantProvider: "ollama", wantModel: "qwen3:8b",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := setupConfig(tc.answers)
+			if strings.Contains(string(raw), `provider = "mistral"`) {
+				t.Fatalf("the setup alias leaked into native config:\n%s", raw)
+			}
+			d := paths.Dirs{Data: t.TempDir(), Config: t.TempDir(), State: t.TempDir()}
+			cfg, err := config.Parse(raw, "config.toml", d, "/home/u")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.LLM.Provider != tc.wantProvider || cfg.LLM.Model != tc.wantModel || cfg.LLM.BaseURL != tc.wantBaseURL {
+				t.Errorf("LLM = (%q, %q, %q), want (%q, %q, %q)\nconfig:\n%s",
+					cfg.LLM.Provider, cfg.LLM.Model, cfg.LLM.BaseURL, tc.wantProvider, tc.wantModel, tc.wantBaseURL, raw)
+			}
+		})
+	}
+}

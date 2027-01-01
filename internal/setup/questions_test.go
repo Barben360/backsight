@@ -626,3 +626,79 @@ func TestBriefingRefreshFromAnExistingConfig(t *testing.T) {
 		t.Errorf("6h against a config's 1h: %v", err)
 	}
 }
+
+func TestPresetAnswerIDsAndNativeNormalization(t *testing.T) {
+	tests := []struct {
+		name                     string
+		answerID, model, baseURL string
+		wantPreset               bool
+		wantAnswerID             string
+		wantProvider             string
+		wantModel                string
+		wantBaseURL              string
+	}{
+		{name: "existing preset uses its provider id", answerID: "openai", wantPreset: true, wantAnswerID: "openai", wantProvider: "openai", wantModel: "gpt-6-luna"},
+		{name: "Mistral alias uses the native OpenAI provider", answerID: "mistral", wantPreset: true, wantAnswerID: "mistral", wantProvider: "openai", wantModel: "mistral-small-2603", wantBaseURL: "https://api.mistral.ai/v1"},
+		{name: "explicit Mistral overrides win", answerID: "mistral", model: "mistral-large", baseURL: "https://mistral.example.test/v1", wantPreset: true, wantAnswerID: "mistral", wantProvider: "openai", wantModel: "mistral-large", wantBaseURL: "https://mistral.example.test/v1"},
+		{name: "custom OpenAI endpoint stays custom", answerID: "openai", model: "house-model", baseURL: "https://llm.example.test/v1", wantPreset: true, wantAnswerID: "openai", wantProvider: "openai", wantModel: "house-model", wantBaseURL: "https://llm.example.test/v1"},
+		{name: "unlisted provider stays free text", answerID: "groq", model: "llama", wantProvider: "groq", wantModel: "llama"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			preset, ok := PresetFor(tc.answerID)
+			if ok != tc.wantPreset {
+				t.Fatalf("PresetFor(%q) found = %v, want %v", tc.answerID, ok, tc.wantPreset)
+			}
+			if ok && preset.AnswerID() != tc.wantAnswerID {
+				t.Errorf("AnswerID() = %q, want %q", preset.AnswerID(), tc.wantAnswerID)
+			}
+			provider, model, baseURL := NormalizeProvider(tc.answerID, tc.model, tc.baseURL)
+			if provider != tc.wantProvider || model != tc.wantModel || baseURL != tc.wantBaseURL {
+				t.Errorf("NormalizeProvider(%q, %q, %q) = (%q, %q, %q), want (%q, %q, %q)",
+					tc.answerID, tc.model, tc.baseURL, provider, model, baseURL, tc.wantProvider, tc.wantModel, tc.wantBaseURL)
+			}
+		})
+	}
+}
+
+func TestMistralAndOpenAIProviderQuestionsStayDistinct(t *testing.T) {
+	tests := []struct {
+		answerID    string
+		wantLabel   string
+		wantModel   string
+		wantBaseURL string
+	}{
+		{answerID: "mistral", wantLabel: "Mistral API key", wantModel: "mistral-small-2603", wantBaseURL: "https://api.mistral.ai/v1"},
+		{answerID: "openai", wantLabel: "OpenAI API key, or an OpenAI-compatible URL", wantModel: "gpt-6-luna"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.answerID, func(t *testing.T) {
+			qs, _, err := Resolve(Inputs{Answers: map[string]string{"provider": tc.answerID}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			provider := find(t, qs, "provider")
+			seen := map[string]bool{}
+			var option *Option
+			for i := range provider.Options {
+				o := &provider.Options[i]
+				if seen[o.Value] {
+					t.Errorf("duplicate provider option %q", o.Value)
+				}
+				seen[o.Value] = true
+				if o.Value == tc.answerID {
+					option = o
+				}
+			}
+			if option == nil || option.Label != tc.wantLabel {
+				t.Errorf("provider option = %+v, want label %q", option, tc.wantLabel)
+			}
+			if model := find(t, qs, "model"); model.Default != tc.wantModel {
+				t.Errorf("model default = %q, want %q", model.Default, tc.wantModel)
+			}
+			if base := find(t, qs, "base_url"); base.Default != tc.wantBaseURL {
+				t.Errorf("base URL default = %q, want %q", base.Default, tc.wantBaseURL)
+			}
+		})
+	}
+}

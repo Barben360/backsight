@@ -26,6 +26,7 @@ import (
 	"github.com/Barben360/backsight/internal/paths"
 	"github.com/Barben360/backsight/internal/retain"
 	"github.com/Barben360/backsight/internal/server"
+	"github.com/Barben360/backsight/internal/setup"
 	"github.com/Barben360/backsight/internal/state"
 	"github.com/Barben360/backsight/internal/supervise"
 	"github.com/Barben360/backsight/internal/target"
@@ -280,8 +281,22 @@ func configFromFlags(f installFlags, d paths.Dirs, home string) (config.Config, 
 type installFlags struct {
 	apiPort, uiPort       int
 	provider, model, base string
+	modelSet, baseSet     bool   // an explicit empty override differs from an omitted flag
 	project               string // "" or "backsight": the default
 	plan                  bool
+}
+
+// normalizedInstallLLM returns the native triple install would write. The
+// setup answer id stays in f.provider for SSH and printed setup commands.
+func normalizedInstallLLM(f installFlags) (provider, model, base string) {
+	provider, model, base = setup.NormalizeProvider(f.provider, f.model, f.base)
+	if f.modelSet {
+		model = f.model
+	}
+	if f.baseSet {
+		base = f.base
+	}
+	return provider, model, base
 }
 
 // initialConfig is the config.toml server install writes when none exists.
@@ -294,16 +309,17 @@ func initialConfig(f installFlags) []byte {
 	if f.project != "" && f.project != "backsight" {
 		fmt.Fprintf(&b, "project = %s\n", strconv.Quote(f.project))
 	}
-	if f.provider != "" || f.model != "" || f.base != "" {
+	provider, model, base := normalizedInstallLLM(f)
+	if provider != "" || model != "" || base != "" {
 		b.WriteString("\n[llm]\n")
-		if f.provider != "" {
-			fmt.Fprintf(&b, "provider = %s\n", strconv.Quote(f.provider))
+		if provider != "" {
+			fmt.Fprintf(&b, "provider = %s\n", strconv.Quote(provider))
 		}
-		if f.model != "" {
-			fmt.Fprintf(&b, "model = %s\n", strconv.Quote(f.model))
+		if model != "" {
+			fmt.Fprintf(&b, "model = %s\n", strconv.Quote(model))
 		}
-		if f.base != "" {
-			fmt.Fprintf(&b, "base_url = %s\n", strconv.Quote(f.base))
+		if base != "" {
+			fmt.Fprintf(&b, "base_url = %s\n", strconv.Quote(base))
 		}
 	}
 	return []byte(b.String())
@@ -320,9 +336,25 @@ func conflicts(cmd *cobra.Command, cfg config.Config, f installFlags) []string {
 	if cmd.Flags().Changed("ui-port") && cfg.Server.UIPort != f.uiPort {
 		out = append(out, fmt.Sprintf("server.ui_port is %d, --ui-port says %d", cfg.Server.UIPort, f.uiPort))
 	}
-	for flag, pair := range map[string][2]string{"provider": {cfg.LLM.Provider, f.provider}, "model": {cfg.LLM.Model, f.model}, "base-url": {cfg.LLM.BaseURL, f.base}} {
-		if cmd.Flags().Changed(flag) && pair[0] != pair[1] {
-			out = append(out, fmt.Sprintf("llm %s is %q, --%s says %q", flag, pair[0], flag, pair[1]))
+	f.modelSet = f.modelSet || cmd.Flags().Changed("model")
+	f.baseSet = f.baseSet || cmd.Flags().Changed("base-url")
+	provider, model, base := normalizedInstallLLM(f)
+	providerChanged := cmd.Flags().Changed("provider")
+	for _, field := range []struct {
+		flag, current, wanted string
+	}{
+		{flag: "provider", current: cfg.LLM.Provider, wanted: provider},
+		{flag: "model", current: cfg.LLM.Model, wanted: model},
+		{flag: "base-url", current: cfg.LLM.BaseURL, wanted: base},
+	} {
+		changed := cmd.Flags().Changed(field.flag)
+		if (!changed && !providerChanged) || field.current == field.wanted {
+			continue
+		}
+		if changed {
+			out = append(out, fmt.Sprintf("llm %s is %q, --%s says %q", field.flag, field.current, field.flag, field.wanted))
+		} else {
+			out = append(out, fmt.Sprintf("llm %s is %q, --provider %s implies %q", field.flag, field.current, f.provider, field.wanted))
 		}
 	}
 	return out
@@ -345,6 +377,8 @@ func newServerInstallCmd(e *env) *cobra.Command {
 			"Every step can run again: a rerun goes on from where a run stopped. --print-commands prints those steps for a host you have no ssh access to, and runs nothing.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			f.modelSet = cmd.Flags().Changed("model")
+			f.baseSet = cmd.Flags().Changed("base-url")
 			if printOnly {
 				sf.install, sf.plan, sf.changed = f, f.plan, cmd.Flags().Changed
 				res, err := printCommands(sf, buildinfo.Version)

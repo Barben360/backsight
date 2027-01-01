@@ -1706,7 +1706,9 @@ func setStartOnSession(d paths.Dirs, on bool) (string, error) {
 func setupConfig(a map[string]string) []byte {
 	api, _ := strconv.Atoi(a["api_port"])
 	ui, _ := strconv.Atoi(a["ui_port"])
-	raw := string(initialConfig(installFlags{apiPort: api, uiPort: ui, provider: a["provider"], model: a["model"], base: a["base_url"], project: a["project"]}))
+	model, modelSet := a["model"]
+	base, baseSet := a["base_url"]
+	raw := string(initialConfig(installFlags{apiPort: api, uiPort: ui, provider: a["provider"], model: model, modelSet: modelSet, base: base, baseSet: baseSet, project: a["project"]}))
 	raw = strings.Replace(raw, "# Written by backsight server install.", "# Written by backsight setup.", 1)
 	if a["role"] == config.RoleServer {
 		raw = strings.Replace(raw, "[server]\n", "[server]\nrole = \"server\"\n", 1)

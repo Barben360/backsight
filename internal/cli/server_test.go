@@ -1558,3 +1558,92 @@ func withoutInvalidated(answer string) string {
 	b, _ := json.Marshal(kept)
 	return string(b)
 }
+
+func TestServerInstallConfigNormalizesProviderPresets(t *testing.T) {
+	tests := []struct {
+		name         string
+		flags        installFlags
+		wantProvider string
+		wantModel    string
+		wantBaseURL  string
+	}{
+		{name: "Mistral defaults", flags: installFlags{provider: "mistral"}, wantProvider: "openai", wantModel: "mistral-small-2603", wantBaseURL: "https://api.mistral.ai/v1"},
+		{name: "Mistral explicit overrides", flags: installFlags{provider: "mistral", model: "mistral-large", base: "https://mistral.example.test/v1", modelSet: true, baseSet: true}, wantProvider: "openai", wantModel: "mistral-large", wantBaseURL: "https://mistral.example.test/v1"},
+		{name: "OpenAI preset defaults", flags: installFlags{provider: "openai"}, wantProvider: "openai", wantModel: "gpt-6-luna"},
+		{name: "custom OpenAI endpoint", flags: installFlags{provider: "openai", model: "house-model", base: "https://llm.example.test/v1", modelSet: true, baseSet: true}, wantProvider: "openai", wantModel: "house-model", wantBaseURL: "https://llm.example.test/v1"},
+		{name: "explicit empty base URL wins", flags: installFlags{provider: "ollama", baseSet: true}, wantProvider: "ollama", wantModel: "qwen3:8b"},
+		{name: "unlisted provider stays free text", flags: installFlags{provider: "groq", model: "llama", modelSet: true}, wantProvider: "groq", wantModel: "llama"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.flags.apiPort, tc.flags.uiPort = 8888, 9999 // Cobra's real defaults
+			raw := initialConfig(tc.flags)
+			if strings.Contains(string(raw), `provider = "mistral"`) {
+				t.Fatalf("the setup alias leaked into native config:\n%s", raw)
+			}
+			d := paths.Dirs{Data: t.TempDir(), Config: t.TempDir(), State: t.TempDir()}
+			cfg, err := configFromFlags(tc.flags, d, "/home/u")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.LLM.Provider != tc.wantProvider || cfg.LLM.Model != tc.wantModel || cfg.LLM.BaseURL != tc.wantBaseURL {
+				t.Errorf("LLM = (%q, %q, %q), want (%q, %q, %q)\nconfig:\n%s",
+					cfg.LLM.Provider, cfg.LLM.Model, cfg.LLM.BaseURL, tc.wantProvider, tc.wantModel, tc.wantBaseURL, raw)
+			}
+		})
+	}
+}
+
+func TestServerInstallConflictsCompareNormalizedNativeValues(t *testing.T) {
+	mistralConfig := config.Config{LLM: config.LLM{Provider: "openai", Model: "mistral-small-2603", BaseURL: "https://api.mistral.ai/v1"}}
+	tests := []struct {
+		name    string
+		cfg     config.Config
+		flags   installFlags
+		changed map[string]string
+		want    []string
+	}{
+		{
+			name: "Mistral alias matches its native config", cfg: mistralConfig,
+			flags: installFlags{provider: "mistral"}, changed: map[string]string{"provider": "mistral"},
+		},
+		{
+			name:  "Mistral defaults do not match the OpenAI preset",
+			cfg:   config.Config{LLM: config.LLM{Provider: "openai", Model: "gpt-6-luna"}},
+			flags: installFlags{provider: "mistral"}, changed: map[string]string{"provider": "mistral"},
+			want: []string{"llm model", "llm base-url"},
+		},
+		{
+			name: "explicit model override conflicts without an alias conflict", cfg: mistralConfig,
+			flags:   installFlags{provider: "mistral", model: "other-model", modelSet: true},
+			changed: map[string]string{"provider": "mistral", "model": "other-model"},
+			want:    []string{"llm model"},
+		},
+		{
+			name:    "custom OpenAI endpoint matches itself",
+			cfg:     config.Config{LLM: config.LLM{Provider: "openai", Model: "house-model", BaseURL: "https://llm.example.test/v1"}},
+			flags:   installFlags{provider: "openai", model: "house-model", base: "https://llm.example.test/v1", modelSet: true, baseSet: true},
+			changed: map[string]string{"provider": "openai", "model": "house-model", "base-url": "https://llm.example.test/v1"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cmd := newServerInstallCmd(&env{})
+			for flag, value := range tc.changed {
+				if err := cmd.Flags().Set(flag, value); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got := conflicts(cmd, tc.cfg, tc.flags)
+			if len(got) != len(tc.want) {
+				t.Fatalf("conflicts = %q, want %d entries containing %q", got, len(tc.want), tc.want)
+			}
+			joined := strings.Join(got, "; ")
+			for _, want := range tc.want {
+				if !strings.Contains(joined, want) {
+					t.Errorf("conflicts %q do not contain %q", joined, want)
+				}
+			}
+		})
+	}
+}

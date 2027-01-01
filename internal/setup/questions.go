@@ -57,8 +57,18 @@ func (q Question) MarshalJSON() ([]byte, error) {
 
 // Preset is a provider's model and what it costs and risks (SPEC §12).
 type Preset struct {
-	Provider, Model, BaseURL string
+	ID                       string // setup answer id; empty means Provider
+	Provider, Model, BaseURL string // native Hindsight configuration
 	Label, Cost, Caveat      string
+}
+
+// AnswerID is the value setup accepts for this preset, which need not be
+// Hindsight's native provider id.
+func (p Preset) AnswerID() string {
+	if p.ID != "" {
+		return p.ID
+	}
+	return p.Provider
 }
 
 // Presets are the providers setup offers, recommended first. Any other
@@ -68,6 +78,7 @@ var Presets = []Preset{
 		Caveat: "DeepSeek processes and stores data in the People's Republic of China (https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html)"},
 	{Provider: "anthropic", Model: "claude-haiku-5-5", Label: "Anthropic API key, or an Anthropic-compatible URL"},
 	{Provider: "openai", Model: "gpt-6-luna", Label: "OpenAI API key, or an OpenAI-compatible URL"},
+	{ID: "mistral", Provider: "openai", Model: "mistral-small-2603", BaseURL: "https://api.mistral.ai/v1", Label: "Mistral API key"},
 	{Provider: "ollama", Model: "qwen3:8b", BaseURL: "http://host.docker.internal:11434", Label: "Ollama on this machine (private, lower quality)",
 		Caveat: "an 8B model writes wordier facts, some only true for a while, and takes about 2 min per part of a session on CPU; 3B and smaller models fail"},
 	{Provider: "claude-code", Model: "claude-haiku-5-5", Label: "Your Claude subscription (claude setup-token)",
@@ -76,14 +87,36 @@ var Presets = []Preset{
 			"An Anthropic API key (provider anthropic) is recommended instead. Usage counts against your plan"},
 }
 
-// PresetFor returns provider's preset, false for a provider setup does not list.
-func PresetFor(provider string) (Preset, bool) {
+// PresetFor returns the preset with answerID, false for an answer setup does
+// not list. Lookup never uses the native provider: Mistral and OpenAI share
+// Hindsight's openai provider but have distinct setup identities.
+func PresetFor(answerID string) (Preset, bool) {
 	for _, p := range Presets {
-		if p.Provider == provider {
+		if p.AnswerID() == answerID {
 			return p, true
 		}
 	}
 	return Preset{}, false
+}
+
+// NormalizeProvider maps a setup answer id and its overrides to the native
+// Hindsight provider, model and base URL. Empty overrides select the preset's
+// defaults; an unlisted answer remains free text. Writers that distinguish an
+// explicitly empty override from an omitted one restore it afterwards.
+func NormalizeProvider(answerID, model, baseURL string) (provider, normalizedModel, normalizedBase string) {
+	provider, normalizedModel, normalizedBase = answerID, model, baseURL
+	preset, ok := PresetFor(answerID)
+	if !ok {
+		return provider, normalizedModel, normalizedBase
+	}
+	provider = preset.Provider
+	if normalizedModel == "" {
+		normalizedModel = preset.Model
+	}
+	if normalizedBase == "" {
+		normalizedBase = preset.BaseURL
+	}
+	return provider, normalizedModel, normalizedBase
 }
 
 // SubscriptionQuestion is the acknowledgement of extracting with a Claude
@@ -463,7 +496,7 @@ func Resolve(in Inputs) ([]Question, map[string]string, error) {
 	pq := Question{ID: "provider", Prompt: "Which LLM should the memory server use to extract facts from your sessions?",
 		Free: true, Default: "deepseek", Recommended: "deepseek", Required: true}
 	for _, p := range Presets {
-		pq.Options = append(pq.Options, Option{Value: p.Provider, Label: p.Label, Cost: p.Cost, Caveat: p.Caveat})
+		pq.Options = append(pq.Options, Option{Value: p.AnswerID(), Label: p.Label, Cost: p.Cost, Caveat: p.Caveat})
 	}
 	if err := add(pq); err != nil {
 		return nil, nil, err
