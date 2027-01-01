@@ -280,7 +280,7 @@ func runSetup(ctx context.Context, e *env, f setupFlags) (setupResult, error) {
 			s.cfg, s.ownConfig = nil, sha
 		}
 	}
-	if f.resume && s.saved == nil {
+	if f.resume && (s.saved == nil || s.saved.Finished && len(s.saved.Answers) == 0 && len(s.saved.Steps) == 0) {
 		return res, &output.Error{Code: output.Usage, Message: "no setup run to resume: run backsight setup"}
 	}
 	if s.answer, err = parseAnswers(f.answers, f.answersFile); err != nil {
@@ -1210,6 +1210,10 @@ func (s *setupEnv) steps(answers map[string]string, interactive bool, restart *b
 			if err := pinGuard(cfg, runtimeFor(cfg)); err != nil {
 				return setup.Step{}, err
 			}
+			answerID, baseURL := answers["provider"], answers["base_url"]
+			if config.RequiredSecrets(cfg)["llm_api_key"] && r.LLMKey != nil && !r.LLMKeyConfirmed(answerID, baseURL) {
+				return setup.Step{}, needLLMKeyConfirmation(setupResume)
+			}
 			// Intent first: a failed or interrupted install may still have
 			// started containers, and stopping a stopped project is harmless.
 			if !serverAnswers(ctx, cfg) {
@@ -1229,6 +1233,9 @@ func (s *setupEnv) steps(answers map[string]string, interactive bool, restart *b
 			stop()
 			if out.Err != nil {
 				return setup.Step{}, out.Err
+			}
+			if config.RequiredSecrets(cfg)["llm_api_key"] {
+				r.ConfirmLLMKey(answerID, baseURL)
 			}
 			var ir installResult
 			_ = json.Unmarshal(out.Data, &ir)
@@ -1750,6 +1757,11 @@ func (s *setupEnv) execute(ctx context.Context, res setupResult, interactive boo
 	if s.saved != nil {
 		rec.Undo = s.saved.Undo // undo reverses every setup since the last undo
 		rec.ConfigSHA = s.saved.ConfigSHA
+		rec.PreserveUnknown(s.saved)
+		if s.saved.LLMKey != nil {
+			confirmed := *s.saved.LLMKey
+			rec.LLMKey = &confirmed
+		}
 		if s.f.resume && len(s.saved.Answers) == len(answers) && doesLess(s.saved.Answers, answers) {
 			rec.Run, rec.StartedAt, rec.Steps = s.saved.Run, s.saved.StartedAt, s.saved.Steps
 			if s.saved.Answers["scheduler"] != answers["scheduler"] { // its step runs again, in its place, to remove the entries

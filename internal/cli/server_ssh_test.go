@@ -426,24 +426,27 @@ const (
 // the shim with the envelope backsight there would print (after a line of
 // profile noise). It records each call's argv, words and stdin.
 type fakeHost struct {
-	t        *testing.T
-	addr     string // the host's end of the ssh connection
-	linger   string
-	version  string // backsight there; "" none
-	config   bool
-	role     string
-	mode     string
-	keySet   bool
-	tok      token.Token
-	setupErr *output.Error     // what setup answers, once
-	drop     string            // the step whose connection drops (ssh exits 255)
-	dropErr  string            // ssh's stderr then; default: a closed connection
-	probe    map[string]string // the probe's answers instead of a supported Linux host's (os, machine, verifier, missing)
-	progress string            // the detail of setup's progress line
-	progStep string            // the step of setup's progress line; default: server
-	exit     map[string]int    // a step that exits with this code instead, after its answer
-	stderr   map[string]string // what a step in exit writes on stderr
-	calls    []hostCall
+	t                              *testing.T
+	addr                           string // the host's end of the ssh connection
+	linger                         string
+	version                        string // backsight there; "" none
+	config                         bool
+	role                           string
+	mode                           string
+	keySet                         bool
+	keyScope                       string
+	keyConfirmed, keyScopeRecorded bool
+	keyAnswerID                    string
+	tok                            token.Token
+	setupErr                       *output.Error     // what setup answers, once
+	drop                           string            // the step whose connection drops (ssh exits 255)
+	dropErr                        string            // ssh's stderr then; default: a closed connection
+	probe                          map[string]string // the probe's answers instead of a supported Linux host's (os, machine, verifier, missing)
+	progress                       string            // the detail of setup's progress line
+	progStep                       string            // the step of setup's progress line; default: server
+	exit                           map[string]int    // a step that exits with this code instead, after its answer
+	stderr                         map[string]string // what a step in exit writes on stderr
+	calls                          []hostCall
 }
 
 type hostCall struct {
@@ -505,7 +508,8 @@ func (h *fakeHost) Run(_ context.Context, args []string, stdin io.Reader, stdout
 		case "paths":
 			code = reply(map[string]any{"state": fakeState, "config_exists": h.config, "server_role": h.role, "server_mode": h.mode}, nil)
 		case "secret list":
-			code = reply([]secretState{{Name: "api_key", Set: h.config}, {Name: "llm_api_key", Set: h.keySet, Required: true}}, nil)
+			code = reply([]secretState{{Name: "api_key", Set: h.config}, {Name: "llm_api_key", Set: h.keySet, Required: true,
+				ScopeSHA256: h.keyScope, ScopeConfirmed: h.keyConfirmed, ScopeRecorded: h.keyScopeRecorded, CurrentAnswerID: h.keyAnswerID}}, nil)
 		case "secret set":
 			h.keySet = true
 			code = reply(map[string]string{"name": "llm_api_key"}, nil)
@@ -1459,5 +1463,30 @@ func TestSSHInstallKeyRequirementUsesNormalizedProvider(t *testing.T) {
 				t.Errorf("keylessProvider(%q) = %v, want %v", tc.answerID, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestSSHInstallStopsAndRecoversForChangedLLMKeyScope(t *testing.T) {
+	_, src, h := sshMachine(t, "100.101.1.2")
+	h.version, h.config, h.role, h.mode, h.keySet = "9.9.9", true, "server", "local", true
+	h.keyScopeRecorded, h.keyConfirmed = true, true
+	h.keyScope, h.keyAnswerID = setup.LLMKeyScope("openai", ""), "openai"
+
+	code, out, errOut := run(t, sshInstallArgs(src, "--provider", "mistral", "--json")...)
+	if code != output.NeedsUser || !strings.Contains(out+errOut, "backsight secret set llm_api_key") {
+		t.Fatalf("changed host scope was not refused: exit %d\n%s%s", code, out, errOut)
+	}
+	for _, step := range h.steps() {
+		if !slices.Contains([]string{"probe", "version", "paths", "secret list"}, step) {
+			t.Errorf("SSH changed the host before key reconfirmation: %v", h.steps())
+		}
+	}
+
+	// Simulate the user running secret set on the host for the new scope.
+	h.keyScope, h.keyAnswerID = setup.LLMKeyScope("mistral", "https://api.mistral.ai/v1"), "mistral"
+	h.calls = nil
+	code, out, errOut = run(t, sshInstallArgs(src, "--provider", "mistral", "--json")...)
+	if code != output.OK {
+		t.Fatalf("SSH after host reconfirmation: exit %d\n%s%s", code, out, errOut)
 	}
 }

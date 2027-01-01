@@ -131,12 +131,15 @@ func (f sshInstallFlags) command() string {
 
 // hostInstall is what backsight on the host says of its install, read-only.
 type hostInstall struct {
-	Version        string // the host's backsight; "" none
-	Config         bool
-	Role, Mode     string
-	LLMKeySet      bool
-	LLMKeyRequired bool // its config's provider needs a key
-	StateDir       string
+	Version                              string // the host's backsight; "" none
+	Config                               bool
+	Role, Mode                           string
+	LLMKeySet                            bool
+	LLMKeyRequired                       bool // its config's provider needs a key
+	LLMKeyScope                          string
+	LLMKeyConfirmed, LLMKeyScopeRecorded bool
+	LLMKeyAnswerID                       string
+	StateDir                             string
 }
 
 // quietEnv runs a read-only step on the host: nothing to relay.
@@ -262,6 +265,8 @@ func inspectHost(ctx context.Context, target string, facts hostFacts) (hostInsta
 	for _, s := range list {
 		if s.Name == "llm_api_key" {
 			h.LLMKeySet, h.LLMKeyRequired = s.Set, s.Required
+			h.LLMKeyScope, h.LLMKeyConfirmed = s.ScopeSHA256, s.ScopeConfirmed
+			h.LLMKeyScopeRecorded, h.LLMKeyAnswerID = s.ScopeRecorded, s.CurrentAnswerID
 		}
 	}
 	return h, nil
@@ -628,6 +633,30 @@ func runSSHInstall(ctx context.Context, e *env, f sshInstallFlags) (sshInstallRe
 			provider = config.Default(d, home).LLM.Provider
 		}
 		keyNeeded = !keylessProvider(provider, answers["model"], answers["base_url"], config.KeylessProviders)
+	}
+	if keyNeeded && h.LLMKeyScopeRecorded {
+		requested := h.LLMKeyScope
+		answerID := provider
+		baseURL, baseGiven := answers["base_url"]
+		if answerID != "" || baseGiven {
+			if answerID == "" {
+				answerID = h.LLMKeyAnswerID
+			}
+			if answerID == "" {
+				answerID = config.Default(d, home).LLM.Provider
+			}
+			_, _, normalizedBase := setup.NormalizeProvider(answerID, answers["model"], baseURL)
+			if baseGiven && baseURL == "" {
+				normalizedBase = ""
+			}
+			requested = setup.LLMKeyScope(answerID, normalizedBase)
+		}
+		if !h.LLMKeyConfirmed || requested != h.LLMKeyScope {
+			oe := needLLMKeyConfirmation(resume)
+			oe.Message = t + ": " + oe.Message + " (run it on the host)"
+			oe.Actions[0].Why += " on " + t
+			return refuse(oe)
+		}
 	}
 	keyFlag := f.keyEnv != "" || f.keyFile != ""
 	needKey := keyNeeded && (keyFlag || !h.LLMKeySet)

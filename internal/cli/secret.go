@@ -14,6 +14,7 @@ import (
 
 	"github.com/Barben360/backsight/internal/config"
 	"github.com/Barben360/backsight/internal/output"
+	"github.com/Barben360/backsight/internal/paths"
 	"github.com/Barben360/backsight/internal/setup"
 )
 
@@ -50,6 +51,22 @@ func newSecretListCmd(e *env) *cobra.Command {
 				return &output.Error{Code: output.Blocked, Message: err.Error()}
 			}
 			list := secretStates(s, config.RequiredSecrets(cfg))
+			rec, err := setup.Load(d.SetupFile())
+			if err != nil {
+				return &output.Error{Code: output.Blocked, Message: err.Error()}
+			}
+			answerID, _ := setup.IdentityForConfig(cfg.LLM)
+			for i := range list {
+				if list[i].Name != "llm_api_key" {
+					continue
+				}
+				list[i].CurrentAnswerID = answerID
+				if rec != nil && rec.LLMKey != nil {
+					list[i].ScopeSHA256 = rec.LLMKey.ScopeSHA256
+					list[i].ScopeConfirmed = rec.LLMKey.Confirmed
+					list[i].ScopeRecorded = true
+				}
+			}
 			return e.emit("secret list", list, func() string {
 				var b strings.Builder
 				for _, st := range list {
@@ -72,15 +89,40 @@ type secretState struct {
 	Name     string `json:"name"`
 	Set      bool   `json:"set"`
 	Required bool   `json:"required"`
+	// LLM-key scope metadata is non-secret and used by the read-only SSH probe.
+	ScopeSHA256     string `json:"scope_sha256,omitempty"`
+	ScopeConfirmed  bool   `json:"scope_confirmed,omitempty"`
+	ScopeRecorded   bool   `json:"scope_recorded,omitempty"`
+	CurrentAnswerID string `json:"current_answer_id,omitempty"`
 }
 
 func secretStates(s config.Secrets, required map[string]bool) []secretState {
 	var list []secretState
 	for name, set := range s.Names() {
-		list = append(list, secretState{name, set, required[name]})
+		list = append(list, secretState{Name: name, Set: set, Required: required[name]})
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
 	return list
+}
+
+// confirmLLMKeyScope saves the current non-secret provider-key scope. An
+// existing setup run is preserved; a missing record becomes only a finished,
+// empty scope record, never resumable or undoable setup work.
+func confirmLLMKeyScope(d paths.Dirs, cfg config.Config, rec *setup.Record) error {
+	if rec == nil {
+		rec = &setup.Record{SchemaVersion: setup.RecordVersion, Finished: true, Answers: map[string]string{}, Steps: []setup.Step{}}
+	}
+	answerID, _ := setup.IdentityForConfig(cfg.LLM)
+	rec.ConfirmLLMKey(answerID, cfg.LLM.BaseURL)
+	return rec.Save(d.SetupFile())
+}
+
+// needLLMKeyConfirmation asks for a deliberate key reconfirmation after the
+// provider identity or endpoint host changed. It names no key material.
+func needLLMKeyConfirmation(resume string) *output.Error {
+	return &output.Error{Code: output.NeedsUser, Secrets: []string{"llm_api_key"}, Resume: resume,
+		Message: "the LLM provider or endpoint scope is not confirmed; run backsight secret set llm_api_key, then rerun " + resume,
+		Actions: []output.Action{{Kind: "run_as_user", Cmd: "backsight secret set llm_api_key", Why: "the provider identity or endpoint host changed, so the key must be reconfirmed for this scope"}}}
 }
 
 func newSecretSetCmd(e *env) *cobra.Command {
@@ -108,7 +150,7 @@ func newSecretSetCmd(e *env) *cobra.Command {
 			if value == "" {
 				return &output.Error{Code: output.Usage, Message: "empty value: nothing saved"}
 			}
-			d, _, err := machine()
+			d, home, err := machine()
 			if err != nil {
 				return err
 			}
@@ -118,6 +160,21 @@ func newSecretSetCmd(e *env) *cobra.Command {
 					code = output.Usage
 				}
 				return &output.Error{Code: code, Message: err.Error()}
+			}
+			if name == "llm_api_key" {
+				cfg, err := config.Load(d.ConfigFile(), d, home)
+				if errors.Is(err, os.ErrNotExist) {
+					cfg = config.Default(d, home)
+				} else if err != nil {
+					return &output.Error{Code: output.Blocked, Message: err.Error()}
+				}
+				rec, err := setup.Load(d.SetupFile())
+				if err != nil {
+					return &output.Error{Code: output.Blocked, Message: err.Error()}
+				}
+				if err := confirmLLMKeyScope(d, cfg, rec); err != nil {
+					return &output.Error{Code: output.Blocked, Message: err.Error()}
+				}
 			}
 			out := map[string]string{"name": name, "file": d.SecretsFile()}
 			// A setup run that stopped goes on from where it stopped.

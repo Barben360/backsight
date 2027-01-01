@@ -2498,3 +2498,55 @@ func TestSetupKeepsMistralIdentityAfterAModelOnlyEdit(t *testing.T) {
 		t.Errorf("reconfigure changed the native triple:\n%s", after)
 	}
 }
+
+func TestSetupStopsAndRecoversForChangedLLMKeyScope(t *testing.T) {
+	home, f := setupMachine(t)
+	withLLMKey(t, home)
+	old := &setup.Record{SchemaVersion: setup.RecordVersion, Run: "old-run", Finished: true,
+		Answers: map[string]string{"provider": "openai", "model": "gpt-6-luna"}, Steps: []setup.Step{{Name: "server", Status: "done"}}}
+	old.ConfirmLLMKey("openai", "")
+	recordPath := pathsOf(home).SetupFile()
+	if err := old.Save(recordPath); err != nil {
+		t.Fatal(err)
+	}
+	rawRecord, _ := os.ReadFile(recordPath)
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(rawRecord, &fields); err != nil {
+		t.Fatal(err)
+	}
+	fields["future_field"] = json.RawMessage(`{"keep":true}`)
+	rawRecord, _ = json.Marshal(fields)
+	if err := os.WriteFile(recordPath, rawRecord, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out, errOut := run(t, "setup", "--answer", "provider=mistral", "--answer", "consent=yes", "--non-interactive", "--json")
+	if code != output.NeedsUser || !strings.Contains(out+errOut, "backsight secret set llm_api_key") {
+		t.Fatalf("changed scope was not refused: exit %d\n%s%s", code, out, errOut)
+	}
+	if len(f.calls) != 0 {
+		t.Errorf("setup started work before key reconfirmation: %v", f.commands())
+	}
+
+	withStdin(t, "fake-setup-scope-key\n")
+	if code, _, errOut := run(t, "secret", "set", "llm_api_key"); code != output.OK {
+		t.Fatalf("secret set: exit %d %s", code, errOut)
+	}
+	f.calls = nil
+	code, out, errOut = run(t, "setup", "--resume", "--non-interactive", "--json")
+	if code != output.OK {
+		t.Fatalf("resume after reconfirmation: exit %d\n%s%s", code, out, errOut)
+	}
+	rec, err := setup.Load(pathsOf(home).SetupFile())
+	if err != nil || rec == nil || !rec.LLMKeyConfirmed("mistral", "https://api.mistral.ai/v1") {
+		t.Errorf("resumed scope = %+v, %v", rec, err)
+	}
+	rawRecord, _ = os.ReadFile(recordPath)
+	fields = nil
+	if err := json.Unmarshal(rawRecord, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := fields["future_field"]; !ok {
+		t.Errorf("a new setup run dropped an unknown newer field: %s", rawRecord)
+	}
+}

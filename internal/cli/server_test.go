@@ -24,6 +24,7 @@ import (
 	"github.com/Barben360/backsight/internal/output"
 	"github.com/Barben360/backsight/internal/paths"
 	"github.com/Barben360/backsight/internal/server"
+	"github.com/Barben360/backsight/internal/setup"
 	"github.com/Barben360/backsight/internal/state"
 )
 
@@ -1645,5 +1646,75 @@ func TestServerInstallConflictsCompareNormalizedNativeValues(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func writeMistralLLM(t *testing.T, home string) {
+	t.Helper()
+	path := pathsOf(home).ConfigFile()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw = append(raw, []byte("\n[llm]\nprovider = \"openai\"\nmodel = \"mistral-small-2603\"\nbase_url = \"https://api.mistral.ai/v1\"\n")...)
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestServerInstallStopsAndRecoversForChangedLLMKeyScope(t *testing.T) {
+	home := devInstall(t, true)
+	pointAt(t, home, fakeHindsight(t))
+	compose := withCompose(t)
+	writeMistralLLM(t, home)
+	rec := &setup.Record{SchemaVersion: setup.RecordVersion, Finished: true, Answers: map[string]string{}, Steps: []setup.Step{}}
+	rec.ConfirmLLMKey("deepseek", "")
+	if err := rec.Save(pathsOf(home).SetupFile()); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out, errOut := run(t, "server", "install", "--json")
+	if code != output.NeedsUser || !strings.Contains(out+errOut, "backsight secret set llm_api_key") {
+		t.Fatalf("changed scope was not refused: exit %d\n%s%s", code, out, errOut)
+	}
+	if len(compose.calls) != 0 {
+		t.Errorf("Compose started before key reconfirmation: %v", compose.calls)
+	}
+
+	withStdin(t, "fake-new-scope-key\n")
+	if code, _, errOut := run(t, "secret", "set", "llm_api_key"); code != output.OK {
+		t.Fatalf("secret set: exit %d %s", code, errOut)
+	}
+	compose.calls = nil
+	code, out, errOut = run(t, "server", "install", "--json")
+	if code != output.OK {
+		t.Fatalf("reconfirmed install: exit %d\n%s%s", code, out, errOut)
+	}
+	got, err := setup.Load(pathsOf(home).SetupFile())
+	if err != nil || got == nil || !got.LLMKeyConfirmed("mistral", "https://api.mistral.ai/v1") {
+		t.Errorf("confirmed scope = %+v, %v", got, err)
+	}
+}
+
+func TestServerInstallAdoptionRecordsScopeAfterProviderCheck(t *testing.T) {
+	home := devInstall(t, true)
+	pointAt(t, home, fakeHindsight(t))
+	withCompose(t)
+	writeMistralLLM(t, home)
+	extractFails.Store(true)
+	if code, out, errOut := run(t, "server", "install", "--json"); code == output.OK {
+		t.Fatalf("the fake provider check passed when it should fail:\n%s%s", out, errOut)
+	}
+	if rec, _ := setup.Load(pathsOf(home).SetupFile()); rec != nil && rec.LLMKey != nil {
+		t.Errorf("a failed provider check confirmed the scope: %+v", rec.LLMKey)
+	}
+
+	extractFails.Store(false)
+	if code, out, errOut := run(t, "server", "install", "--json"); code != output.OK {
+		t.Fatalf("adoption after the passing check: exit %d\n%s%s", code, out, errOut)
+	}
+	rec, err := setup.Load(pathsOf(home).SetupFile())
+	if err != nil || rec == nil || !rec.LLMKeyConfirmed("mistral", "https://api.mistral.ai/v1") {
+		t.Errorf("adopted scope = %+v, %v", rec, err)
 	}
 }

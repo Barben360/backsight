@@ -455,6 +455,16 @@ func newServerInstallCmd(e *env) *cobra.Command {
 			if err := pinGuard(cfg, rt); err != nil {
 				return err
 			}
+			if !f.plan && config.RequiredSecrets(cfg)["llm_api_key"] {
+				rec, err := setup.Load(d.SetupFile())
+				if err != nil {
+					return blocked(err)
+				}
+				answerID, _ := setup.IdentityForConfig(cfg.LLM)
+				if rec != nil && rec.LLMKey != nil && !rec.LLMKeyConfirmed(answerID, cfg.LLM.BaseURL) {
+					return needLLMKeyConfirmation("backsight server install")
+				}
+			}
 
 			kept, err := server.KeptSecretsIn(keptEnv(rt))
 			if err != nil {
@@ -607,6 +617,18 @@ func newServerInstallCmd(e *env) *cobra.Command {
 			pr, err := checkProvider(cmd.Context(), cfg, sec)
 			if err != nil {
 				return fail(err)
+			}
+			if config.RequiredSecrets(cfg)["llm_api_key"] {
+				rec, err := setup.Load(d.SetupFile())
+				if err != nil {
+					return fail(blocked(err))
+				}
+				answerID, _ := setup.IdentityForConfig(cfg.LLM)
+				if !rec.LLMKeyConfirmed(answerID, cfg.LLM.BaseURL) {
+					if err := confirmLLMKeyScope(d, cfg, rec); err != nil {
+						return fail(blocked(err))
+					}
+				}
 			}
 			add("provider", "done", fmt.Sprintf("%s/%s extracted %d English fact(s)", cfg.LLM.Provider, cfg.LLM.Model, pr.Facts))
 			res.URL, res.Version = cfg.Server.URL, v.APIVersion
