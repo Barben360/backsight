@@ -61,9 +61,6 @@ type retirePlan struct {
 	updated map[string]string
 }
 
-// acted is the memories the plan retires or hides.
-func (p retirePlan) acted() []string { return append(slices.Clone(p.retire), p.hide...) }
-
 // onServer runs f with the server's client, once more after a key the
 // server refused was rotated in secrets.toml.
 func onServer(key *mcpKey, f func(*hindsight.Client) error) error {
