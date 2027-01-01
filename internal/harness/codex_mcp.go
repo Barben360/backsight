@@ -35,11 +35,9 @@ import (
 // set): left off, so the integration writes nothing for it. The server
 // itself is safe under concurrent calls (a shared process serves several
 // threads at once, tested), but in one thread a memory_credit must follow
-// the search whose shows it names, and a wrong or outdated verdict counts
-// the session's earlier retirements (feedback.max_retirements) from the
-// journal the PostToolUse hook writes after each call: run side by side,
-// the credit is refused and two verdicts can pass the cap together. Codex
-// running one thread's memory calls one after the other keeps both. The
+// the search whose shows it names, from the journal the PostToolUse hook
+// writes after each call: run side by side, the credit is refused. Codex
+// running one thread's memory calls one after the other avoids that. The
 // gain would be small: one memory_search takes up to four queries.
 
 // CallDirs is a harness whose memory calls name the directories their turn

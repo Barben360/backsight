@@ -1093,7 +1093,7 @@ func TestVerdictNeedsCorrectionAndEvidence(t *testing.T) {
 
 func TestVerdictRefusesUnshownAndForeignMemories(t *testing.T) {
 	// five retirements below; another project's memories are the user's
-	cs, home := creditSessionWith(t, "\n[feedback]\nmax_retirements = 10\ncross_project_retire = false\n")
+	cs, home := creditSessionWith(t, "\n[feedback]\ncross_project_retire = false\n")
 	cfg, _, _ := loadServerConfig()
 	alias := cfg.Projects.Transverse[0]
 	_ = os.MkdirAll(filepath.Join(home, "proj"), 0o700)
@@ -1149,46 +1149,24 @@ func TestVerdictRefusesUnshownAndForeignMemories(t *testing.T) {
 	}
 }
 
-func TestRetirementsAreCappedPerSession(t *testing.T) {
-	cs, home := creditSessionWith(t, "\n[feedback]\nmax_retirements = 3\n")
+// No limit on a session's retirements (decision 0105): a session that has
+// retired many memories still retires more, a config.toml that sets the
+// removed feedback.max_retirements included.
+func TestRetirementsAreNotCappedPerSession(t *testing.T) {
+	cs, home := creditSessionWith(t, "\n[feedback]\nmax_retirements = 0\n")
 	showIn(t, home, "S", creditA, creditB)
 	rawFact(creditA, creditB)
-	retireIn(t, home, "S2", feedback.KindRetire, "11111111-0000-4000-8000-000000000001", "22222222-0000-4000-8000-000000000002", "33333333-0000-4000-8000-000000000003")
-	retireIn(t, home, "S", feedback.KindRetire, "44444444-0000-4000-8000-000000000004")
-	retireIn(t, home, "S", feedback.KindHide, "55555555-0000-4000-8000-000000000005")
-	before := retained.Load()
-	// 2 earlier + 2 asked > 3: refused, whatever another session retired
-	if out, isErr := call(t, cs, "memory_credit", verdict("wrong", "aaaaaaaa", "bbbbbbbb")); !isErr || !strings.Contains(out, "at most 3 per session (feedback.max_retirements)") ||
-		!strings.Contains(out, "\n> 🧠⚠️ **Not retired (proj · aaaaaaaa)** — ") || !strings.Contains(out, "\n> 🧠⚠️ **Not retired (proj · bbbbbbbb)** — ") ||
-		!strings.Contains(out, "retire it: `backsight forget "+creditB+"`") {
-		t.Errorf("over the cap: %v %s", isErr, out)
+	var earlier []string
+	for i := range 25 {
+		earlier = append(earlier, fmt.Sprintf("%08d-0000-4000-8000-000000000000", i+10))
 	}
-	if !nothingStored(t, home, before) {
-		t.Fatalf("a refused verdict stored a note")
+	retireIn(t, home, "S", feedback.KindRetire, earlier...)
+	out, isErr := call(t, cs, "memory_credit", verdict("wrong", "aaaaaaaa", "bbbbbbbb"))
+	if isErr || !retiredRE.MatchString(out) {
+		t.Fatalf("%v %s", isErr, out)
 	}
-	if out, isErr := call(t, cs, "memory_credit", verdict("wrong", "aaaaaaaa")); isErr || !retiredRE.MatchString(out) {
-		t.Errorf("the third: %v %s", isErr, out)
-	}
-	// the server journaled the third itself
-	before = retained.Load()
-	if out, isErr := call(t, cs, "memory_credit", verdict("outdated", "bbbbbbbb")); !isErr || !strings.Contains(out, "backsight forget "+creditB) {
-		t.Errorf("the fourth: %v %s", isErr, out)
-	}
-	if !nothingStored(t, home, before) {
-		t.Error("a refused verdict stored a note")
-	}
-}
-
-// max_retirements = 0: no verdict retires anything in a session.
-func TestRetirementsCapOfZeroRefusesEveryVerdict(t *testing.T) {
-	mcpParentPID = 4848
-	t.Cleanup(func() { mcpParentPID = 0 })
-	cs := mcpSessionWith(t, "\n[feedback]\nmax_retirements = 0\n")
-	home := os.Getenv("HOME")
-	_ = session.WriteLive(pathsOf(home).SessionsDir(), 4848, session.Live{SessionID: "S", Cwd: filepath.Join(home, "proj"), Project: "proj", At: time.Now()})
-	showIn(t, home, "S", creditA)
-	if out, isErr := call(t, cs, "memory_credit", verdict("wrong", "aaaaaaaa")); !isErr || !strings.Contains(out, "backsight forget") {
-		t.Errorf("%v %s", isErr, out)
+	if p := patches(); len(p) != 2 {
+		t.Errorf("patches %q", p)
 	}
 }
 
@@ -1496,13 +1474,10 @@ func TestObservationListsItsSourcesFirst(t *testing.T) {
 }
 
 func TestNamedSourcesAreRetired(t *testing.T) {
-	cs, home := creditSessionWith(t, "\n[feedback]\nmax_retirements = 2\n")
+	cs, home := creditSession(t)
 	observation(srcOne+"|proj|one", srcTwo+"|proj|two", srcThree+"|proj|three")
 	showIn(t, home, "S", obsO)
 	showItems(t, home, "S", "sources", "proj", feedback.Item{ID: srcOne, Project: "proj"}, feedback.Item{ID: srcTwo, Project: "proj"}, feedback.Item{ID: srcThree, Project: "proj"})
-	// 1 earlier + the observation reported = 2: its 2 facts named with it
-	// use its one slot (issue 317)
-	retireIn(t, home, "S", feedback.KindRetire, "44444444-0000-4000-8000-000000000004")
 	before := retained.Load()
 	out, isErr := call(t, cs, "memory_credit", verdict("wrong", "0f0f0f0f", "51515151", srcTwo))
 	if isErr || !strings.HasPrefix(out, "Retired.") || !strings.Contains(out, srcOne) || !strings.Contains(out, srcTwo) || strings.Contains(out, srcThree) {
@@ -1513,8 +1488,7 @@ func TestNamedSourcesAreRetired(t *testing.T) {
 		t.Errorf("patches %q", p)
 	}
 	r := retireEvents(t, home, feedback.KindRetire)
-	if len(r) != 3 || strings.Join(r[1].IDs, ",") != srcOne || strings.Join(r[2].IDs, ",") != srcTwo || len(retireEvents(t, home, feedback.KindHide)) != 0 ||
-		r[1].Of != obsO || r[2].Of != obsO {
+	if len(r) != 2 || strings.Join(r[0].IDs, ",") != srcOne || strings.Join(r[1].IDs, ",") != srcTwo || len(retireEvents(t, home, feedback.KindHide)) != 0 {
 		t.Errorf("retire events %+v", r)
 	}
 	if retained.Load()-before != 1 {
@@ -1525,16 +1499,12 @@ func TestNamedSourcesAreRetired(t *testing.T) {
 	}
 }
 
-// Issue 317: an observation reported uses one slot of
-// feedback.max_retirements however many of its source facts are retired,
-// over several calls naming only the facts its Sources answer listed; a
-// memory reported on its own still uses one, and past the cap is refused.
-func TestAnObservationsSourcesUseOneRetirementSlot(t *testing.T) {
-	cs, home := creditSessionWith(t, "\n[feedback]\nmax_retirements = 2\n")
+// The facts a Sources answer listed are shows of the session: later calls
+// retire them by their ids alone.
+func TestListedSourcesAreRetiredInLaterCalls(t *testing.T) {
+	cs, home := creditSession(t)
 	observation(srcOne+"|proj|one", srcTwo+"|proj|two", srcThree+"|proj|three")
-	rawFact(creditA)
-	showIn(t, home, "S", obsO, creditA)
-	retireIn(t, home, "S", feedback.KindRetire, "44444444-0000-4000-8000-000000000004")
+	showIn(t, home, "S", obsO)
 	args := verdict("outdated", "0f0f0f0f")
 	out, isErr := call(t, cs, "memory_credit", args)
 	if isErr || !strings.HasPrefix(out, "Sources:") || !strings.Contains(out, "\n"+obsO+" is drawn from:\n") {
@@ -1551,48 +1521,13 @@ func TestAnObservationsSourcesUseOneRetirementSlot(t *testing.T) {
 	if len(listed) != 3 || listed[0].Of != obsO || listed[2].Of != obsO {
 		t.Fatalf("sources shows %+v", listed)
 	}
-	// 1 earlier + the observation = 2: one fact now, the two others later
 	if out, isErr := call(t, cs, "memory_credit", verdict("outdated", "51515151")); isErr || !retiredRE.MatchString(out) {
 		t.Fatalf("the first fact: %v %s", isErr, out)
 	}
 	if out, isErr := call(t, cs, "memory_credit", verdict("outdated", "52525252", "53535353")); isErr || !retiredRE.MatchString(out) {
-		t.Fatalf("the observation's other facts, at the cap: %v %s", isErr, out)
+		t.Fatalf("the observation's other facts: %v %s", isErr, out)
 	}
 	if p := patches(); len(p) != 3 {
-		t.Errorf("patches %q", p)
-	}
-	for _, e := range retireEvents(t, home, feedback.KindRetire)[1:] {
-		if e.Of != obsO {
-			t.Errorf("a source's retire event does not name its observation: %+v", e)
-		}
-	}
-	// a memory of its own is a third slot: refused
-	before := retained.Load()
-	if out, isErr := call(t, cs, "memory_credit", verdict("wrong", "aaaaaaaa")); !isErr || !strings.Contains(out, "at most 2 per session (feedback.max_retirements), 2 already") {
-		t.Errorf("past the cap: %v %s", isErr, out)
-	}
-	if !nothingStored(t, home, before) {
-		t.Error("a refused verdict stored a note")
-	}
-}
-
-// At the cap, a call naming an observation whose slot is already used
-// with a fact of it that no Sources answer listed is not refused before
-// the server is read: named together, the fact takes the observation's
-// slot.
-func TestAtTheCapAnObservationAlreadyCountedTakesItsFactNamedWithIt(t *testing.T) {
-	cs, home := creditSessionWith(t, "\n[feedback]\nmax_retirements = 2\n")
-	observation(srcOne+"|proj|one", srcTwo+"|proj|two")
-	showIn(t, home, "S", obsO, srcTwo)
-	retireIn(t, home, "S", feedback.KindRetire, "44444444-0000-4000-8000-000000000004")
-	j := feedback.NewJournal(pathsOf(home).FeedbackDir(), feedback.Common{Session: "S", Project: "proj"})
-	if err := j.Append(feedback.Event{Kind: feedback.KindRetire, Turn: "p-0", IDs: []string{srcOne}, Verdict: "wrong", Outcome: "invalidated", Of: obsO}); err != nil {
-		t.Fatal(err)
-	}
-	if out, isErr := call(t, cs, "memory_credit", verdict("wrong", "0f0f0f0f", "52525252")); isErr || !retiredRE.MatchString(out) {
-		t.Fatalf("the observation's other fact at the cap: %v %s", isErr, out)
-	}
-	if p := patches(); len(p) != 1 || !strings.Contains(p[0], "/memories/"+srcTwo+" ") {
 		t.Errorf("patches %q", p)
 	}
 }

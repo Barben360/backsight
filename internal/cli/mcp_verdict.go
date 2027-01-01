@@ -53,7 +53,6 @@ type retirePlan struct {
 	retire, hide, unread, skip []string
 	sources                    map[string][]sourceFact // observation → its facts, in order
 	listed                     []string                // the observations of sources, in id order
-	of                         map[string]string       // a fact named with its skipped observation → that observation
 	kinds                      map[string]string       // a raw fact → its kinds (feedback.JoinKinds), for its retirement record
 	// updated: the facts an outdated verdict retires that a memory_store
 	// answer of the session showed (or a Sources answer listed for one it
@@ -64,32 +63,6 @@ type retirePlan struct {
 
 // acted is the memories the plan retires or hides.
 func (p retirePlan) acted() []string { return append(slices.Clone(p.retire), p.hide...) }
-
-// slot is the memory the agent reported that retiring id stands for, what
-// counts toward feedback.max_retirements (issue 317): the observation a
-// fact was named with in this call, else the one a Sources answer of this
-// session listed it for, else id itself.
-func (p retirePlan) slot(id string, listedFor map[string]string) string {
-	if o := p.of[id]; o != "" {
-		return o
-	}
-	if o := listedFor[id]; o != "" {
-		return o
-	}
-	return id
-}
-
-// listedFor maps each fact a Sources answer of the session listed to the
-// observation it was listed for (the last listing wins).
-func listedFor(shown []feedback.Show) map[string]string {
-	out := map[string]string{}
-	for _, s := range shown {
-		if s.Path == feedback.PathSources && s.Of != "" {
-			out[s.ID] = s.Of
-		}
-	}
-	return out
-}
 
 // onServer runs f with the server's client, once more after a key the
 // server refused was rotated in secrets.toml.
@@ -108,7 +81,7 @@ func onServer(key *mcpKey, f func(*hindsight.Client) error) error {
 // sources is skipped when one of them is named too, else its sources are
 // listed; a read that fails, another type, or no sources: hidden.
 func (d mcpDeps) classify(read func(id string) (hindsight.MemoryDetail, error), ids []string, owner func(string) string) retirePlan {
-	plan := retirePlan{sources: map[string][]sourceFact{}, of: map[string]string{}, kinds: map[string]string{}}
+	plan := retirePlan{sources: map[string][]sourceFact{}, kinds: map[string]string{}}
 	for _, id := range ids {
 		m, err := read(id)
 		switch {
@@ -136,11 +109,6 @@ func (d mcpDeps) classify(read func(id string) (hindsight.MemoryDetail, error), 
 			}
 			if named {
 				plan.skip = append(plan.skip, id)
-				for _, f := range facts {
-					if slices.Contains(ids, f.id) && plan.of[f.id] == "" {
-						plan.of[f.id] = id
-					}
-				}
 				continue
 			}
 			plan.sources[id] = facts
@@ -191,18 +159,6 @@ func sourcesText(p retirePlan) string {
 	return b.String()
 }
 
-// capRefusal is the refusal of a verdict over feedback.max_retirements,
-// with the command that retires each memory from a terminal.
-func capRefusal(limit, done int, ids []string, owner func(string) string) error {
-	reason := fmt.Sprintf("at most %d retirements per session", limit)
-	var lines []string
-	for _, id := range ids {
-		lines = append(lines, instructions.NotRetiredLine(safeProject(owner(id)), id, reason, true))
-	}
-	return fmt.Errorf("retirements: at most %d per session (feedback.max_retirements), %d already: nothing stored; the user can retire them from a terminal; %s\n%s",
-		limit, done, printLines(lines), strings.Join(lines, "\n"))
-}
-
 // printLines asks the agent to print lines, the feedback lines a tool
 // hands back.
 func printLines(lines []string) string {
@@ -213,10 +169,9 @@ func printLines(lines []string) string {
 }
 
 // retire carries out plan in id order after the correction note was
-// stored: each raw fact invalidated with reason, its retire event naming
-// the observation whose slot it uses (slots), each hidden one journaled. A server error stops it: the answer names what was retired
+// stored: each raw fact invalidated with reason, its retire event, each hidden one journaled. A server error stops it: the answer names what was retired
 // and what was not, and only what was is journaled.
-func (d mcpDeps) retire(ctx context.Context, key *mcpKey, live session.Live, verdict, note, reason string, ids []string, plan retirePlan, slots map[string]string, owner func(string) string) (string, error) {
+func (d mcpDeps) retire(ctx context.Context, key *mcpKey, live session.Live, verdict, note, reason string, ids []string, plan retirePlan, owner func(string) string) (string, error) {
 	var retired, hidden, notRetired []string
 	var failure error
 	local := false // the failure is this PC's sends gate, not the server's answer
@@ -237,11 +192,7 @@ func (d mcpDeps) retire(ctx context.Context, key *mcpKey, live session.Live, ver
 			}
 			if failure == nil {
 				retired = append(retired, id)
-				var of string // the observation reported, whose slot this fact uses
-				if slots[id] != id {
-					of = slots[id]
-				}
-				d.journal(live, feedback.Event{Kind: feedback.KindRetire, IDs: []string{id}, Verdict: verdict, Outcome: "invalidated", Note: note, MemoryProject: canonicalProject(d.cfg, owner(id)), Of: of,
+				d.journal(live, feedback.Event{Kind: feedback.KindRetire, IDs: []string{id}, Verdict: verdict, Outcome: "invalidated", Note: note, MemoryProject: canonicalProject(d.cfg, owner(id)),
 					Kinds: plan.kinds[id]})
 				continue
 			}

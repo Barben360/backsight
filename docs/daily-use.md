@@ -173,7 +173,7 @@ The plan lists the project's documents and memory counts, changing nothing. The 
 
 ## Memories Claude reports wrong
 
-When a memory shown in a session proves false or no longer true, Claude reports it with `memory_credit` (`verdict: wrong` or `outdated`), giving the right fact and what in the session shows it. backsight stores the right fact as a note in the wrong memory's project and retires the wrong memory, at most 10 per session (`feedback.max_retirements`), whichever projects they belong to; an observation retired through several of the facts it is drawn from counts once, as does one hidden on this PC. By default a memory of any project shown in the session is retired. To keep retirement to the session's project, the projects it links and the transverse pool, set `cross_project_retire = false` under `[feedback]` in `config.toml` (a value you wrote is kept): for another project's memory, Claude's answer then says it is off on this machine and hands you `backsight forget <id>`. Nothing is deleted:
+When a memory shown in a session proves false or no longer true, Claude reports it with `memory_credit` (`verdict: wrong` or `outdated`), giving the right fact and what in the session shows it. backsight stores the right fact as a note in the wrong memory's project and retires the wrong memory, with no limit on how many per session. By default a memory of any project shown in the session is retired. To keep retirement to the session's project, the projects it links and the transverse pool, set `cross_project_retire = false` under `[feedback]` in `config.toml` (a value you wrote is kept): for another project's memory, Claude's answer then says it is off on this machine and hands you `backsight forget <id>`. Nothing is deleted:
 
 - a [raw fact](glossary.md#fact) is invalidated on the server: recall stops returning it;
 - for an [observation](glossary.md#observation), Claude is first shown the facts it is drawn from, then names the wrong ones, which are invalidated;
@@ -195,7 +195,7 @@ When Claude stores a fact with `memory_store` and the answer shows a similar mem
 
 > 🧠🔄 **Updated (my-project · decision · replaces 7d1e93a0)** — CI runs on GitHub-hosted runners · undo: `backsight forget --restore <id>`
 
-From then on recall returns the new fact, not the old one. The same limits apply as for any retirement: `feedback.max_retirements` per session, `feedback.cross_project_retire` for another project's memory, an observation retired through the facts it is drawn from, and `backsight forget --restore <id>` to undo it. When the stored fact only repeats the memory shown, nothing is retired and Claude prints the Saved line.
+From then on recall returns the new fact, not the old one. The same rules apply as for any retirement: `feedback.cross_project_retire` for another project's memory, an observation retired through the facts it is drawn from, and `backsight forget --restore <id>` to undo it. When the stored fact only repeats the memory shown, nothing is retired and Claude prints the Saved line.
 
 `memory_read` shows the link both ways: a retired memory names the correction note that replaced it (`replaced by: note:<id> (outdated)`), and a memory drawn from that correction names what it replaced (`replaces: <id>`). After `backsight forget --restore <id>` the memory comes back to recall, and on the machine that retired it the link stays shown, marked `restored since`. `backsight read <id>` shows the same lines.
 

@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -90,9 +91,8 @@ func TestShownInSessionReadsFromSessionStart(t *testing.T) {
 	}
 }
 
-// The retirement cap counts the session's retirements from the month it
-// began: an unreadable month file from before hides none of them.
-func TestCapCountsFromSessionStart(t *testing.T) {
+// A session's journal is read from the month it began: an unreadable month file from before hides none of them.
+func TestSessionJournalReadsFromSessionStart(t *testing.T) {
 	home := hookHome(t)
 	d := pathsOf(home)
 	dir := d.FeedbackDir()
@@ -108,7 +108,13 @@ func TestCapCountsFromSessionStart(t *testing.T) {
 		}
 	}
 	events, _ := sessionJournal(d, "s1")
-	if got := feedback.Retirements(events, "s1"); got != 3 {
-		t.Errorf("%d retirement(s) counted, want 3", got)
+	var got []string
+	for _, e := range events {
+		if e.Kind == feedback.KindRetire || e.Kind == feedback.KindHide {
+			got = append(got, e.IDs...)
+		}
+	}
+	if strings.Join(got, ",") != "m1,m2,o1" {
+		t.Errorf("retirements read %q, want m1,m2,o1", got)
 	}
 }

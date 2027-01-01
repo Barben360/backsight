@@ -191,33 +191,6 @@ func TestCrossProjectRetireRefusesSeveralProjects(t *testing.T) {
 	}
 }
 
-// One budget: another project's retirements count toward the session's
-// feedback.max_retirements with its own.
-func TestCrossProjectRetireCountsTowardTheSessionBudget(t *testing.T) {
-	cs, home := creditSessionWith(t, "\n[feedback]\nmax_retirements = 3\ncross_project_retire = true\n")
-	showForeign(t, home)
-	retireIn(t, home, "S", feedback.KindRetire, "11111111-0000-4000-8000-000000000001", "22222222-0000-4000-8000-000000000002")
-	before := retained.Load()
-	out, isErr := call(t, cs, "memory_credit", verdict("wrong", "cccccccc", "c0c0c0c0"))
-	if !isErr || !strings.Contains(out, "at most 3 per session (feedback.max_retirements), 2 already") ||
-		!strings.Contains(out, "> 🧠⚠️ **Not retired (other · cccccccc)** — at most 3 retirements per session") {
-		t.Errorf("over the budget: %v %s", isErr, out)
-	}
-	if !nothingStored(t, home, before) {
-		t.Fatal("a refused verdict stored a note")
-	}
-	if out, isErr := call(t, cs, "memory_credit", verdict("wrong", "cccccccc")); isErr || !retiredRE.MatchString(out) {
-		t.Fatalf("the third: %v %s", isErr, out)
-	}
-	before = retained.Load()
-	if out, isErr := call(t, cs, "memory_credit", verdict("wrong", "aaaaaaaa")); !isErr || !strings.Contains(out, "at most 3 per session") {
-		t.Errorf("the session's own, past the budget: %v %s", isErr, out)
-	}
-	if !nothingStored(t, home, before) {
-		t.Error("a refused verdict stored a note")
-	}
-}
-
 // A memory's project kept out of memory refuses the correction meant for
 // it: a directory of that name in privacy.exclude_paths, or its known
 // root under an excluded directory.

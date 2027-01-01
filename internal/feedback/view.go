@@ -33,38 +33,6 @@ func Shows(events []Event, session string) []Show {
 	return out
 }
 
-// RetiredSlots are the memories session reported and had retired, each
-// once, in journal order, whatever turn they came in
-// (feedback.max_retirements): the observation a retired fact names (Of),
-// else each id of its retire and hide events (issue 317: one observation
-// reported is one slot, however many of its source facts it took).
-func RetiredSlots(events []Event, session string) []string {
-	var slots []string
-	add := func(id string) {
-		if !slices.Contains(slots, id) {
-			slots = append(slots, id)
-		}
-	}
-	for _, e := range events {
-		if (e.Kind != KindRetire && e.Kind != KindHide) || e.Session != session {
-			continue
-		}
-		if e.Kind == KindRetire && e.Of != "" {
-			add(e.Of)
-			continue
-		}
-		for _, id := range e.IDs {
-			add(id)
-		}
-	}
-	return slots
-}
-
-// Retirements counts the session's RetiredSlots.
-func Retirements(events []Event, session string) int {
-	return len(RetiredSlots(events, session))
-}
-
 // ShowsOf is the shows of one shows event.
 func ShowsOf(e Event) []Show {
 	at := strconv.FormatInt(e.TS.UnixNano(), 10)
