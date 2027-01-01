@@ -184,6 +184,8 @@ A coding agent (Claude Code or another) can install backsight for you: point it 
 
 The XDG variables (`XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME`) move them. `BACKSIGHT_HOME=<dir>` puts everything under one directory instead, for a test install for example.
 
+With Mistral Vibe wired, the Vibe-started memory server does not receive the XDG variables or `BACKSIGHT_STATE_DIR`: it resolves the default directories instead. Use the default directories or `BACKSIGHT_HOME` for all backsight directories with Vibe ([Mistral Vibe](vibe.md#requirements)).
+
 On Windows:
 
 | What | Where |
