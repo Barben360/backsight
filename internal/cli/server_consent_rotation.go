@@ -69,8 +69,10 @@ func serverDeployed(cfg config.Config) bool {
 	return err != nil || version != ""
 }
 
-// deployedLLM is the provider, model and base URL in the environment file
-// the server was last written with; ok is false when it cannot tell.
+// deployedLLM is cfg's [llm] on the provider, model, base URL and effort in
+// the environment file the server was last written with, which follows every
+// render and start; the prices, which no server reads, stay cfg's. ok is
+// false when the file cannot tell.
 func deployedLLM(cfg config.Config) (config.LLM, bool) {
 	envFile := filepath.Join(cfg.Server.ComposeDir, ".env")
 	if cfg.RuntimeKind() == "native" {
@@ -80,7 +82,8 @@ func deployedLLM(cfg config.Config) (config.LLM, bool) {
 	if err != nil {
 		return config.LLM{}, false
 	}
-	llm := config.LLM{Currency: cfg.LLM.Currency}
+	llm := cfg.LLM
+	llm.Provider, llm.Model, llm.BaseURL, llm.ReasoningEffort = "", "", "", ""
 	for _, kv := range supervise.ParseEnv(raw) {
 		switch key, value, _ := strings.Cut(kv, "="); key {
 		case "HINDSIGHT_API_LLM_PROVIDER":
@@ -132,15 +135,16 @@ func beginConsentRotation(d paths.Dirs, previousCfg, nextCfg config.Config, next
 	}
 	previousLLM := llmScopeOf(previousCfg.LLM)
 	// A hand edit already made the on-disk config the next scope. What the
-	// server was last deployed on is then what recovery must restore: the
-	// scope in state, or the server's own files for an install that predates
-	// it. Without it, a failed rotation would run the new model on the old key.
-	if sameLLMConsentIdentity(previousCfg.LLM, nextCfg.LLM) &&
-		(st.Consent == nil || nextConsent == nil || !st.Consent.SameScope(*nextConsent)) {
-		if st.ServerLLM != nil {
-			previousLLM = *st.ServerLLM
-		} else if deployed, ok := deployedLLM(previousCfg); ok {
+	// server was last deployed on is then what recovery must restore: its own
+	// files say it, else the scope in state. Without it, a failed rotation
+	// would run the new model on the old key. A rotation that changes no
+	// scope restores the key alone, and [llm] as it is.
+	sameConsent := st.Consent == nil && nextConsent == nil || st.Consent != nil && nextConsent != nil && st.Consent.SameScope(*nextConsent)
+	if sameLLMConsentIdentity(previousCfg.LLM, nextCfg.LLM) && !sameConsent {
+		if deployed, ok := deployedLLM(previousCfg); ok {
 			previousLLM = llmScopeOf(deployed)
+		} else if st.ServerLLM != nil {
+			previousLLM = *st.ServerLLM
 		}
 	}
 	id, err := consentpkg.NewRotationID()
@@ -159,7 +163,7 @@ func beginConsentRotation(d paths.Dirs, previousCfg, nextCfg config.Config, next
 	var next config.Secrets
 	err = config.UpdateSecrets(d.SecretsFile(), func(s *config.Secrets) error {
 		if s.PendingConsentRotation != nil {
-			return errors.New("another consent credential rotation is already pending")
+			return errors.New("another change of the server's API key is unfinished")
 		}
 		if s.APIKey != old.APIKey {
 			return fsutil.ErrConflict
@@ -173,7 +177,7 @@ func beginConsentRotation(d paths.Dirs, previousCfg, nextCfg config.Config, next
 		return nil
 	})
 	if err != nil {
-		return old, "", redacted(fmt.Errorf("writing the consent rotation journal: %w; nothing was changed", err), old)
+		return old, "", redacted(fmt.Errorf("writing the journal of the key change: %w; nothing was changed", err), old)
 	}
 	if err := runConsentHook(consentpkg.PhaseWriteAhead); err != nil {
 		return next, id, err
@@ -282,9 +286,9 @@ func recoveryError(d paths.Dirs, fallback config.Secrets, cause error) (config.S
 	if err != nil {
 		sec = fallback
 	}
-	message := redacted(fmt.Errorf("consent credential recovery failed (%w): the previous key, LLM configuration and consent epoch may not all be restored; run %s to retry recovery before any render, token or send", cause, consentRecoveryCommand), sec).Error()
+	message := redacted(fmt.Errorf("putting the server's previous API key back failed (%w): the key, [llm] and the accepted Preview terms may not all be restored; run %s to try again, before any render, token or send", cause, consentRecoveryCommand), sec).Error()
 	return sec, hindsight.Version{}, &output.Error{Code: output.Partial, Message: message, Resume: consentRecoveryCommand,
-		Actions: []output.Action{{Kind: "run_as_user", Cmd: consentRecoveryCommand, Why: "retry the interrupted consent credential recovery"}}}
+		Actions: []output.Action{{Kind: "run_as_user", Cmd: consentRecoveryCommand, Why: "put the server's previous API key back"}}}
 }
 
 // recoverPendingRotation restores the previous key, complete LLM scope and
@@ -405,10 +409,12 @@ func continueConsentRotation(ctx context.Context, d paths.Dirs, home string, nex
 			return recovered, version, rerr
 		}
 		return recovered, version, &output.Error{Code: output.RolledBack,
-			Message: fmt.Sprintf("the server did not run on the new consent credential (%s): the previous key, LLM configuration and consent record are back and healthy; the old token still works", masked)}
+			Message: fmt.Sprintf("the server did not run on its new API key (%s): it is back on the previous key and [llm], and healthy; the old token still works", masked)}
 	}
-	if nextCfg.LLM != llmOfScope(pending.NextLLM) {
-		return fail(errors.New("config.toml does not match the journaled next LLM scope"))
+	// The effort and the prices are config.toml's own: setup, which journals
+	// the scope it was answered, does not ask for them.
+	if !sameLLMConsentIdentity(nextCfg.LLM, llmOfScope(pending.NextLLM)) {
+		return fail(errors.New("config.toml names another provider, model or endpoint than this change of key was started for"))
 	}
 	if err := writeLLMConfig(d.ConfigFile(), d, home, nextCfg.LLM); err != nil {
 		return fail(err)
@@ -554,11 +560,7 @@ func rotateDirectInstallConsent(ctx context.Context, d paths.Dirs, home string, 
 	if !consentRotationNeeded(cfg, cfg, st, nextConsent) {
 		return nil
 	}
-	previousCfg := cfg
-	if st.ServerLLM != nil {
-		previousCfg.LLM = llmOfScope(*st.ServerLLM)
-	}
-	_, id, err := beginConsentRotation(d, previousCfg, cfg, nextConsent)
+	_, id, err := beginConsentRotation(d, cfg, cfg, nextConsent)
 	if err != nil {
 		return err
 	}

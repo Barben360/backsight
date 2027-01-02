@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -79,4 +80,33 @@ func TestSetupPreviewHistoricalQueues(t *testing.T) {
 			}
 		}
 	})
+}
+
+// Codex's memories, accepted on a Preview model, are queued as the other
+// historical sends are; the command of a failed step would work too.
+func TestSetupPreviewImportsCodexMemories(t *testing.T) {
+	for model, want := range map[string]bool{"mistral-5-flash": true, "mistral-small-2603": false} {
+		for _, fails := range []bool{false, true} {
+			_, _, steps, _ := codexWithMemories(t)
+			if fails {
+				steps.fail["import"] = &output.Error{Code: output.Blocked, Message: "the server is busy"}
+			}
+			code, out, errOut := run(t, "setup", "--answer", "provider=mistral", "--answer", "model="+model, "--answer", "ack_preview=yes", "--answer", "tools=codex",
+				"--answer", "codex_import=yes", "--answer", "consent=yes", "--non-interactive", "--json")
+			if code != output.OK {
+				t.Fatalf("%s: exit %d\n%s%s", model, code, out, errOut)
+			}
+			i := stepCallIndex(steps, "import --from codex")
+			if i < 0 || slices.Contains(steps.calls[i], "--allow-preview") != want {
+				t.Errorf("%s: import call %d of %v, --allow-preview wanted %v", model, i, steps.commands(), want)
+			}
+			if fails {
+				for _, st := range parseSetup(t, out).Data.Steps {
+					if st.Name == "codex_import" && (st.Status != "skipped" || strings.Contains(st.Detail, "--allow-preview") != want) {
+						t.Errorf("%s: %+v, the flag wanted %v", model, st, want)
+					}
+				}
+			}
+		}
+	}
 }

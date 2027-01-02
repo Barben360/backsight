@@ -417,3 +417,89 @@ func TestTokenTextNamesWhatAPreviewTokenNeeds(t *testing.T) {
 		t.Errorf("exit %d\n%s%s", code, out, errOut)
 	}
 }
+
+// A rotation that fails gives back the key and nothing else: config.toml
+// stays byte for byte, on a server whose model was edited since its install
+// too. Nobody here uses a Preview model.
+func TestFailedPlainRotationLeavesConfigAlone(t *testing.T) {
+	for _, edited := range []bool{false, true} {
+		t.Run("model edited and deployed "+strconv.FormatBool(edited), func(t *testing.T) {
+			home, _, dk := tokenHost(t)
+			d := pathsOf(home)
+			if code, out, errOut := run(t, "server", "render"); code != output.OK {
+				t.Fatalf("render: %d %s%s", code, out, errOut)
+			}
+			if edited {
+				cfg, _ := config.Load(d.ConfigFile(), d, home)
+				if err := state.Update(d, "test", func(st *state.State) error { s := llmScopeOf(cfg.LLM); st.ServerLLM = &s; return nil }); err != nil {
+					t.Fatal(err)
+				}
+				replaceConfigText(t, home, `model = "test-model"`, `model = "other-model"`)
+				if code, out, errOut := run(t, "server", "start"); code != output.OK {
+					t.Fatalf("start: %d %s%s", code, out, errOut)
+				}
+			}
+			before := mustRead(t, d.ConfigFile())
+			old, _ := config.LoadSecrets(d.SecretsFile())
+			dk.only = old.APIKey
+			code, out, errOut := run(t, "server", "token", "--rotate", "--out", filepath.Join(t.TempDir(), "tok"))
+			if code != output.RolledBack {
+				t.Fatalf("exit %d, want a rollback\n%s%s", code, out, errOut)
+			}
+			if after := mustRead(t, d.ConfigFile()); after != before {
+				t.Errorf("config.toml changed:\n--- before\n%s\n--- after\n%s", before, after)
+			}
+			if sec, _ := config.LoadSecrets(d.SecretsFile()); sec.APIKey != old.APIKey || sec.PendingConsentRotation != nil {
+				t.Error("the previous key is not back")
+			}
+			if strings.Contains(out+errOut, "consent") {
+				t.Errorf("an ordinary rotation talks of consent:\n%s%s", out, errOut)
+			}
+		})
+	}
+}
+
+// A switch to a Preview model that fails goes back to what the server last
+// ran, not to what it was installed with, and keeps the user's prices.
+func TestFailedSwitchRestoresTheModelLastDeployed(t *testing.T) {
+	home, dk := deployedSmall4(t)
+	d := pathsOf(home)
+	replaceConfigText(t, home, `model = "mistral-small-2603"`, "model = \"mistral-medium-2604\"\nprice_input = 0.5")
+	if code, out, errOut := run(t, "server", "start"); code != output.OK {
+		t.Fatalf("start: exit %d\n%s%s", code, out, errOut)
+	}
+	before := mustRead(t, d.ConfigFile())
+	replaceConfigText(t, home, `model = "mistral-medium-2604"`, `model = "mistral-5-flash"`)
+	old, _ := config.LoadSecrets(d.SecretsFile())
+	dk.only = old.APIKey
+	code, out, errOut := run(t, "setup", "--answer", "ack_preview=yes", "--answer", "consent=yes", "--non-interactive", "--json")
+	if code == output.OK {
+		t.Fatalf("the switch passed on a server that refuses the new key\n%s%s", out, errOut)
+	}
+	if after := mustRead(t, d.ConfigFile()); after != before {
+		t.Errorf("config.toml is not what was deployed:\n--- deployed\n%s\n--- after\n%s", before, after)
+	}
+	if env := mustRead(t, filepath.Join(d.Data, "server", ".env")); !strings.Contains(env, "mistral-medium-2604") {
+		t.Errorf("the server does not run its last model:\n%s", env)
+	}
+}
+
+// The documented switch is an edit of [llm]: the keys setup does not ask
+// for (the reasoning effort, the prices) go along.
+func TestSwitchToPreviewKeepsTheRestOfLLM(t *testing.T) {
+	for name, extra := range map[string]string{"effort": `reasoning_effort = "high"`, "price": "price_input = 0.5"} {
+		t.Run(name, func(t *testing.T) {
+			home, _ := deployedSmall4(t)
+			d := pathsOf(home)
+			replaceConfigText(t, home, `model = "mistral-small-2603"`, "model = \"mistral-5-flash\"\n"+extra)
+			code, out, errOut := run(t, "setup", "--answer", "ack_preview=yes", "--answer", "consent=yes", "--non-interactive", "--json")
+			if code != output.OK {
+				t.Fatalf("exit %d\n%s%s", code, out, errOut)
+			}
+			st, _ := state.Load(d.StateFile())
+			if raw := mustRead(t, d.ConfigFile()); !strings.Contains(raw, extra) || !strings.Contains(raw, "mistral-5-flash") || st.Consent == nil || st.Consent.Model != "mistral-5-flash" {
+				t.Errorf("consent %+v, config:\n%s", st.Consent, raw)
+			}
+		})
+	}
+}

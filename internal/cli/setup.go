@@ -1293,7 +1293,10 @@ func (s *setupEnv) steps(answers map[string]string, interactive bool, restart *b
 			if err := pinGuard(cfg, runtimeFor(cfg)); err != nil {
 				return setup.Step{}, err
 			}
-			answerID, baseURL := answers["provider"], answers["base_url"]
+			// From config.toml, as server install and secret set name it: the
+			// openai answer with Mistral's URL is Mistral's key there.
+			answerID, _ := setup.IdentityForConfig(cfg.LLM)
+			baseURL := cfg.LLM.BaseURL
 			if config.RequiredSecrets(cfg)["llm_api_key"] && r.LLMKey != nil && !r.LLMKeyConfirmed(answerID, baseURL) {
 				return setup.Step{}, needLLMKeyConfirmation(setupResume)
 			}

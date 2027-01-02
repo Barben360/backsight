@@ -90,7 +90,7 @@ On a PC that joined another PC's server, setup cannot accept for it. Ask the hos
 
 - **The host's model changed and this PC's key is refused (401)**: the change replaced the server's key. This PC keeps its sessions and notes; the same new token and `backsight connect` send them.
 - **connect says to update backsight**: the token names a model or terms this version does not know. Run `backsight update apply`, then connect again.
-- **The error says `a consent credential rotation is unfinished`**: the server was stopped while its model and key were changing. Run `backsight server start`, which puts the previous ones back, then make the change again.
+- **The error says `a change of the server's API key is unfinished`** (doctor's `consent` check says so too): the server stopped while its key was changing, for a new model or by `server token --rotate`. Nothing is sent meanwhile. Run `backsight server start`, which puts the previous key and model back, then make the change again.
 
 For a held backfill or import queue, rerunning `jobs tick` alone is not enough: rerun the original `backsight retain backfill --allow-preview` or `backsight import notes --allow-preview` (replace `notes` with your folder) (or `backsight import --from codex --allow-preview`) so the queue records the new historical scope. Only then can a later tick continue it.
 

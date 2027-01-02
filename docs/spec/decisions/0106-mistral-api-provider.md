@@ -141,3 +141,11 @@ Differences from the text above, and what it left open:
 - **SSH (D7).** This PC's acknowledgment is asked before the host changes, even when the host already accepted, unless this PC's record has the host's epoch.
 - **The other PCs are announced.** setup and `server install` on an exposed server say that every other PC must join again; `server token` says what a `bst2` token needs.
 - **Not proven yet.** The real-key proofs (Docker and native) need the author. The automated chain runs the real server with its mock LLM under the Mistral 5 names.
+
+From the review of the whole branch:
+
+- **What a failed rotation restores (D6).** A rotation that changes no scope (`server token --rotate`) restores the key alone. One that does restores the provider, model, endpoint and effort of the server's own environment file, which follows every render and start; the prices stay as `config.toml` has them. `State.ServerLLM` is only the fallback: nothing refreshed it after a hand edit.
+- **What the journal compares (D6).** Provider, model and endpoint host. The effort and prices of a hand-edited `[llm]` go along with the switch.
+- **Notes (D7).** They wait with the sessions: the gate of every notes flush looks for an unfinished key change and for the accepted terms.
+- **Key scope (D3).** Every writer and reader derives it from the config, never from setup's answers, which name Mistral's endpoint `openai` when it was given as a URL.
+- **doctor** has a `consent` check, shown only when something is held: an unfinished key change, or terms not accepted.

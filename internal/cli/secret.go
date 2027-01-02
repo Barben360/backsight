@@ -216,12 +216,17 @@ func confirmLLMKeyScope(d paths.Dirs, cfg config.Config, rec *setup.Record) erro
 // for the provider a stopped setup was given, if one was. Otherwise nobody
 // has named one yet: the scope stays unrecorded, and the install records it
 // once the key passes its provider's check.
-func scopeFirstLLMKey(d paths.Dirs, rec *setup.Record) error {
+func scopeFirstLLMKey(d paths.Dirs, home string, rec *setup.Record) error {
 	switch {
 	case rec == nil:
 		return nil
 	case !rec.Finished && rec.Answers["provider"] != "":
-		rec.ConfirmLLMKey(rec.Answers["provider"], rec.Answers["base_url"])
+		// Named as it will be once those answers are a config.toml.
+		cfg, err := config.Parse(setupConfig(rec.Answers), d.ConfigFile(), d, home)
+		if err != nil {
+			return err
+		}
+		return confirmLLMKeyScope(d, cfg, rec)
 	default:
 		rec.LLMKey = nil
 	}
@@ -282,7 +287,7 @@ func newSecretSetCmd(e *env) *cobra.Command {
 					return &output.Error{Code: output.Blocked, Message: err.Error()}
 				}
 				if cfgErr != nil {
-					err = scopeFirstLLMKey(d, rec)
+					err = scopeFirstLLMKey(d, home, rec)
 				} else {
 					err = confirmLLMKeyScope(d, cfg, rec)
 				}

@@ -340,7 +340,7 @@ func TestRotateFailedRollbackSaysSo(t *testing.T) {
 	old, _ := config.LoadSecrets(secretsFile(home))
 	dk.only = "neither-key" // the server never runs healthy again
 	code, out, errOut := run(t, "server", "token", "--rotate", "--out", filepath.Join(t.TempDir(), "join.token"))
-	if code != output.Partial || !strings.Contains(errOut, "consent credential recovery failed") || !strings.Contains(errOut, "backsight server start") {
+	if code != output.Partial || !strings.Contains(errOut, "previous API key back failed") || !strings.Contains(errOut, "backsight server start") {
 		t.Fatalf("exit %d\n%s%s", code, out, errOut)
 	}
 	if now, _ := config.LoadSecrets(secretsFile(home)); now.APIKey != old.APIKey || now.PendingConsentRotation == nil || now.PendingConsentRotation.PreviousAPIKey != old.APIKey {
@@ -358,7 +358,7 @@ func TestRotateSaysWhenTheOldKeyCannotBePutBack(t *testing.T) {
 	configLockedAtFirstUp(t, home)
 	f := filepath.Join(t.TempDir(), "join.token")
 	code, out, errOut := run(t, "server", "token", "--rotate", "--out", f)
-	if code != output.Partial || len(dk.keys) != 1 || !strings.Contains(errOut, "consent credential recovery failed") ||
+	if code != output.Partial || len(dk.keys) != 1 || !strings.Contains(errOut, "previous API key back failed") ||
 		!strings.Contains(errOut, "[redacted]") || !strings.Contains(errOut, "backsight server start") {
 		t.Fatalf("exit %d, %d starts\n%s%s", code, len(dk.keys), out, errOut)
 	}

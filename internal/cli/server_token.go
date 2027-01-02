@@ -167,7 +167,7 @@ func newServerTokenCmd(e *env) *cobra.Command {
 					return recoveryErr
 				}
 				return &output.Error{Code: output.RolledBack, Resume: "backsight server token",
-					Message: "the interrupted consent credential rotation was recovered: the previous key, LLM configuration and consent record are healthy again; no token was issued, rerun backsight server token"}
+					Message: "the interrupted change of the server's API key was undone: the server is healthy on its previous key and [llm]; no token was made, rerun backsight server token"}
 			}
 			if err := requireConsentState(d, cfg, sec); err != nil {
 				return err

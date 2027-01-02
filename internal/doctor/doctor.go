@@ -305,6 +305,11 @@ func Run(ctx context.Context, env Env) Report {
 	if cfgErr == nil && cfg.Server.Mode == "local" && config.IsMistral5Model(cfg.LLM.Model) {
 		add(checkMistral(cfg))
 	}
+	if cfgErr == nil {
+		if c := checkConsent(env.Dirs, cfg); c != nil {
+			add(*c)
+		}
+	}
 	add(checkGPU(gs))
 	writeOff := cfgErr == nil && !cfg.Components.Write
 	add(checkUsage(env.Dirs.TelemetryDir(), now(), writeOff)...)

@@ -52,6 +52,16 @@ func TestSetLLMEditsOnlyTheValuesThatChange(t *testing.T) {
 	}
 }
 
+// A default the file does not spell out is not written: the file of a user
+// who only named a model stays theirs, byte for byte.
+func TestSetLLMLeavesDefaultsUnwritten(t *testing.T) {
+	raw := "[llm]\nmodel = \"deepseek-flash\"\n"
+	out, err := SetLLM([]byte(raw), LLM{Provider: "deepseek", Model: "deepseek-flash", Currency: "USD"})
+	if err != nil || string(out) != raw {
+		t.Errorf("%v\n%s", err, out)
+	}
+}
+
 func TestSetLLMRefusesAFormItCannotEdit(t *testing.T) {
 	for _, raw := range []string{"llm = { provider = \"deepseek\" }\n", "llm.provider = \"deepseek\"\n"} {
 		if out, err := SetLLM([]byte(raw), LLM{Provider: "openai", Model: "mistral-5-flash", Currency: "USD"}); err == nil {

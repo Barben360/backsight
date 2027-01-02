@@ -690,10 +690,11 @@ func runSSHInstall(ctx context.Context, e *env, f sshInstallFlags) (sshInstallRe
 			if answerID == "" {
 				answerID = config.Default(d, home).LLM.Provider
 			}
-			_, _, normalizedBase := setup.NormalizeProvider(answerID, answers["model"], baseURL)
+			native, _, normalizedBase := setup.NormalizeProvider(answerID, answers["model"], baseURL)
 			if baseGiven && baseURL == "" {
 				normalizedBase = ""
 			}
+			answerID, _ = setup.IdentityForConfig(config.LLM{Provider: native, BaseURL: normalizedBase})
 			requested = setup.LLMKeyScope(answerID, normalizedBase)
 		}
 		if !h.LLMKeyConfirmed || requested != h.LLMKeyScope {

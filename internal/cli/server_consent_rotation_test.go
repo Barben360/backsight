@@ -150,7 +150,7 @@ func TestTokenRecoversCrashWithoutIssuingAndStartRecovers(t *testing.T) {
 		crashRotationAt(t, home, previousCfg, nextCfg, &nextConsent, consentpkg.PhaseState)
 		out := filepath.Join(t.TempDir(), "join.token")
 		code, _, errOut := run(t, "server", "token", "--out", out)
-		if code != output.RolledBack || !strings.Contains(errOut, "no token was issued") {
+		if code != output.RolledBack || !strings.Contains(errOut, "no token was made") {
 			t.Fatalf("exit %d, %s", code, errOut)
 		}
 		if _, err := os.Stat(out); !errors.Is(err, os.ErrNotExist) {

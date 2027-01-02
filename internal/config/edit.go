@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
+
+	"github.com/Barben360/backsight/internal/paths"
 )
 
 // Claude Code's table, and its name in a file written before the per-tool
@@ -446,7 +448,7 @@ func tomlStrings(list []string) string {
 
 // SetLLM returns raw with [llm] holding exactly llm, editing only the keys
 // whose value changes: comments and the other tables stay as they are. An
-// empty value removes its key. A form a line edit cannot change safely (an
+// empty value removes its key, and a default the file leaves out stays out. A form a line edit cannot change safely (an
 // inline table, a dotted key) is refused.
 func SetLLM(raw []byte, llm LLM) ([]byte, error) {
 	var doc struct {
@@ -471,12 +473,18 @@ func SetLLM(raw []byte, llm LLM) ([]byte, error) {
 		}
 		return s
 	}
+	def := Default(paths.Dirs{}, "").LLM
+	defaults := map[string]any{"provider": def.Provider, "model": def.Model, "base_url": def.BaseURL, "reasoning_effort": def.ReasoningEffort,
+		"price_input": def.PriceInput, "price_cached": def.PriceCached, "price_output": def.PriceOutput, "currency": def.Currency}
 	same := func(key string, v any) bool {
 		got, ok := doc.LLM[key]
+		if !ok {
+			return v == defaults[key]
+		}
 		if n, isInt := got.(int64); isInt {
 			got = float64(n)
 		}
-		return ok && got == v
+		return got == v
 	}
 	out := raw
 	// Backwards: each new key goes right under the table header.

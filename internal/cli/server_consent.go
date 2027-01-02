@@ -39,8 +39,8 @@ func pendingConsentError(pending *consentpkg.PendingRotation) error {
 		phase = string(pending.Phase)
 	}
 	return &output.Error{Code: output.Blocked, Resume: consentRecoveryCommand,
-		Message: fmt.Sprintf("a consent credential rotation is unfinished (phase %s): run %s to restore the previous key, LLM configuration and consent record before rendering, starting, exposing, issuing a token or sending; nothing was changed", phase, consentRecoveryCommand),
-		Actions: []output.Action{{Kind: "run_as_user", Cmd: consentRecoveryCommand, Why: "finish or roll back the interrupted consent credential rotation"}}}
+		Message: fmt.Sprintf("a change of the server's API key is unfinished (phase %s): run %s to put the previous key and [llm] back before rendering, exposing, making a token or sending; nothing was changed", phase, consentRecoveryCommand),
+		Actions: []output.Action{{Kind: "run_as_user", Cmd: consentRecoveryCommand, Why: "put the server's previous API key back"}}}
 }
 
 // bindConsentServerID records the bank's server id, once it is read, in the

@@ -15,6 +15,7 @@ import (
 
 	"github.com/Barben360/backsight/internal/buildinfo"
 	"github.com/Barben360/backsight/internal/config"
+	"github.com/Barben360/backsight/internal/consentgate"
 	"github.com/Barben360/backsight/internal/hindsight"
 	"github.com/Barben360/backsight/internal/output"
 	"github.com/Barben360/backsight/internal/paths"
@@ -36,6 +37,26 @@ func notesOutboxFor(d paths.Dirs, home string, cfg config.Config) retain.Outbox 
 	ob.Canonical = cfg.Projects.Canonical                // a note queued before a fold
 	ob.FoldKeptOut = foldKeptOut(d, home, cfg)
 	return ob
+}
+
+// notesGate is the gate of a notes flush: started (this PC's sends were not
+// started over), then what holds the sessions of a Mistral Public Preview
+// server: a key change to finish, terms to accept.
+func notesGate(d paths.Dirs, cfg config.Config, started func() error) func() error {
+	return func() error {
+		if err := started(); err != nil {
+			return err
+		}
+		return consentHold(d, cfg)
+	}
+}
+
+// consentHold is why nothing may be extracted on the server now, nil when it may.
+func consentHold(d paths.Dirs, cfg config.Config) error {
+	if err := retain.PendingRotationHold(d); err != nil {
+		return err
+	}
+	return consentgate.Check(d, cfg.LLM, cfg.Server.Mode == "remote")
 }
 
 type storeResult struct {
@@ -246,9 +267,11 @@ func storeNote(ctx context.Context, d paths.Dirs, home string, cfg config.Config
 		res.Warning = "a different server answers at the joined address: the note waits on this PC; run backsight doctor"
 	} else if hold := extractionHold(d, cfg.Server.Bank); hold != "" {
 		res.Warning = hold + ": the note goes out once it works again; run backsight doctor"
+	} else if err := consentHold(d, cfg); err != nil {
+		res.Warning = "the note waits on this PC: " + err.Error()
 	} else if cl, err := hindsight.New(cfg.Server.URL, sec.APIKey, 15*time.Second); err == nil {
 		fctx, cancel := context.WithTimeout(ctx, storeFlushBudget)
-		ob.Gate = sendsGate(d, generation)
+		ob.Gate = notesGate(d, cfg, sendsGate(d, generation))
 		fr, err := ob.Flush(fctx, cl, cfg.Server.Bank, machineID)
 		cancel()
 		emitNoteEvents(d.State, fr)

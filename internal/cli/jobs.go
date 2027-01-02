@@ -326,7 +326,7 @@ func newJobsTickCmd(e *env) *cobra.Command {
 				failed = &output.Error{Code: output.Partial, Message: "nothing sent: a different server answers at the joined address; run backsight doctor"}
 			} else {
 				ob := notesOutboxFor(d, home, cfg)
-				ob.Gate = f.StartedOver // queued notes go to the server this tick began with only
+				ob.Gate = notesGate(d, cfg, f.StartedOver) // queued notes go to the server this tick began with only
 				if res.Extraction != "" {
 					// The notes wait too: sent now, each would fail on the server.
 					res.Notes.Kept, _ = ob.Pending()

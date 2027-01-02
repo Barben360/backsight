@@ -73,3 +73,45 @@ func TestKeyOfAStoppedFirstSetupIsNotAnotherProviders(t *testing.T) {
 		t.Errorf("a DeepSeek key went to OpenAI: exit %d, calls %v\n%s", code, f.commands(), out)
 	}
 }
+
+// Setup, install and secret set name the key's provider from the same
+// config: a rerun asks for nothing again, whichever way the endpoint was given.
+func TestSetupRerunKeepsTheKeyOfAnEndpoint(t *testing.T) {
+	for name, answers := range map[string][]string{
+		"Mistral's endpoint through openai": {"provider=openai", "base_url=https://api.mistral.ai/v1", "model=mistral-small-2603"},
+		"a compatible endpoint":             {"provider=openai", "base_url=https://llm.example.test/v1", "model=house-model"},
+	} {
+		for _, keyFirst := range []bool{true, false} {
+			t.Run(name+" key first "+strconv.FormatBool(keyFirst), func(t *testing.T) {
+				home, _ := setupMachine(t)
+				t.Setenv("LLM", "fakellmkey")
+				set := func() {
+					t.Helper()
+					if code, _, errOut := run(t, "secret", "set", "llm_api_key", "--from-env", "LLM"); code != output.OK {
+						t.Fatal(errOut)
+					}
+				}
+				args := []string{"setup", "--answer", "consent=yes", "--non-interactive", "--json"}
+				first := args
+				for _, a := range answers {
+					first = append(first, "--answer", a)
+				}
+				if keyFirst {
+					set()
+				} else {
+					if code, out, errOut := run(t, first...); code != output.NeedsUser {
+						t.Fatalf("no key: exit %d\n%s%s", code, out, errOut)
+					}
+					set()
+				}
+				if code, out, errOut := run(t, first...); code != output.OK {
+					t.Fatalf("first setup: exit %d\n%s%s", code, out, errOut)
+				}
+				replaceConfigText(t, home, "[llm]", "# mine now\n[llm]")
+				if code, out, errOut := run(t, args...); code != output.OK {
+					t.Errorf("rerun: exit %d\n%s%s", code, out, errOut)
+				}
+			})
+		}
+	}
+}

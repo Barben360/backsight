@@ -381,7 +381,7 @@ func runBackfill(ctx context.Context, f *retain.Flusher, d paths.Dirs, cfg confi
 			Done: res.Done, Total: res.Total, Spent: res.Spent, Tokens: res.Tokens, Currency: prices.Currency})
 	}
 	ob := notesOutboxFor(d, f.Resolver.Home(), cfg)
-	ob.Gate = f.StartedOver // the replayed notes go to the server this run began with only
+	ob.Gate = notesGate(d, cfg, f.StartedOver) // the replayed notes go to the server this run began with only
 	// Connect started this PC's sends over: what this run would record is
 	// the old server's (a tick goes on with its other work).
 	startedOver := func() (backfillResult, error) {

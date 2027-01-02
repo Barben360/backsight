@@ -388,3 +388,56 @@ func idleSessionSinceJoin(t *testing.T, home, id string) {
 	writeTranscript(t, home, id, joined.Add(time.Hour))
 	withClock(t, joined.Add(3*time.Hour))
 }
+
+// Notes wait as sessions do on a client without its acknowledgment, stored
+// by hand or by the tick, and go out once it is there.
+func TestPreviewClientWithoutItsRecordKeepsItsNotes(t *testing.T) {
+	home, _ := setupMachine(t)
+	tok := previewHost(t)
+	d := pathsOf(home)
+	if code, _, text := joinPreview(t, tok, "--answer", "ack_preview=yes"); code != output.OK {
+		t.Fatalf("connect: exit %d\n%s", code, text)
+	}
+	rec, err := setup.Load(d.SetupFile())
+	if err != nil || rec == nil {
+		t.Fatal(err)
+	}
+	accepted := rec.PreviewConsents
+	rec.PreviewConsents = nil
+	if err := rec.Save(d.SetupFile()); err != nil {
+		t.Fatal(err)
+	}
+	before := retained.Load()
+	code, out, errOut := run(t, "store", "--json", "--kind", "decision", "--project", "p", "the invoices keep their numbering, decided today for good")
+	if code != output.OK || retained.Load() != before || !strings.Contains(out, `"queued"`) || !strings.Contains(out, "backsight connect") {
+		t.Errorf("store: exit %d, %d sent\n%s%s", code, retained.Load()-before, out, errOut)
+	}
+	if run(t, "jobs", "tick"); retained.Load() != before {
+		t.Errorf("the tick sent %d note(s) without an acknowledgment", retained.Load()-before)
+	}
+	rec, _ = setup.Load(d.SetupFile())
+	rec.PreviewConsents = accepted
+	if err := rec.Save(d.SetupFile()); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errOut := run(t, "jobs", "tick"); retained.Load() != before+1 {
+		t.Errorf("acknowledged: exit %d, %d sent, want the note once\n%s%s", code, retained.Load()-before, out, errOut)
+	}
+}
+
+// A note stored while the server's key is changing waits for the end of it.
+func TestPendingRotationKeepsNotes(t *testing.T) {
+	home, _, _ := tokenHost(t)
+	d := pathsOf(home)
+	if err := config.UpdateSecrets(d.SecretsFile(), func(s *config.Secrets) error {
+		s.PendingConsentRotation = &consentpkg.PendingRotation{ID: "r", Phase: consentpkg.PhaseStarted, PreviousAPIKey: "previous-key-previous-key"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	before := retained.Load()
+	code, out, errOut := run(t, "store", "--json", "--kind", "decision", "--project", "p", "the invoices keep their numbering, decided today for good")
+	if code != output.OK || retained.Load() != before || !strings.Contains(out, "backsight server start") || strings.Contains(out+errOut, "previous-key") {
+		t.Errorf("store: exit %d, %d sent\n%s%s", code, retained.Load()-before, out, errOut)
+	}
+}

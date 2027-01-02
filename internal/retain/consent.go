@@ -18,10 +18,10 @@ func PendingRotationHold(d paths.Dirs) error {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("the consent rotation journal cannot be read: %w; run backsight server start", err)
+		return fmt.Errorf("secrets.toml, which says whether a change of the server's API key is unfinished, cannot be read: %w", err)
 	}
 	if sec.PendingConsentRotation != nil {
-		return fmt.Errorf("a consent credential rotation is unfinished (phase %s): run backsight server start to recover before sending", sec.PendingConsentRotation.Phase)
+		return fmt.Errorf("a change of the server's API key is unfinished (phase %s): run backsight server start, which puts the previous key back", sec.PendingConsentRotation.Phase)
 	}
 	return nil
 }
