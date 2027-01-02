@@ -340,19 +340,17 @@ func TestRotateFailedRollbackSaysSo(t *testing.T) {
 	old, _ := config.LoadSecrets(secretsFile(home))
 	dk.only = "neither-key" // the server never runs healthy again
 	code, out, errOut := run(t, "server", "token", "--rotate", "--out", filepath.Join(t.TempDir(), "join.token"))
-	if code != output.Blocked || strings.Contains(errOut, "the old token still works") ||
-		!strings.Contains(errOut, "did not start healthy on it") || !strings.Contains(errOut, "backsight server start") {
+	if code != output.Partial || !strings.Contains(errOut, "consent credential recovery failed") || !strings.Contains(errOut, "backsight server start") {
 		t.Fatalf("exit %d\n%s%s", code, out, errOut)
 	}
-	if now, _ := config.LoadSecrets(secretsFile(home)); now.APIKey != old.APIKey {
-		t.Error("secrets.toml does not hold the old key again")
+	if now, _ := config.LoadSecrets(secretsFile(home)); now.APIKey != old.APIKey || now.PendingConsentRotation == nil || now.PendingConsentRotation.PreviousAPIKey != old.APIKey {
+		t.Error("failed recovery did not keep the old key and its recovery journal")
 	}
 }
 
 // The server does not run on the new key, and the old key cannot be put
-// back: exit 20, saying secrets.toml holds the new key (which it does),
-// that the old token no longer works, and what to run; Docker's output
-// quoting the new key is masked, and neither key is printed.
+// back: exit 40, the write-ahead journal stays with both keys protected,
+// and the error names the recovery command. Neither key is printed.
 func TestRotateSaysWhenTheOldKeyCannotBePutBack(t *testing.T) {
 	home, _, dk := tokenHost(t)
 	old, _ := config.LoadSecrets(secretsFile(home))
@@ -360,16 +358,13 @@ func TestRotateSaysWhenTheOldKeyCannotBePutBack(t *testing.T) {
 	configLockedAtFirstUp(t, home)
 	f := filepath.Join(t.TempDir(), "join.token")
 	code, out, errOut := run(t, "server", "token", "--rotate", "--out", f)
-	if code != output.Blocked || len(dk.keys) != 1 || !strings.Contains(errOut, "the server did not run on the new API key (") ||
-		!strings.Contains(errOut, "[redacted]") || !strings.Contains(errOut, "and putting the old key back in "+secretsFile(home)+" failed (") ||
-		!strings.Contains(errOut, "secrets.toml holds the new key, which no token carries, and the old token no longer works: run backsight server start, then backsight server status") ||
-		strings.Contains(errOut, "the old token still works") {
+	if code != output.Partial || len(dk.keys) != 1 || !strings.Contains(errOut, "consent credential recovery failed") ||
+		!strings.Contains(errOut, "[redacted]") || !strings.Contains(errOut, "backsight server start") {
 		t.Fatalf("exit %d, %d starts\n%s%s", code, len(dk.keys), out, errOut)
 	}
 	now, err := config.LoadSecrets(secretsFile(home))
-	if err != nil || now.APIKey == old.APIKey || now.APIKey != dk.keys[0] {
-		t.Errorf("secrets.toml: %v, old key %v, the key the server was started on %v; want the new one, as the message says",
-			err, now.APIKey == old.APIKey, now.APIKey == dk.keys[0])
+	if err != nil || now.APIKey == old.APIKey || now.APIKey != dk.keys[0] || now.PendingConsentRotation == nil || now.PendingConsentRotation.PreviousAPIKey != old.APIKey {
+		t.Errorf("secrets.toml did not keep the new current key and the previous key in its journal: %v", err)
 	}
 	for i, k := range []string{dk.keys[0], old.APIKey} {
 		if strings.Contains(out+errOut, k) {
@@ -388,7 +383,7 @@ func TestRotateMasksBothKeys(t *testing.T) {
 	old, _ := config.LoadSecrets(secretsFile(home))
 	dk.only, dk.echo = "neither-key", true
 	code, out, errOut := run(t, "server", "token", "--rotate", "--json", "--out", filepath.Join(t.TempDir(), "join.token"))
-	if code != output.Blocked || len(dk.keys) != 2 || !strings.Contains(out, "[redacted]") {
+	if code != output.Partial || len(dk.keys) != 2 || !strings.Contains(out, "[redacted]") {
 		t.Fatalf("exit %d, %d starts\n%s%s", code, len(dk.keys), out, errOut)
 	}
 	for i, k := range []string{dk.keys[0], old.APIKey} {

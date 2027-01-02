@@ -1,9 +1,37 @@
 package config
 
 import (
+	"fmt"
 	neturl "net/url"
 	"strings"
 )
+
+// IsMistral5Model reports whether model is one of the exactly recognized
+// Mistral 5 ids. Near misses and aliases stay ordinary models: silently
+// giving them Mistral 5 settings could change their request semantics.
+func IsMistral5Model(model string) bool {
+	switch model {
+	case "mistral-5-flash", "mistral-5-0-flash", "mistral-5-nano", "mistral-5-0-nano":
+		return true
+	}
+	return false
+}
+
+// ValidMistralReasoningEffort validates the optional native reasoning effort.
+// Empty is valid for every model and means that no override is rendered.
+func ValidMistralReasoningEffort(model, effort string) error {
+	if effort == "" {
+		return nil
+	}
+	if !IsMistral5Model(model) {
+		return fmt.Errorf("%q requires a recognized Mistral 5 model, got %q", effort, model)
+	}
+	switch effort {
+	case "low", "high", "max":
+		return nil
+	}
+	return fmt.Errorf("%q must be low, high or max", effort)
+}
 
 // DisplayProvider is the provider name user-facing text should use. Mistral
 // normalizes to native openai: the endpoint identifies a local configuration,

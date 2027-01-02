@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Barben360/backsight/internal/buildinfo"
+	consentpkg "github.com/Barben360/backsight/internal/consent"
 	"github.com/Barben360/backsight/internal/fileimport"
 	"github.com/Barben360/backsight/internal/hindsight"
 	"github.com/Barben360/backsight/internal/output"
@@ -29,6 +30,7 @@ const (
 
 type filesImportFlags struct {
 	plan, allowSubscription bool
+	allowPreview            bool
 	exclude, ext            []string
 	project                 string
 	from, codexHome         string
@@ -72,6 +74,7 @@ func newImportCmd(e *env) *cobra.Command {
 	cmd.Flags().Float64Var(&fl.maxCost, "max-cost", 0, "spending cap in the provider's currency (default 1.5 × the estimate)")
 	cmd.Flags().Int64Var(&fl.maxTokens, "max-tokens", 0, "token cap, for models without a price")
 	cmd.Flags().BoolVar(&fl.allowSubscription, "allow-subscription", false, "accept importing on the Claude subscription lane")
+	cmd.Flags().BoolVar(&fl.allowPreview, "allow-preview", false, "accept this import on the current acknowledged Mistral Public Preview scope")
 	cmd.AddCommand(newImportListCmd(e), newImportPurgeCmd(e))
 	return cmd
 }
@@ -98,6 +101,13 @@ func runFilesImport(cmd *cobra.Command, e *env, folder string, fl filesImportFla
 	cfg, sec, err := loadServerConfig()
 	if err != nil {
 		return err
+	}
+	var previewScope *consentpkg.Record
+	if !fl.plan {
+		previewScope, err = requirePreviewBulk(d, cfg, fl.allowPreview, importResume(preset, folder, fl.codexHome))
+		if err != nil {
+			return err
+		}
 	}
 	for _, g := range fl.exclude {
 		if err := fileimport.ValidGlob(g); err != nil {
@@ -277,6 +287,7 @@ func runFilesImport(cmd *cobra.Command, e *env, folder string, fl filesImportFla
 	m.Paused = ""
 	m.Currency = prices.Currency
 	m.AllowSubscription = m.AllowSubscription || fl.allowSubscription
+	m.PreviewConsent = previewScope
 	m.Ext, m.Exclude = exts, exclude
 	if err := fileimport.SaveManifest(d.ImportDir(), m); err != nil {
 		return blocked(err)
@@ -284,6 +295,21 @@ func runFilesImport(cmd *cobra.Command, e *env, folder string, fl filesImportFla
 	res.Queued, res.MaxCost, res.MaxTokens = true, m.MaxCost, m.MaxTokens
 	tw.Emit(importEvent("queue", res.Plan))
 	return e.emit("import", res, func() string { return filesImportText(res) })
+}
+
+// importResume is the manual command that can record a fresh historical
+// Preview scope for this folder or preset.
+func importResume(preset, root, codexHome string) string {
+	resume := "backsight import"
+	if preset != "" {
+		resume += " --from " + preset
+		if codexHome != "" {
+			resume += " --codex-home " + resumeWord(codexHome)
+		}
+	} else {
+		resume += " " + resumeWord(root)
+	}
+	return resume
 }
 
 // importCap is the cap a new or re-capped import gets: the flags, else 1.5

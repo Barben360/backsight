@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/Barben360/backsight/internal/config"
+	"github.com/Barben360/backsight/internal/consent"
 )
 
 // Option is one value a question accepts.
@@ -60,7 +61,14 @@ type Preset struct {
 	ID                       string // setup answer id; empty means Provider
 	Provider, Model, BaseURL string // native Hindsight configuration
 	Label, Cost, Caveat      string
+	// ModelOptions are the models setup offers, the default first; empty
+	// offers Model alone.
+	ModelOptions []Option
 }
+
+// previewCaveat is what choosing a Mistral Public Preview model means, shown
+// beside the provider and each such model before anything is picked.
+const previewCaveat = "Public Preview, not GA: Mistral may use your inputs and outputs for training, with no data-collection opt-out and no ZDR (Zero Data Retention) (" + consent.PreviewNoticeURL + ")"
 
 // AnswerID is the value setup accepts for this preset, which need not be
 // Hindsight's native provider id.
@@ -78,7 +86,13 @@ var Presets = []Preset{
 		Caveat: "DeepSeek processes and stores data in the People's Republic of China (https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html)"},
 	{Provider: "anthropic", Model: "claude-haiku-5-5", Label: "Anthropic API key, or an Anthropic-compatible URL"},
 	{Provider: "openai", Model: "gpt-6-luna", Label: "OpenAI API key, or an OpenAI-compatible URL"},
-	{ID: "mistral", Provider: "openai", Model: "mistral-small-2603", BaseURL: "https://api.mistral.ai/v1", Label: "Mistral API key"},
+	{ID: "mistral", Provider: "openai", Model: "mistral-5-flash", BaseURL: "https://api.mistral.ai/v1", Label: "Mistral API key",
+		Caveat: "the default model, Mistral 5 Flash, is a " + previewCaveat + "; Mistral Small 4 (model mistral-small-2603) is GA",
+		ModelOptions: []Option{
+			{Value: "mistral-5-flash", Label: "Mistral 5 Flash, the mistral preset", Cost: "$0.21 per million input tokens, $0.60 output", Caveat: previewCaveat},
+			{Value: "mistral-5-nano", Label: "Mistral 5 Nano, half Flash's price", Cost: "$0.105 per million input tokens, $0.30 output", Caveat: previewCaveat},
+			{Value: "mistral-small-2603", Label: "Mistral Small 4 (GA)", Cost: "$0.15 per million input tokens, $0.60 output"},
+		}},
 	{Provider: "ollama", Model: "qwen3:8b", BaseURL: "http://host.docker.internal:11434", Label: "Ollama on this machine (private, lower quality)",
 		Caveat: "an 8B model writes wordier facts, some only true for a while, and takes about 2 min per part of a session on CPU; 3B and smaller models fail"},
 	{Provider: "claude-code", Model: "claude-haiku-5-5", Label: "Your Claude subscription (claude setup-token)",
@@ -140,7 +154,7 @@ func baseURLHost(raw string) string {
 // provider identity and must not become defaults for a new one.
 func ProviderChangeInvalidates(answerID string) bool {
 	switch answerID {
-	case "model", "base_url", "ack_subscription":
+	case "model", "base_url", "ack_subscription", "ack_preview":
 		return true
 	}
 	return false
@@ -160,6 +174,20 @@ func SubscriptionQuestion(remote bool) Question {
 		Options: []Option{{Value: "yes", Label: "I accept"}}, Required: true}
 }
 
+// PreviewQuestion is the informed acknowledgment of Mistral Public Preview
+// extraction. One builder words local setup and a remote host's notice the
+// same way; historical sends always need their own separate answer.
+func PreviewQuestion(remote bool) Question {
+	prompt := "Extracting with Mistral Public Preview: "
+	if remote {
+		prompt = "The server's host extracts with Mistral Public Preview, this PC's existing memories and future sessions included: "
+	}
+	prompt += "the terms (" + consent.PreviewNoticeURL + ") allow possible training use and provide no data-collection opt-out and no ZDR (Zero Data Retention). " +
+		"Model lifecycle: " + consent.PreviewLifecycleURL + ". Existing memories and future ordinary operation are included. " +
+		"Historical backfill (backfill=yes) and import (import=yes) each need a separate explicit yes. Accept?"
+	return Question{ID: "ack_preview", Prompt: prompt, Options: []Option{{Value: "yes", Label: "I accept"}}, Required: true}
+}
+
 // RecommendedRetention keeps transcripts ten years (decision 0041).
 const RecommendedRetention = "3650"
 
@@ -170,6 +198,11 @@ type Inputs struct {
 	Config  *config.Config // nil: no config.toml yet
 	Answers map[string]string
 	Saved   map[string]string
+	// PreviewConsent is the recorded scope for this host/server, when one
+	// exists. ConsentEpoch is the current credential epoch; empty reuses the
+	// recorded epoch until active host rotation supplies one.
+	PreviewConsent *consent.Record
+	ConsentEpoch   string
 	// ReferencePieces counts the reference pieces wired into Claude Code.
 	ReferencePieces int
 	// Backfill estimates the sessions backfill would send for a model, per
@@ -396,7 +429,7 @@ func (b Backlog) past() string {
 var hidden = map[string]string{"api_port": "8888", "ui_port": "9999", "project": "backsight", "scheduler": "on", "role": config.RoleBoth, "runtime": "docker"}
 
 // known lists every answer id setup accepts.
-var known = []string{"provider", "model", "base_url", "ack_subscription", "tools", "retention", "backups", "briefing_refresh", "reference", "backfill", "import", "import_path", "codex_import", "codex_memories", "consent", "api_port", "ui_port", "project", "scheduler", "role", "runtime"}
+var known = []string{"provider", "model", "base_url", "ack_subscription", "ack_preview", "tools", "retention", "backups", "briefing_refresh", "reference", "backfill", "import", "import_path", "codex_import", "codex_memories", "consent", "api_port", "ui_port", "project", "scheduler", "role", "runtime"}
 
 // UsageError is an answer setup cannot take; the command exits 2.
 type UsageError struct{ Msg string }
@@ -548,7 +581,10 @@ func Resolve(in Inputs) ([]Question, map[string]string, error) {
 	mq := Question{ID: "model", Prompt: "Which model?", Free: true}
 	if listed {
 		mq.Default, mq.Recommended = preset.Model, preset.Model
-		mq.Options = []Option{{Value: preset.Model, Label: "the " + provider + " preset"}}
+		mq.Options = preset.ModelOptions
+		if len(mq.Options) == 0 {
+			mq.Options = []Option{{Value: preset.Model, Label: "the " + provider + " preset"}}
+		}
 	} else {
 		mq.Required = true // an unlisted provider has no preset
 	}
@@ -557,9 +593,12 @@ func Resolve(in Inputs) ([]Question, map[string]string, error) {
 	}
 	model := orDefault(qs[len(qs)-1].Value, mq.Default)
 
+	baseAsked, baseResolved := false, false
+	baseURL := ""
 	switch {
 	case remote, provider == "deepseek", provider == "claude-code":
 	default:
+		baseAsked = true
 		bq := Question{ID: "base_url", Prompt: "Base URL of the provider's API (empty: the provider's own)", Free: true, Default: preset.BaseURL}
 		if provider == "ollama" {
 			bq.Prompt = "Ollama's address as the server container sees it. On Linux, Ollama must listen on an address the container reaches (OLLAMA_HOST): backsight guide install#local-models-with-ollama"
@@ -567,9 +606,39 @@ func Resolve(in Inputs) ([]Question, map[string]string, error) {
 		if err := add(bq); err != nil {
 			return nil, nil, err
 		}
+		resolved := qs[len(qs)-1]
+		baseURL, baseResolved = resolved.Value, resolved.Source != ""
+		if !baseResolved {
+			baseURL = resolved.Default
+		}
+	}
+	nativeProvider, nativeModel, nativeBase := NormalizeProvider(provider, model, baseURL)
+	if !baseAsked || baseResolved && baseURL == "" {
+		nativeBase = ""
 	}
 	if provider == "claude-code" {
 		if err := add(SubscriptionQuestion(remote)); err != nil {
+			return nil, nil, err
+		}
+	}
+	previewModel := config.IsMistral5Model(model)
+	if previewModel {
+		if in.Saved["ack_preview"] == "yes" {
+			recorded := in.PreviewConsent
+			hostID, serverID, epoch := "", "", in.ConsentEpoch
+			if recorded != nil {
+				hostID, serverID = recorded.HostID, recorded.ServerID
+				if epoch == "" {
+					epoch = recorded.ConsentEpoch
+				}
+			}
+			desired := NewPreviewScope(nativeProvider, nativeModel, nativeBase, hostID, serverID, epoch)
+			if recorded == nil || !recorded.Acknowledged || !recorded.SameScope(desired) {
+				in.Saved = maps.Clone(in.Saved)
+				delete(in.Saved, "ack_preview")
+			}
+		}
+		if err := add(PreviewQuestion(remote)); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -683,6 +752,10 @@ func Resolve(in Inputs) ([]Question, map[string]string, error) {
 				bq.Default, bq.Recommended = "no", "no"
 				bq.Options[0].Caveat = "months of sessions replayed unattended on your subscription"
 			}
+			if previewModel {
+				bq.Default, bq.Recommended = "no", "no"
+				bq.Options[0].Caveat = "unattended Public Preview extraction: possible training use, no data-collection opt-out or ZDR; this historical send is separate from ack_preview"
+			}
 			if err := add(bq); err != nil {
 				return nil, nil, err
 			}
@@ -693,6 +766,10 @@ func Resolve(in Inputs) ([]Question, map[string]string, error) {
 			Options: []Option{{Value: "no", Label: "no import"}, {Value: "yes", Label: "import a folder (asks which one)"}}}
 		if provider == "claude-code" {
 			iq.Options[1].Caveat = "a whole folder sent unattended on your subscription"
+		}
+		if previewModel {
+			iq.Default, iq.Recommended = "no", "no"
+			iq.Options[1].Caveat = "a whole folder sent unattended with Public Preview extraction: possible training use, no data-collection opt-out or ZDR; separate from ack_preview"
 		}
 		if err := add(iq); err != nil {
 			return nil, nil, err
@@ -715,6 +792,9 @@ func Resolve(in Inputs) ([]Question, map[string]string, error) {
 					files = "file"
 				}
 				pq.Options = []Option{{Value: pq.Value, Label: fmt.Sprintf("%d %s to import, within a spending cap", n, files), Cost: cost}}
+				if previewModel {
+					pq.Options[0].Caveat = "Public Preview extraction: possible training use, no data-collection opt-out or ZDR; this historical import is separate from ack_preview"
+				}
 			}
 			qs = append(qs, pq)
 		}
@@ -733,6 +813,10 @@ func Resolve(in Inputs) ([]Question, map[string]string, error) {
 					{Value: "no", Label: "leave them in Codex"}}}
 			if provider == "claude-code" {
 				cq.Options[0].Caveat = "sent unattended on your subscription"
+			}
+			if previewModel {
+				cq.Default, cq.Recommended = "no", "no"
+				cq.Options[0].Caveat = "sent unattended with Public Preview extraction: possible training use, no data-collection opt-out or ZDR; separate from ack_preview"
 			}
 			if err := add(cq); err != nil {
 				return nil, nil, err

@@ -2,8 +2,10 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"strings"
 	"time"
 
@@ -11,6 +13,7 @@ import (
 
 	"github.com/Barben360/backsight/internal/buildinfo"
 	"github.com/Barben360/backsight/internal/config"
+	consentpkg "github.com/Barben360/backsight/internal/consent"
 	"github.com/Barben360/backsight/internal/harness"
 	"github.com/Barben360/backsight/internal/hindsight"
 	"github.com/Barben360/backsight/internal/output"
@@ -42,7 +45,13 @@ func newRetainCmd(e *env) *cobra.Command {
 // generation is sendsGeneration's, read before cfg and sec were: a
 // connect that wrote another server's config since makes the flusher
 // send nothing (-1: it never sends).
-func newFlusher(d paths.Dirs, home string, cfg config.Config, sec config.Secrets, generation int, setSince bool) (*retain.Flusher, error) {
+func newFlusher(d paths.Dirs, home string, cfg config.Config, sec config.Secrets, generation int, setSince bool, preview ...*consentpkg.Record) (*retain.Flusher, error) {
+	if sec.PendingConsentRotation != nil {
+		return nil, pendingConsentError(sec.PendingConsentRotation)
+	}
+	if err := retain.PendingRotationHold(d); err != nil {
+		return nil, blocked(err)
+	}
 	cl, err := hindsight.New(cfg.Server.URL, sec.APIKey, 60*time.Second)
 	if err != nil {
 		return nil, blocked(err)
@@ -82,9 +91,14 @@ func newFlusher(d paths.Dirs, home string, cfg config.Config, sec config.Secrets
 		serverID = joined.ID
 	}
 	res := resolverFor(home, cfg)
+	var previewScope *consentpkg.Record
+	if len(preview) > 0 {
+		previewScope = preview[0]
+	}
+	allowPreview := previewScope != nil && previewScope.Acknowledged && previewScope.Model == cfg.LLM.Model
 	return &retain.Flusher{Client: cl, Bank: cfg.Server.Bank, Dirs: d, Resolver: res, FoldKeptOut: foldKeptOut(d, home, cfg),
 		Exclude: cfg.Privacy.ExcludePaths, Headless: cfg.Privacy.SkipsEntrypoint, MachineID: machine, Version: buildinfo.Version, Now: now, RetainSince: since, Index: idx,
-		ServerID: serverID, SendsGeneration: generation,
+		ServerID: serverID, SendsGeneration: generation, LLM: cfg.LLM, PreviewModel: cfg.LLM.Model, AllowPreview: allowPreview, PreviewScope: previewScope,
 		Append: retain.AppendGate{MinChars: cfg.Retain.AppendMinChars, MaxWait: cfg.Retain.AppendMaxWaitDuration()},
 		// A rebuilt subagent report follows SubagentStop's rules (issue 285).
 		Outbox: notesOutboxFor(d, home, cfg), NoReports: !cfg.Components.Write, ReportMinChars: cfg.Hooks.SubagentReportMinChars, ReportProject: func(cwd string) string {
@@ -353,6 +367,7 @@ func flushText(rep flushReport) string {
 
 func newRetainFlushCmd(e *env) *cobra.Command {
 	var session string
+	var allowPreview bool
 	cmd := &cobra.Command{
 		Use:   "flush",
 		Short: "Send the unsent turns of every session (or one) now, without the 30-minute wait",
@@ -368,7 +383,14 @@ func newRetainFlushCmd(e *env) *cobra.Command {
 				return err
 			}
 			sendsConfigLoaded()
-			f, err := newFlusher(d, home, cfg, sec, generation, false)
+			var previewScope *consentpkg.Record
+			if session != "" {
+				previewScope, err = requirePreviewBulk(d, cfg, allowPreview, "backsight retain flush --session "+resumeWord(session))
+				if err != nil {
+					return err
+				}
+			}
+			f, err := newFlusher(d, home, cfg, sec, generation, false, previewScope)
 			if err != nil {
 				return err
 			}
@@ -397,6 +419,7 @@ func newRetainFlushCmd(e *env) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&session, "session", "", "flush only this session id (even one older than live retain)")
+	cmd.Flags().BoolVar(&allowPreview, "allow-preview", false, "accept this forced historical flush on the current acknowledged Mistral Public Preview scope")
 	return cmd
 }
 
@@ -478,13 +501,30 @@ type retryResult struct {
 func newRetainRetryCmd(e *env) *cobra.Command {
 	var session string
 	var notesOnly bool
+	var allowPreview bool
 	cmd := &cobra.Command{
 		Use:   "retry-quarantine",
 		Short: "Give quarantined sessions and notes another try on the next flush",
 		Args:  cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			d, _, err := machine()
+			d, home, err := machine()
 			if err != nil {
+				return err
+			}
+			cfg, err := config.Load(d.ConfigFile(), d, home)
+			if errors.Is(err, fs.ErrNotExist) {
+				cfg = config.Default(d, home) // a legacy home has no Preview model
+			} else if err != nil {
+				return blocked(err)
+			}
+			resume := "backsight retain retry-quarantine"
+			if session != "" {
+				resume += " --session " + resumeWord(session)
+			}
+			if notesOnly {
+				resume += " --notes"
+			}
+			if _, err := requirePreviewBulk(d, cfg, allowPreview, resume); err != nil {
 				return err
 			}
 			var res retryResult
@@ -508,5 +548,6 @@ func newRetainRetryCmd(e *env) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&session, "session", "", "only this session")
 	cmd.Flags().BoolVar(&notesOnly, "notes", false, "only the notes")
+	cmd.Flags().BoolVar(&allowPreview, "allow-preview", false, "accept re-arming this historical resend on the current acknowledged Mistral Public Preview scope")
 	return cmd
 }

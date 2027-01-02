@@ -38,7 +38,7 @@
 # Secrets: a key or token is never in an argv, a trace or a result. B's
 # API key is read in a process substitution (m6_auth, curl -K). Every
 # result's detail and values, and every fail message, are scrubbed
-# (m6_scrub): connection tokens (bst1.…), and the API keys the run has
+# (m6_scrub): connection tokens (bst1. and bst2.…), and the API keys the run has
 # learnt (m6_learn_key: the server's, before and after a rotation, and each
 # client's), read from a 0600 file, never an argv.
 
@@ -78,29 +78,29 @@ m6_learn_key() {
   ) || true
 }
 
-# m6_scrub: stdin with every connection token (bst1.…) masked as [token],
+# m6_scrub: stdin with every connection token (bst1. and bst2.…) masked as [token],
 # and every key m6_learn_key learnt (16 bytes or more) as [key].
 m6_scrub() {
   local keys
   keys=$(m6_keys)
   if [ -n "$keys" ] && [ -s "$keys" ]; then
-    sed -E 's/bst1\.[A-Za-z0-9_.=-]*/[token]/g' | awk '
+    sed -E 's/bst[12]\.[A-Za-z0-9_.=-]*/[token]/g' | awk '
       NR == FNR { if (length($0) >= 16) k[++n] = $0; next }
       { for (i = 1; i <= n; i++) while ((p = index($0, k[i])) > 0) $0 = substr($0, 1, p - 1) "[key]" substr($0, p + length(k[i])); print }' "$keys" -
   else
-    sed -E 's/bst1\.[A-Za-z0-9_.=-]*/[token]/g'
+    sed -E 's/bst[12]\.[A-Za-z0-9_.=-]*/[token]/g'
   fi
 }
 
 # m6_secret_hits: how many lines of stdin hold the mock LLM key, a token
-# (bst1.) or a key m6_learn_key learnt (read from its file, never an argv).
+# (bst1. or bst2.) or a key m6_learn_key learnt (read from its file, never an argv).
 m6_secret_hits() {
   local keys
   keys=$(m6_keys)
   if [ -n "$keys" ] && [ -s "$keys" ]; then
-    grep -c -F -e mock-not-a-key -e bst1. -f "$keys" || true
+    grep -c -F -e mock-not-a-key -e bst1. -e bst2. -f "$keys" || true
   else
-    grep -c -F -e mock-not-a-key -e bst1. || true
+    grep -c -F -e mock-not-a-key -e bst1. -e bst2. || true
   fi
 }
 
@@ -118,11 +118,28 @@ m6_result() {
     --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg version "${M6_VERSION:-}" --arg commit "${M6_COMMIT:-}" '
     ($keys | split("\n") | map(select(length >= 16))) as $ks |
     def scrub: walk(if type == "object" then with_entries(select(.key | test("(^|_)token$|api_key|secret|password|(^|_)key$"; "i") | not))
-      elif type == "string" then gsub("bst1\\.[A-Za-z0-9_.=-]*"; "[token]") | reduce $ks[] as $k (.; split($k) | join("[key]")) else . end);
+      elif type == "string" then gsub("bst[12]\\.[A-Za-z0-9_.=-]*"; "[token]") | reduce $ks[] as $k (.; split($k) | join("[key]")) else . end);
     {check: $check, status: $status, detail: $detail, values: ($values | scrub), at: $at, version: $version, commit: $commit}') ||
     fail "the result of $check has values that are not JSON"
   printf 'bs-m6 %s: %s %s\n' "$check" "$status" "$detail"
   printf '%s\n' "$rec" >> "$M6_RESULTS"
+}
+
+# m6_check_scrub: both connection-token prefixes are masked in text,
+# secret-hit counts and JSON result values. The bodies are assembled fake
+# strings: this check issues no token and needs no server.
+m6_check_scrub() {
+  local body v1 v2 out hits rec
+  body=abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQR
+  v1="bst""1.$body"
+  v2="bst""2.$body"
+  out=$(printf '%s\n%s\n' "$v1" "$v2" | m6_scrub)
+  [ "$out" = $'[token]\n[token]' ] || fail "m6_scrub left a connection token: $out"
+  hits=$(printf '%s\n%s\n' "$v1" "$v2" | m6_secret_hits)
+  [ "$hits" = 2 ] || fail "m6_secret_hits counted $hits lines, want 2"
+  m6_result scrub PASS "m6_scrub and m6_secret_hits cover bst1 and bst2" "$(jq -cn --arg message "$v2" '{message: $message}')"
+  rec=$(tail -n 1 "$M6_RESULTS")
+  jq -e '.values.message == "[token]"' > /dev/null <<<"$rec" || fail "m6_result left a bst2 token in JSON values: $rec"
 }
 
 # m6_results_of <check>: how many records M6_RESULTS holds for it.

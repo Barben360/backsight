@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Barben360/backsight/internal/consent"
 	"github.com/Barben360/backsight/internal/fsutil"
 )
 
@@ -32,6 +33,12 @@ type Record struct {
 	// LLMKey records only the non-secret scope of the last confirmed provider
 	// key, never the key or a fingerprint of it.
 	LLMKey *LLMKeyConfirmation `json:"llm_key,omitempty"`
+	// PreviewConsents records acknowledged Public Preview scopes by stable
+	// host id (local) or server id (remote client). It never holds a key.
+	PreviewConsents map[string]consent.Record `json:"preview_consents,omitempty"`
+	// ConsentRotationID hands the current setup run's write-ahead journal to
+	// its server step. It is a random non-secret id, never key material.
+	ConsentRotationID string `json:"consent_rotation_id,omitempty"`
 
 	// extra holds fields this binary does not know, saved back unchanged.
 	extra map[string]json.RawMessage
@@ -172,6 +179,34 @@ func (r *Record) ConfirmLLMKey(answerID, baseURL string) {
 	}
 	r.LLMKey.ScopeSHA256 = LLMKeyScope(answerID, baseURL)
 	r.LLMKey.Confirmed = true
+}
+
+// NewPreviewScope builds the current non-secret Preview scope from a native
+// LLM triple. Only the normalized endpoint host is recorded, never its URL.
+func NewPreviewScope(nativeProvider, model, baseURL, hostID, serverID, epoch string) consent.Record {
+	return consent.Record{HostID: hostID, ServerID: serverID, Provider: nativeProvider, Model: model,
+		EndpointHost: baseURLHost(baseURL), TermsVersion: consent.PreviewTermsVersion,
+		Kind: consent.PreviewKind, NoticeURL: consent.PreviewNoticeURL, ConsentEpoch: epoch}
+}
+
+// PreviewConsentConfirmed reports whether key holds an acknowledged record
+// for exactly scope. A missing, legacy or different scope is unconfirmed.
+func (r *Record) PreviewConsentConfirmed(key string, scope consent.Record) bool {
+	if r == nil {
+		return false
+	}
+	recorded, ok := r.PreviewConsents[key]
+	return ok && recorded.Acknowledged && recorded.SameScope(scope)
+}
+
+// ConfirmPreviewConsent records an accepted scope under key. Other hosts and
+// servers keep their own entries.
+func (r *Record) ConfirmPreviewConsent(key string, scope consent.Record) {
+	if r.PreviewConsents == nil {
+		r.PreviewConsents = map[string]consent.Record{}
+	}
+	scope.Acknowledged = true
+	r.PreviewConsents[key] = scope
 }
 
 // Load reads path; a missing file is (nil, nil).

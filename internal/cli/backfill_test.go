@@ -126,6 +126,28 @@ func TestBackfillStopsAtTheBudgetAndResumes(t *testing.T) {
 	}
 }
 
+// Flash's price is known, so a cap in USD holds: each accepted item costs 10M
+// input tokens, 2.10 USD.
+func TestBackfillMaxCostStopsOnFlashsKnownPrice(t *testing.T) {
+	home := devInstall(t, true)
+	pointAt(t, home, fakeHindsight(t))
+	fastBackfill(t)
+	useMistral5Preview(t, home, "mistral-5-flash", true)
+	oldSession(t, home, "a", time.Date(2026, 9, 20, 9, 0, 0, 0, time.UTC), false)
+	oldSession(t, home, "b", time.Date(2026, 9, 21, 9, 0, 0, 0, time.UTC), false)
+	llmPerRetain.Store(10_000_000)
+	t.Cleanup(func() { llmPerRetain.Store(0) })
+	before := retained.Load()
+	code, out, errOut := run(t, "retain", "backfill", "--max-cost", "2", "--allow-preview")
+	if code != output.Partial || !strings.Contains(out, "paused: budget") || retained.Load() != before+1 {
+		t.Fatalf("exit %d, retained %d\n%s%s", code, retained.Load()-before, out, errOut)
+	}
+	st, _ := state.Load(pathsOf(home).StateFile())
+	if st.Backfill == nil || st.Backfill.SpentCost < 2.09 || st.Backfill.SpentCost > 2.11 || len(st.Backfill.Sessions) != 1 {
+		t.Errorf("state %+v", st.Backfill)
+	}
+}
+
 func TestBackfillRefusesTheSubscriptionLane(t *testing.T) {
 	home := devInstall(t, true)
 	cfg := filepath.Join(home, "backsight", "config", "config.toml")

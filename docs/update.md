@@ -87,6 +87,7 @@ Any failure from the deploy on puts the safety backup back into the previous ver
 
 - **Exit 20**: the download or its signature failed, or something blocks the update (a lock held, Docker stopped). Nothing changed.
 - **Exit 20 after a failed rollback**: a step failed, and so did putting things back. The message names the command that returns to the previous version: run it, then `backsight doctor`.
+- **Exit 10, Mistral 5 rollback refused**: the current or snapshotted config selects a Mistral Public Preview model, and the previous binary is older than v1.17.0 or its version cannot be determined. The refused rollback restores no files, calls no server and moves no shim; the update marker stays for doctor. Keep the newer binary and fix the failed step, or first select another model. A manual downgrade is unsupported for Mistral 5: older binaries also refuse an explicit `llm.reasoning_effort` because their TOML decoder is strict.
 - **Exit 30**: a step failed before the server upgrade passed. backsight put back its config and state, the server, the shim and the previous plugin: you are on the old version, as before.
 - **Exit 40**: the update itself passed but recording it failed. Run `backsight update apply` again: it finishes the update.
 

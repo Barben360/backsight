@@ -1321,6 +1321,30 @@ func TestSSHInstallStreamsItsSteps(t *testing.T) {
 	}
 }
 
+func TestSSHInstallPreviewAckPrecedesHostChangesAndIsForwarded(t *testing.T) {
+	_, src, h := sshMachine(t, "100.101.1.2")
+	args := sshInstallArgs(src, "--provider", "mistral", "--model", "mistral-5-flash", "--json")
+	code, out, errOut := run(t, args...)
+	env := parseSSHInstall(t, out)
+	if code != output.NeedsUser || env.Error == nil || !strings.Contains(fmt.Sprint(env.Error.Questions), "ack_preview") {
+		t.Fatalf("missing Preview acknowledgment: exit %d\n%s%s", code, out, errOut)
+	}
+	for _, step := range h.steps() {
+		if slices.Contains([]string{"install", "secret set", "setup", "expose", "token"}, step) {
+			t.Fatalf("the host changed before Preview acknowledgment: %q", h.steps())
+		}
+	}
+
+	h.calls = nil
+	code, out, errOut = run(t, append(args, "--answer", "ack_preview=yes")...)
+	if code != output.OK {
+		t.Fatalf("acknowledged SSH install: exit %d\n%s%s", code, out, errOut)
+	}
+	if call := h.call("setup"); call == nil || !strings.Contains(strings.Join(call.words, " "), "--answer ack_preview=yes") {
+		t.Errorf("the host setup dropped ack_preview: %+v", call)
+	}
+}
+
 // A host extracting with a Claude subscription: its terms are accepted
 // before anything changes there, in the plan, at a terminal, or as an
 // answer the resume carries.
@@ -1419,7 +1443,13 @@ func TestSSHInstallMasksAnEscapedKeyInAHostQuestion(t *testing.T) {
 
 func TestSSHInstallNormalizesMistral(t *testing.T) {
 	_, src, h := sshMachine(t, "100.101.1.2")
+	// The default model is a Preview one: its terms first, nothing changed.
 	code, out, errOut := run(t, sshInstallArgs(src, "--provider", "mistral", "--json")...)
+	if code != output.NeedsUser || !strings.Contains(out+errOut, "ack_preview=yes") || h.call("setup") != nil {
+		t.Fatalf("no acknowledgment: exit %d, steps %v\n%s%s", code, h.steps(), out, errOut)
+	}
+	h.calls = nil
+	code, out, errOut = run(t, sshInstallArgs(src, "--provider", "mistral", "--answer", "ack_preview=yes", "--json")...)
 	if code != output.OK {
 		t.Fatalf("exit %d\n%s%s", code, out, errOut)
 	}
@@ -1430,7 +1460,7 @@ func TestSSHInstallNormalizesMistral(t *testing.T) {
 	words := strings.Join(setupCall.words, " ")
 	for _, want := range []string{
 		"--answer provider=mistral",
-		"--answer model=mistral-small-2603",
+		"--answer model=mistral-5-flash",
 		"--answer base_url=https://api.mistral.ai/v1",
 	} {
 		if !strings.Contains(words, want) {
@@ -1472,7 +1502,7 @@ func TestSSHInstallStopsAndRecoversForChangedLLMKeyScope(t *testing.T) {
 	h.keyScopeRecorded, h.keyConfirmed = true, true
 	h.keyScope, h.keyAnswerID = setup.LLMKeyScope("openai", ""), "openai"
 
-	code, out, errOut := run(t, sshInstallArgs(src, "--provider", "mistral", "--json")...)
+	code, out, errOut := run(t, sshInstallArgs(src, "--provider", "mistral", "--model", "mistral-small-2603", "--json")...)
 	if code != output.NeedsUser || !strings.Contains(out+errOut, "backsight secret set llm_api_key") {
 		t.Fatalf("changed host scope was not refused: exit %d\n%s%s", code, out, errOut)
 	}
@@ -1485,7 +1515,7 @@ func TestSSHInstallStopsAndRecoversForChangedLLMKeyScope(t *testing.T) {
 	// Simulate the user running secret set on the host for the new scope.
 	h.keyScope, h.keyAnswerID = setup.LLMKeyScope("mistral", "https://api.mistral.ai/v1"), "mistral"
 	h.calls = nil
-	code, out, errOut = run(t, sshInstallArgs(src, "--provider", "mistral", "--json")...)
+	code, out, errOut = run(t, sshInstallArgs(src, "--provider", "mistral", "--model", "mistral-small-2603", "--json")...)
 	if code != output.OK {
 		t.Fatalf("SSH after host reconfirmation: exit %d\n%s%s", code, out, errOut)
 	}

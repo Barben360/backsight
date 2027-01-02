@@ -22,6 +22,7 @@ func TestFindNamesKindAndOriginalLine(t *testing.T) {
 	}{
 		{"nothing", "Billing keeps PostgreSQL 16.\nIt stays.", nil},
 		{"first line", pass, []Hit{{"secret_value", 1}}},
+		{"v2 token line", "a\n" + bst2Token, []Hit{{"backsight_token", 2}}},
 		{"same line twice", "a\n" + pass + " " + pass, []Hit{{"secret_value", 2}, {"secret_value", 2}}},
 		{"after a key", "a\n" + pem + "\nb\n" + pass, []Hit{{"private_key", 2}, {"secret_value", 6}}},
 		{"after two keys", pem + "\n" + pem + "\n" + pass, []Hit{{"private_key", 1}, {"private_key", 4}, {"secret_value", 7}}},

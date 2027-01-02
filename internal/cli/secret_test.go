@@ -8,8 +8,10 @@ import (
 	"testing"
 
 	"github.com/Barben360/backsight/internal/config"
+	consentpkg "github.com/Barben360/backsight/internal/consent"
 	"github.com/Barben360/backsight/internal/output"
 	"github.com/Barben360/backsight/internal/setup"
+	"github.com/Barben360/backsight/internal/state"
 )
 
 func withStdin(t *testing.T, content string) {
@@ -129,6 +131,74 @@ func TestSecretListNeverShowsValues(t *testing.T) {
 	_, text, _ := run(t, "secret", "list")
 	if !strings.Contains(text, "llm_api_key      not set (required)") || strings.Contains(text, "fakevalue5") {
 		t.Errorf("%q", text)
+	}
+}
+
+func TestSecretListExposesOnlyTheCurrentPreviewScope(t *testing.T) {
+	home := isolate(t)
+	d := pathsOf(home)
+	writeConfig := func(model string) {
+		t.Helper()
+		raw := "[server]\nurl = \"http://127.0.0.1:18888\"\nui_port = 19999\n[llm]\nprovider = \"openai\"\nmodel = \"" + model + "\"\nbase_url = \"https://api.mistral.ai/v1\"\n"
+		if err := os.MkdirAll(filepath.Dir(d.ConfigFile()), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(d.ConfigFile(), []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeConfig("mistral-5-flash")
+	st := state.State{SchemaVersion: state.SchemaVersion}
+	hostID, err := st.EnsureConsentHostID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := state.Save(d.StateFile(), st); err != nil {
+		t.Fatal(err)
+	}
+	rec := &setup.Record{SchemaVersion: setup.RecordVersion, Finished: true, Answers: map[string]string{}, Steps: []setup.Step{}}
+	rec.ConfirmPreviewConsent(hostID, setup.NewPreviewScope("openai", "mistral-5-flash", "https://api.mistral.ai/v1", hostID, "", "epoch-1"))
+	if err := rec.Save(d.SetupFile()); err != nil {
+		t.Fatal(err)
+	}
+
+	read := func() (bool, bool, consentpkg.Record) {
+		t.Helper()
+		code, out, errOut := run(t, "secret", "list", "--json")
+		if code != output.OK {
+			t.Fatalf("exit %d\n%s%s", code, out, errOut)
+		}
+		var env struct {
+			Data []struct {
+				Name             string             `json:"name"`
+				PreviewRequired  bool               `json:"preview_required"`
+				PreviewConfirmed bool               `json:"preview_confirmed"`
+				PreviewScope     *consentpkg.Record `json:"preview_scope"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal([]byte(out), &env); err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range env.Data {
+			if entry.Name == "llm_api_key" {
+				if entry.PreviewScope == nil {
+					return entry.PreviewRequired, entry.PreviewConfirmed, consentpkg.Record{}
+				}
+				return entry.PreviewRequired, entry.PreviewConfirmed, *entry.PreviewScope
+			}
+		}
+		t.Fatal("secret list has no llm_api_key entry")
+		return false, false, consentpkg.Record{}
+	}
+	required, confirmed, scope := read()
+	if !required || !confirmed || scope.Model != "mistral-5-flash" || scope.ConsentEpoch != "epoch-1" || scope.Acknowledged {
+		t.Errorf("current acknowledged scope: required %v, confirmed %v, scope %+v", required, confirmed, scope)
+	}
+
+	writeConfig("mistral-5-nano")
+	required, confirmed, scope = read()
+	if !required || confirmed || scope.Model != "mistral-5-nano" || scope.ConsentEpoch != "epoch-1" {
+		t.Errorf("a hand-edited model did not invalidate the probe: required %v, confirmed %v, scope %+v", required, confirmed, scope)
 	}
 }
 

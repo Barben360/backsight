@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Barben360/backsight/internal/config"
+	consentpkg "github.com/Barben360/backsight/internal/consent"
 	"github.com/Barben360/backsight/internal/output"
 	"github.com/Barben360/backsight/internal/paths"
 	"github.com/Barben360/backsight/internal/retain"
@@ -20,6 +21,7 @@ import (
 type reattributeFlags struct {
 	plan              bool
 	allowSubscription bool
+	allowPreview      bool
 	answers           []string
 }
 
@@ -27,6 +29,9 @@ func (f reattributeFlags) resume() string {
 	cmd := "backsight retain reattribute"
 	if f.allowSubscription {
 		cmd += " --allow-subscription"
+	}
+	if f.allowPreview {
+		cmd += " --allow-preview"
 	}
 	for _, a := range f.answers {
 		cmd += " --answer " + resumeWord(a)
@@ -75,6 +80,7 @@ A verified backup comes first. Running it again does nothing more.`,
 	cmd.Flags().BoolVar(&f.plan, "plan", false, "list what would move and what a re-send would cost, change nothing")
 	cmd.Flags().StringArrayVar(&f.answers, "answer", nil, "answer a question: resend=yes|no, backup=done (a remote server, backed up on its host)")
 	cmd.Flags().BoolVar(&f.allowSubscription, "allow-subscription", false, "with the claude-code provider, let the server's work after the moves use your Claude subscription")
+	cmd.Flags().BoolVar(&f.allowPreview, "allow-preview", false, "with a Mistral Public Preview model, let the moves and re-sends run on the current acknowledged scope")
 	return cmd
 }
 
@@ -149,7 +155,14 @@ func reattribute(ctx context.Context, f reattributeFlags, opt reattributeOptions
 		return res, err
 	}
 	sendsConfigLoaded()
-	fl, err := newFlusher(d, home, cfg, sec, generation, false)
+	var previewScope *consentpkg.Record
+	if !f.plan && !opt.freeOnly {
+		previewScope, err = requirePreviewBulk(d, cfg, f.allowPreview, f.resume())
+		if err != nil {
+			return res, err
+		}
+	}
+	fl, err := newFlusher(d, home, cfg, sec, generation, false, previewScope)
 	if err != nil {
 		return res, err
 	}

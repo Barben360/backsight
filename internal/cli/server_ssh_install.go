@@ -18,6 +18,7 @@ import (
 
 	"github.com/Barben360/backsight/internal/buildinfo"
 	"github.com/Barben360/backsight/internal/config"
+	consentpkg "github.com/Barben360/backsight/internal/consent"
 	"github.com/Barben360/backsight/internal/output"
 	"github.com/Barben360/backsight/internal/release"
 	"github.com/Barben360/backsight/internal/server"
@@ -27,8 +28,8 @@ import (
 )
 
 // Answers by destination: one --answer list, split so each side sees only
-// its own ids. consent and ack_subscription go to both; cleartext_lan to
-// the host's server expose.
+// its own ids. consent, ack_subscription and ack_preview go to both;
+// cleartext_lan goes to the host's server expose.
 var (
 	hostAnswers   = []string{"provider", "model", "base_url", "api_port", "ui_port", "project", "backups", "scheduler"}
 	clientAnswers = []string{"tools", "retention", "backfill", "reference", "codex_memories", "codex_import"}
@@ -139,6 +140,8 @@ type hostInstall struct {
 	LLMKeyScope                          string
 	LLMKeyConfirmed, LLMKeyScopeRecorded bool
 	LLMKeyAnswerID                       string
+	PreviewRequired, PreviewConfirmed    bool
+	PreviewScope                         *consentpkg.Record
 	StateDir                             string
 }
 
@@ -267,6 +270,7 @@ func inspectHost(ctx context.Context, target string, facts hostFacts) (hostInsta
 			h.LLMKeySet, h.LLMKeyRequired = s.Set, s.Required
 			h.LLMKeyScope, h.LLMKeyConfirmed = s.ScopeSHA256, s.ScopeConfirmed
 			h.LLMKeyScopeRecorded, h.LLMKeyAnswerID = s.ScopeRecorded, s.CurrentAnswerID
+			h.PreviewRequired, h.PreviewConfirmed, h.PreviewScope = s.PreviewRequired, s.PreviewConfirmed, s.PreviewScope
 		}
 	}
 	return h, nil
@@ -468,10 +472,12 @@ func checkAnswers(f sshInstallFlags) (map[string]string, error) {
 		switch {
 		case k == "cleartext_lan" && v != "yes":
 			return nil, &output.Error{Code: output.Usage, Message: "answer cleartext_lan=" + v + ": want yes"}
-		case k == "consent", k == "ack_subscription", k == "cleartext_lan", slices.Contains(hostAnswers, k), slices.Contains(clientAnswers, k):
+		case k == "ack_preview" && v != "yes" && v != "no":
+			return nil, &output.Error{Code: output.Usage, Message: "answer ack_preview=" + v + ": want yes or no"}
+		case k == "consent", k == "ack_subscription", k == "ack_preview", k == "cleartext_lan", slices.Contains(hostAnswers, k), slices.Contains(clientAnswers, k):
 		default:
 			return nil, &output.Error{Code: output.Usage, Message: "unknown answer " + k + ": server install --ssh and --print-commands take the host's setup answers (" + strings.Join(hostAnswers, ", ") +
-				"), this PC's (" + strings.Join(clientAnswers, ", ") + "), consent, ack_subscription and cleartext_lan"}
+				"), this PC's (" + strings.Join(clientAnswers, ", ") + "), consent, ack_subscription, ack_preview and cleartext_lan"}
 		}
 	}
 	for _, p := range installFlagAnswers {
@@ -634,6 +640,38 @@ func runSSHInstall(ctx context.Context, e *env, f sshInstallFlags) (sshInstallRe
 		}
 		keyNeeded = !keylessProvider(provider, answers["model"], answers["base_url"], config.KeylessProviders)
 	}
+	// The desired Preview scope comes from the answers, or from the host's
+	// read-only current scope when this rerun changes no LLM answer.
+	previewProviderAnswer := provider
+	modelAnswer := answers["model"]
+	baseAnswer, baseGiven := answers["base_url"]
+	if !given && h.Config && h.PreviewScope != nil {
+		if previewProviderAnswer == "" {
+			previewProviderAnswer = h.PreviewScope.Provider
+		}
+		if modelAnswer == "" {
+			modelAnswer = h.PreviewScope.Model
+		}
+		if !baseGiven {
+			baseAnswer, baseGiven = h.PreviewScope.EndpointHost, true
+		}
+	}
+	previewProvider, previewModel, previewBase := setup.NormalizeProvider(previewProviderAnswer, modelAnswer, baseAnswer)
+	if baseGiven && baseAnswer == "" {
+		previewBase = ""
+	}
+	hostID, serverID, epoch := "", "", ""
+	if h.PreviewScope != nil {
+		hostID, serverID, epoch = h.PreviewScope.HostID, h.PreviewScope.ServerID, h.PreviewScope.ConsentEpoch
+	}
+	previewScope := setup.NewPreviewScope(previewProvider, previewModel, previewBase, hostID, serverID, epoch)
+	previewRequired := config.IsMistral5Model(previewModel)
+	previewAnswer, previewAnswered := answers["ack_preview"]
+	askPreview := previewRequired && previewAnswer != "yes"
+	if askPreview && !previewAnswered && h.PreviewConfirmed && h.PreviewScope != nil && h.PreviewScope.SameScope(previewScope) {
+		askPreview = false
+	}
+
 	if keyNeeded && h.LLMKeyScopeRecorded {
 		requested := h.LLMKeyScope
 		answerID := provider
@@ -692,6 +730,9 @@ func runSSHInstall(ctx context.Context, e *env, f sshInstallFlags) (sshInstallRe
 	if v, ok := answers["ack_subscription"]; ok {
 		hostAns = append(hostAns, "ack_subscription="+v)
 	}
+	if v, ok := answers["ack_preview"]; ok {
+		hostAns = append(hostAns, "ack_preview="+v)
+	}
 	setupDetail := "backsight setup --role server there"
 	if len(hostAns) > 0 {
 		setupDetail += ", answering " + strings.Join(hostAns, ", ")
@@ -712,12 +753,20 @@ func runSSHInstall(ctx context.Context, e *env, f sshInstallFlags) (sshInstallRe
 	if askAck {
 		res.Steps = append(res.Steps, step{"ack_subscription", "planned", "ask: " + ack.Prompt})
 	}
+	previewAck := setup.PreviewQuestion(true)
+	if askPreview {
+		res.Steps = append(res.Steps, step{"ack_preview", "planned", "ask: " + previewAck.Prompt})
+	}
 	res.Steps = append(res.Steps,
 		step{"setup", "planned", setupDetail},
 		step{"expose", "planned", "backsight server expose --private " + addr + " there: the server answers other PCs on " + addr},
 		step{"token", "planned", "brought back over ssh, never shown"},
 		step{"connect", "planned", connectDetail})
 	if f.plan {
+		return res, nil
+	}
+	if previewRequired && previewAnswered && previewAnswer == "no" {
+		res.Declined = true
 		return res, nil
 	}
 
@@ -735,11 +784,25 @@ func runSSHInstall(ctx context.Context, e *env, f sshInstallFlags) (sshInstallRe
 		askAck = false
 		return true
 	}
+	ackedPreview := func() bool {
+		fmt.Fprintf(e.stdout, "\n%s\n", previewAck.Prompt)
+		if !confirm(e, "Accept? [y/N] ") {
+			res.Declined = true
+			return false
+		}
+		hostAns = append(hostAns, "ack_preview=yes")
+		f.answers = append(f.answers, "ack_preview=yes") // connect's too
+		askPreview = false
+		return true
+	}
 	switch consent := answers["consent"]; {
 	case consent == "" && interactive:
 		fmt.Fprint(e.stdout, sshInstallText(termstyle.StyleOf(e.stdout), res))
 		res.shown, res.warned = len(res.Steps), len(res.Warnings)
 		if askAck && !acked() {
+			return res, nil
+		}
+		if askPreview && !ackedPreview() {
 			return res, nil
 		}
 		if !confirm(e, "Install the memory server on "+t+" and join it from this PC? [y/N] ") {
@@ -760,6 +823,13 @@ func runSSHInstall(ctx context.Context, e *env, f sshInstallFlags) (sshInstallRe
 		return res, hide(&output.Error{Code: output.NeedsUser, Questions: []setup.Question{ack}, Resume: resume + " --answer ack_subscription=yes",
 			Message: t + " would extract with a Claude subscription: accept its terms before anything changes there (nothing was changed); rerun with --answer ack_subscription=yes"})
 	}
+	if askPreview && interactive && !ackedPreview() {
+		return res, nil
+	}
+	if askPreview {
+		return res, hide(&output.Error{Code: output.NeedsUser, Questions: []setup.Question{previewAck}, Resume: resume + " --answer ack_preview=yes",
+			Message: t + " would extract with Mistral Public Preview: accept its terms before anything changes there (nothing was changed); rerun with --answer ack_preview=yes"})
+	}
 	if res.shown > 0 {
 		// The steps done so far were in the plan; the others show as done.
 		for res.shown = 0; res.shown < len(res.Steps) && res.Steps[res.shown].Status != "planned"; res.shown++ {
@@ -767,6 +837,9 @@ func runSSHInstall(ctx context.Context, e *env, f sshInstallFlags) (sshInstallRe
 	}
 	if i := slices.IndexFunc(res.Steps, func(s step) bool { return s.Name == "ack_subscription" }); i >= 0 {
 		res.Steps[i] = step{"ack_subscription", "done", "the terms of extracting with a Claude subscription, accepted"}
+	}
+	if i := slices.IndexFunc(res.Steps, func(s step) bool { return s.Name == "ack_preview" }); i >= 0 {
+		res.Steps[i] = step{"ack_preview", "done", "the Mistral Public Preview terms, accepted"}
 	}
 	if needKey {
 		noKey := &output.Error{Code: output.NeedsUser, Resume: resume + " --llm-key-from-file F",
@@ -882,7 +955,7 @@ func runSSHInstall(ctx context.Context, e *env, f sshInstallFlags) (sshInstallRe
 	var cargs []string
 	for _, a := range f.answers {
 		k, _, _ := strings.Cut(a, "=")
-		if k = strings.TrimSpace(k); k == "consent" || k == "ack_subscription" || slices.Contains(clientAnswers, k) {
+		if k = strings.TrimSpace(k); k == "consent" || k == "ack_subscription" || k == "ack_preview" || slices.Contains(clientAnswers, k) {
 			cargs = append(cargs, a)
 		}
 	}

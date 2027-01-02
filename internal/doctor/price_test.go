@@ -107,3 +107,17 @@ func TestPriceMistralSmall4FromTable(t *testing.T) {
 		t.Errorf("got %+v, want summary %q", c, want)
 	}
 }
+
+func TestPriceMistral5FromTable(t *testing.T) {
+	for model, want := range map[string]string{
+		"mistral-5-flash":   "0.21 input, 0.025 cached, 0.6 output",
+		"mistral-5-0-flash": "0.21 input, 0.025 cached, 0.6 output",
+		"mistral-5-nano":    "0.105 input, 0.0125 cached, 0.3 output",
+		"mistral-5-0-nano":  "0.105 input, 0.0125 cached, 0.3 output",
+	} {
+		c := checkPrice(config.LLM{Provider: "openai", Model: model, BaseURL: "https://api.mistral.ai/v1", Currency: "USD"}, "cfg", nil)
+		if c.Status != OK || c.Summary != model+" priced from the built-in table: "+want+" USD per million tokens" {
+			t.Errorf("%s: %+v", model, c)
+		}
+	}
+}

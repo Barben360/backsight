@@ -45,3 +45,43 @@ func TestMistralEndpointHostNormalization(t *testing.T) {
 		}
 	}
 }
+
+func TestMistral5ModelCapabilities(t *testing.T) {
+	for _, model := range []string{"mistral-5-flash", "mistral-5-0-flash", "mistral-5-nano", "mistral-5-0-nano"} {
+		if !IsMistral5Model(model) {
+			t.Errorf("%q is not recognized as Mistral 5", model)
+		}
+	}
+	for _, model := range []string{"", "mistral-small-2603", "mistral-5", "mistral-5-flash-latest", "mistral-5-0-flash-extra", "mistral-5-nano-latest", "Mistral-5-flash", "gpt-6-luna"} {
+		if IsMistral5Model(model) {
+			t.Errorf("%q must not be recognized as Mistral 5", model)
+		}
+	}
+}
+
+func TestMistralReasoningEffortValidation(t *testing.T) {
+	for _, model := range []string{"mistral-5-flash", "mistral-5-0-flash", "mistral-5-nano", "mistral-5-0-nano"} {
+		for _, effort := range []string{"", "low", "high", "max"} {
+			if err := ValidMistralReasoningEffort(model, effort); err != nil {
+				t.Errorf("%s effort %q: %v", model, effort, err)
+			}
+		}
+	}
+	for _, tc := range []struct{ model, effort string }{
+		{"mistral-small-2603", "low"},
+		{"gpt-6-luna", "max"},
+		{"mistral-5-flash", "medium"},
+		{"mistral-5-flash", "LOW"},
+		{"mistral-5-flash", " low"},
+		{"mistral-5-flash-latest", "low"},
+	} {
+		if err := ValidMistralReasoningEffort(tc.model, tc.effort); err == nil {
+			t.Errorf("%s effort %q was accepted", tc.model, tc.effort)
+		}
+	}
+	for _, model := range []string{"mistral-small-2603", "gpt-6-luna", "mistral-5-flash-latest"} {
+		if err := ValidMistralReasoningEffort(model, ""); err != nil {
+			t.Errorf("empty effort on %s: %v", model, err)
+		}
+	}
+}

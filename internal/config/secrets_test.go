@@ -8,9 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/Barben360/backsight/internal/consent"
 	"github.com/Barben360/backsight/internal/fsutil"
 )
 
@@ -316,5 +318,53 @@ func TestRequiredSecrets(t *testing.T) {
 	cfg.Server.Mode = "remote"
 	if r := RequiredSecrets(cfg); !r["api_key"] || r["ui_key"] || r["db_password"] || r["llm_api_key"] {
 		t.Errorf("remote client: %v", r)
+	}
+}
+
+func TestPendingConsentRotationRoundTripAndRedaction(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "secrets.toml")
+	previous := "fake-previous-server-key"
+	pending := &consent.PendingRotation{ID: "rotation", Phase: consent.PhaseWriteAhead, PreviousAPIKey: previous,
+		PreviousLLM: consent.LLMScope{Provider: "anthropic", Model: "claude-old", BaseURL: "https://old.example/v1", Currency: "USD"},
+		NextLLM:     consent.LLMScope{Provider: "openai", Model: "mistral-5-flash", BaseURL: "https://api.mistral.ai/v1", Currency: "USD"},
+		NextConsent: &consent.Record{HostID: "host", Provider: "openai", Model: "mistral-5-flash", Acknowledged: true}}
+	if err := UpdateSecrets(path, func(s *Secrets) error {
+		*s = Secrets{APIKey: "fake-current", UIKey: "fake-ui", DBPassword: "fake-db", LLMAPIKey: "fake-llm", BackupIdentity: "fake-backup", PendingConsentRotation: pending}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"pending_consent_rotation", "previous_api_key", "previous_llm", "next_llm", "next_consent", previous} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("secrets.toml lacks %q:\n%s", want, raw)
+		}
+	}
+	if runtime.GOOS != "windows" {
+		if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
+			t.Errorf("secrets.toml mode %o", fi.Mode().Perm())
+		}
+	}
+	loaded, err := LoadSecrets(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.PendingConsentRotation == nil || loaded.PendingConsentRotation.PreviousAPIKey != previous || loaded.PendingConsentRotation.NextLLM != pending.NextLLM || loaded.PendingConsentRotation.NextConsent == nil {
+		t.Fatalf("pending rotation did not round-trip: %+v", loaded.PendingConsentRotation)
+	}
+	jsonOut, _ := json.Marshal(loaded)
+	for _, out := range []string{fmt.Sprint(loaded), fmt.Sprintf("%#v", loaded), string(jsonOut)} {
+		if strings.Contains(out, previous) || strings.Contains(out, "fake-current") {
+			t.Errorf("format/JSON leaked a key: %s", out)
+		}
+	}
+	values := loaded.RedactValues()
+	for _, want := range []string{"fake-current", "fake-ui", "fake-db", "fake-llm", "fake-backup", previous} {
+		if !slices.Contains(values, want) {
+			t.Errorf("RedactValues lacks %q: %q", want, values)
+		}
 	}
 }

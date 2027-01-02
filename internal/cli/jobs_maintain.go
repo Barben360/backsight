@@ -397,6 +397,8 @@ func maintainReattribute(ctx context.Context, d paths.Dirs, archive, noBackup st
 		return skip(writeOffReason)
 	case cfg.LLM.Provider == "claude-code":
 		return skip("the claude-code provider would run the server's work after the moves on your subscription: run backsight retain reattribute --allow-subscription")
+	case config.IsMistral5Model(cfg.LLM.Model):
+		return skip("the Mistral Public Preview model would consolidate the moves again: run backsight retain reattribute --allow-preview")
 	case archive == "":
 		return skip(noBackup)
 	}

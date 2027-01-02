@@ -75,6 +75,27 @@ With the `claude-code` provider on a server-only host (no Claude Code there), ru
 
 The resume takes the running server for its own and checks the key again. Other provider answers name the provider's reason, with other fixes: a balance to top up (DeepSeek answers 402), a model name the provider does not know, or a wrong base URL. `backsight server llm check` tests the provider again, storing nothing.
 
+### Mistral Public Preview asks for consent again
+
+Read the [commercial terms](https://legal.mistral.ai/terms/commercial-terms-of-service/) and [model lifecycle notice](https://docs.mistral.ai/inference/model-lifecycle) first: Preview inputs and outputs may be used for training, with no data-collection opt-out and no zero data retention.
+
+- **The error names `--allow-preview`**: the operation is a manual bulk reprocessing command, and each invocation needs that flag on the exact currently acknowledged scope. Rerun the printed command with it. Ordinary current-session sends and `--plan` do not need it.
+- **The error says the scope is not acknowledged, or the provider, model, endpoint, terms or consent epoch changed**: acknowledge the current scope, then rerun the original operation with `--allow-preview`:
+
+```sh
+backsight setup --answer ack_preview=yes --answer consent=yes --non-interactive
+```
+
+For a held backfill or import queue, rerunning `jobs tick` alone is not enough: rerun the original `backsight retain backfill --allow-preview` or `backsight import notes --allow-preview` (replace `notes` with your folder) (or `backsight import --from codex --allow-preview`) so the queue records the new historical scope. Only then can a later tick continue it.
+
+- **A restore reconcile found lost work**: run the printed `backsight retain flush --session live --allow-preview` (replace `live` with the session id); it approves the reconcile before any cursor, index or queue change, and the next tick can resend.
+- **A manual restore stopped before staging**: rerun `backsight restore backup.tar.gz.age --allow-preview` (replace the archive name). If it stopped at the purge step, finishing it is a new invocation: run `backsight server start --allow-preview`.
+- **Daily reattribute or a purge guard is waiting**: run the manual command doctor or the job names, with `--allow-preview`. Scheduled jobs never inherit that approval.
+- **doctor's `mistral` check names a temperature or reasoning conflict**: it reads the generated Docker `.env` or native `native/server.env`, and Docker's `compose.override.yaml`, without editing them or printing their values. For a generated-file conflict, run `backsight server render` and then `backsight server start`. For an override conflict, remove or correct the named setting: every temperature must be `none`, and reasoning effort must match `llm.reasoning_effort` (omitted when that setting is empty).
+- **An update rollback says “keep the newer binary or first select another model”**: the current or snapshotted config selects Mistral 5, but the previous binary is older than v1.17.0 or has no parseable version. The rollback changed no files, called no server and moved no shim. Keep the newer binary and fix the failed update step, or select another model first. Manual downgrade is unsupported for Mistral 5; older binaries strictly refuse an explicit `llm.reasoning_effort`.
+
+Small 4 and the other providers do not use this Preview gate.
+
 ### Setup seems stuck
 
 On the first run, the server step downloads the server images and its models, about 2.4 GB: several minutes on a home connection, longer on a slow one. Setup shows Docker's download progress, then the time spent while the server's first start downloads its models. If it really stops, interrupt it and run `backsight setup --resume`.

@@ -142,7 +142,10 @@ func newConnectCmd(e *env) *cobra.Command {
 }
 
 // looksLikeToken: a value that is, or starts like, a connection token.
-func looksLikeToken(s string) bool { return strings.HasPrefix(strings.TrimSpace(s), token.Prefix) }
+func looksLikeToken(s string) bool {
+	s = strings.TrimSpace(s)
+	return strings.HasPrefix(s, token.Prefix) || strings.HasPrefix(s, token.PrefixV2)
+}
 
 // readToken reads and decodes the connection token from stdin (flag "-")
 // or from file. Its errors never quote the token.

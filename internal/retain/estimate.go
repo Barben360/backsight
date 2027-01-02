@@ -50,6 +50,10 @@ func (p Prices) Known() bool { return p.Input > 0 || p.Output > 0 }
 // most 25% the fresh input never written to the cache, never the reverse.
 // Neither the batch, flex or priority tiers nor the US data-residency
 // multiplier is modelled.
+//
+// Mistral models at the standard on-demand price (checked 2027-01-01,
+// docs.mistral.ai/models); mistral-5-flash is setup's mistral default. There
+// is no cache-write surcharge.
 var priceTable = map[string]Prices{
 	"deepseek-flash":     {Input: 0.30, Cached: 0.006, Output: 1.20, Currency: "USD"},
 	"deepseek-v4-flash":  {Input: 0.30, Cached: 0.006, Output: 1.20, Currency: "USD"},
@@ -62,6 +66,10 @@ var priceTable = map[string]Prices{
 	"claude-sonnet-5-5":  {Input: 2, Write: 2.5, Cached: 0.10, Output: 10, Currency: "USD"},
 	"claude-opus-5-5":    {Input: 4, Write: 5, Cached: 0.20, Output: 20, Currency: "USD"},
 	"claude-fable-5-1":   {Input: 10, Write: 12.5, Cached: 0.25, Output: 50, Currency: "USD"},
+	"mistral-5-flash":    {Input: 0.21, Cached: 0.025, Output: 0.60, Currency: "USD"},
+	"mistral-5-0-flash":  {Input: 0.21, Cached: 0.025, Output: 0.60, Currency: "USD"},
+	"mistral-5-nano":     {Input: 0.105, Cached: 0.0125, Output: 0.30, Currency: "USD"},
+	"mistral-5-0-nano":   {Input: 0.105, Cached: 0.0125, Output: 0.30, Currency: "USD"},
 	"mistral-small-2603": {Input: 0.15, Cached: 0.015, Output: 0.60, Write: 0, Currency: "USD"},
 }
 

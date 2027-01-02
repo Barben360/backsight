@@ -90,10 +90,16 @@ func printCommands(f sshInstallFlags, version string) (printedCommands, error) {
 	if v, ok := answers["ack_subscription"]; ok {
 		hostAns = append(hostAns, "--answer "+shellWord("ack_subscription="+v))
 	}
+	if v, ok := answers["ack_preview"]; ok {
+		hostAns = append(hostAns, "--answer "+shellWord("ack_preview="+v))
+	}
 	for _, id := range clientAnswers {
 		if v, ok := answers[id]; ok {
 			clientAns = append(clientAns, "--answer "+shellWord(id+"="+v))
 		}
+	}
+	if v, ok := answers["ack_preview"]; ok {
+		clientAns = append(clientAns, "--answer "+shellWord("ack_preview="+v))
 	}
 	ip := "<ip>"
 	if f.private != "" {

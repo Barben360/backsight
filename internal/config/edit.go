@@ -252,6 +252,18 @@ func SetLLMEstimate(raw []byte, provider, model, currency string, input, cached,
 		keys = append(keys, [2]string{p.key, s})
 	}
 	keys = append(keys, [2]string{"currency", quoted(currency)})
+	// The estimate metadata has no effort field, so read the existing local
+	// value before changing the model. Preserve it while valid; remove it
+	// when the new model cannot use it. Unreadable TOML keeps the existing
+	// setKey/strict-Parse error path rather than gaining a new editor error.
+	var doc struct {
+		LLM struct {
+			ReasoningEffort string `toml:"reasoning_effort"`
+		} `toml:"llm"`
+	}
+	if toml.Unmarshal(raw, &doc) == nil && doc.LLM.ReasoningEffort != "" && ValidMistralReasoningEffort(model, doc.LLM.ReasoningEffort) != nil {
+		keys = append(keys, [2]string{"reasoning_effort", ""})
+	}
 	out := raw
 	var err error
 	// Backwards: each new key goes right under the table header.
@@ -430,4 +442,59 @@ func tomlStrings(list []string) string {
 		quoted[i] = strconv.Quote(s)
 	}
 	return "[" + strings.Join(quoted, ", ") + "]"
+}
+
+// SetLLM returns raw with [llm] holding exactly llm, editing only the keys
+// whose value changes: comments and the other tables stay as they are. An
+// empty value removes its key. A form a line edit cannot change safely (an
+// inline table, a dotted key) is refused.
+func SetLLM(raw []byte, llm LLM) ([]byte, error) {
+	var doc struct {
+		LLM map[string]any `toml:"llm"`
+	}
+	if err := toml.Unmarshal(raw, &doc); err != nil {
+		return nil, err
+	}
+	text := func(s string) string {
+		if s == "" {
+			return ""
+		}
+		return strconv.Quote(s)
+	}
+	number := func(v float64) string {
+		if v == 0 {
+			return ""
+		}
+		s := strconv.FormatFloat(v, 'f', -1, 64)
+		if !strings.Contains(s, ".") {
+			s += ".0" // a TOML float, not an integer
+		}
+		return s
+	}
+	same := func(key string, v any) bool {
+		got, ok := doc.LLM[key]
+		if n, isInt := got.(int64); isInt {
+			got = float64(n)
+		}
+		return ok && got == v
+	}
+	out := raw
+	// Backwards: each new key goes right under the table header.
+	for _, kv := range []struct {
+		key   string
+		value any
+		toml  string
+	}{{"currency", llm.Currency, text(llm.Currency)},
+		{"price_output", llm.PriceOutput, number(llm.PriceOutput)}, {"price_cached", llm.PriceCached, number(llm.PriceCached)}, {"price_input", llm.PriceInput, number(llm.PriceInput)},
+		{"reasoning_effort", llm.ReasoningEffort, text(llm.ReasoningEffort)}, {"base_url", llm.BaseURL, text(llm.BaseURL)},
+		{"model", llm.Model, text(llm.Model)}, {"provider", llm.Provider, text(llm.Provider)}} {
+		if same(kv.key, kv.value) {
+			continue
+		}
+		var err error
+		if out, err = setKey(out, "llm", kv.key, kv.toml); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }

@@ -184,6 +184,29 @@ func TestPrintCommandsPlaceEachAnswer(t *testing.T) {
 	}
 }
 
+func TestPrintCommandsForwardPreviewAckToHostAndClient(t *testing.T) {
+	setBuild(t, "9.9.9", "abc1234")
+	code, out, errOut := run(t, "server", "install", "--print-commands", "--provider", "mistral", "--model", "mistral-5-flash", "--answer", "ack_preview=yes")
+	if code != output.OK {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+	var setupLine, connectLine string
+	for _, line := range strings.Split(out, "\n") {
+		if strings.Contains(line, "backsight setup --role server") {
+			setupLine = line
+		}
+		if strings.Contains(line, "backsight connect --token-file") {
+			connectLine = line
+		}
+	}
+	if !strings.Contains(setupLine, "--answer ack_preview=yes") {
+		t.Errorf("the host command dropped ack_preview: %q\n%s", setupLine, out)
+	}
+	if !strings.Contains(connectLine, "--answer ack_preview=yes") {
+		t.Errorf("the client command dropped ack_preview: %q\n%s", connectLine, out)
+	}
+}
+
 // A LAN address: the commands say the host's expose will ask for
 // cleartext_lan=yes, right before that command, unless it is answered.
 func TestPrintCommandsWarnOfACleartextLAN(t *testing.T) {
@@ -209,13 +232,13 @@ func TestPrintCommandsWarnOfACleartextLAN(t *testing.T) {
 
 func TestPrintCommandsNormalizesMistral(t *testing.T) {
 	setBuild(t, "9.9.9", "abc1234")
-	code, out, errOut := run(t, "server", "install", "--print-commands", "--provider", "mistral")
+	code, out, errOut := run(t, "server", "install", "--print-commands", "--provider", "mistral", "--answer", "ack_preview=yes")
 	if code != output.OK {
 		t.Fatalf("exit %d\n%s%s", code, out, errOut)
 	}
 	for _, want := range []string{
 		"backsight secret set llm_api_key",
-		"--answer provider=mistral --answer model=mistral-small-2603 --answer base_url=https://api.mistral.ai/v1",
+		"--answer provider=mistral --answer model=mistral-5-flash --answer base_url=https://api.mistral.ai/v1",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)

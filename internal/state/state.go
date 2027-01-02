@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Barben360/backsight/internal/config"
+	"github.com/Barben360/backsight/internal/consent"
 	"github.com/Barben360/backsight/internal/fsutil"
 	"github.com/Barben360/backsight/internal/harnessid"
 	"github.com/Barben360/backsight/internal/paths"
@@ -72,6 +73,16 @@ type State struct {
 	// PurgeGuard: the periodic look for tombstoned documents a client
 	// unaware of tombstones wrote again (backsight issue 5).
 	PurgeGuard *PurgeGuard `json:"purge_guard,omitempty"`
+	// ConsentHostID: the random local id that keys Preview acknowledgments
+	// before the bank has a server id. Generated in memory before asking;
+	// callers save it only after the acknowledgment is accepted.
+	ConsentHostID string `json:"consent_host_id,omitempty"`
+	// Consent is the active acknowledged Preview scope bound to the current
+	// server credential. Nil means an ordinary, non-Preview configuration.
+	Consent *consent.Record `json:"consent,omitempty"`
+	// ServerLLM is the complete LLM scope last deployed on this host. It
+	// lets recovery restore a hand-edited provider or endpoint exactly.
+	ServerLLM *consent.LLMScope `json:"server_llm,omitempty"`
 	// RemoteServer: the server this client joined (connect); nil on a
 	// machine that joined none, which checks no server id.
 	RemoteServer *RemoteServer `json:"remote_server,omitempty"`
@@ -97,6 +108,21 @@ type State struct {
 }
 
 type plain State // State without its JSON methods
+
+// EnsureConsentHostID returns the stable local Preview host id, generating
+// it in memory when absent. It does not write state.json: a refused
+// acknowledgment must leave the host untouched.
+func (s *State) EnsureConsentHostID() (string, error) {
+	if s.ConsentHostID != "" {
+		return s.ConsentHostID, nil
+	}
+	id, err := consent.NewHostID()
+	if err != nil {
+		return "", err
+	}
+	s.ConsentHostID = id
+	return id, nil
+}
 
 func (s *State) UnmarshalJSON(b []byte) error {
 	if err := json.Unmarshal(b, (*plain)(s)); err != nil {
@@ -487,10 +513,13 @@ type Backfill struct {
 	StartDay  string   `json:"start_day"`
 	StartBase [4]int64 `json:"start_base"` // input, cached, output, thoughts
 	// Paused: budget | server | measure | interrupted | "" (running).
-	Paused            string   `json:"paused,omitempty"`
-	AllowSubscription bool     `json:"allow_subscription,omitempty"`
-	Filters           string   `json:"filters,omitempty"`  // since|project|projects-dir of the queue
-	Sessions          []string `json:"sessions,omitempty"` // still to send, oldest first
+	Paused            string `json:"paused,omitempty"`
+	AllowSubscription bool   `json:"allow_subscription,omitempty"`
+	// PreviewConsent is the exact historical scope this queue was explicitly
+	// allowed to send on. Jobs ticks compare it with the current acknowledgment.
+	PreviewConsent *consent.Record `json:"preview_consent,omitempty"`
+	Filters        string          `json:"filters,omitempty"`  // since|project|projects-dir of the queue
+	Sessions       []string        `json:"sessions,omitempty"` // still to send, oldest first
 	// FoldWaits: the queued sessions the last run left for later because
 	// their project is folded into one that may be kept out of memory on
 	// this PC (path: why). They hold no import back (Blocks).

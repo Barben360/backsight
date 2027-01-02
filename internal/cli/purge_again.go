@@ -24,12 +24,14 @@ const (
 	// remoteHold: a server this machine does not run consolidates with its
 	// owner's provider, which this machine cannot see.
 	remoteHold = "the purge makes the server consolidate again, with the provider of the server's owner (this machine does not run it): run backsight retain purge-again --allow-subscription once its owner agrees"
+	// previewHold: a Mistral Public Preview model consolidates again; every
+	// manual purge needs its own flag and exact acknowledged scope.
+	previewHold = "the purge makes the server consolidate again on a Mistral Public Preview model: run backsight retain purge-again --allow-preview"
 )
 
-// guardHold is the hold of an unattended look with this configuration: a
-// remote server, whatever this machine's provider, or the claude-code
-// provider; "" when the look may purge.
-func guardHold(cfg config.Config) string {
+// ownerHold is the hold for a server whose provider this machine does not
+// run, or for the claude-code subscription lane.
+func ownerHold(cfg config.Config) string {
 	switch {
 	case cfg.Server.Mode == "remote":
 		return remoteHold
@@ -37,6 +39,20 @@ func guardHold(cfg config.Config) string {
 		return subscriptionHold
 	}
 	return ""
+}
+
+// guardHold is the hold of an unattended look with this configuration. A
+// scheduled look never inherits a manual Preview flag, so Mistral 5 always
+// holds here; "" means the look may purge.
+func guardHold(cfg config.Config) string {
+	var holds []string
+	if hold := ownerHold(cfg); hold != "" {
+		holds = append(holds, hold)
+	}
+	if config.IsMistral5Model(cfg.LLM.Model) {
+		holds = append(holds, previewHold)
+	}
+	return strings.Join(holds, "; ")
 }
 
 // guardTickBudget bounds jobs tick's look: it runs after the sends, and
@@ -103,7 +119,7 @@ type purgeAgainResult struct {
 }
 
 func newRetainPurgeAgainCmd(e *env) *cobra.Command {
-	var plan, allowSubscription bool
+	var plan, allowSubscription, allowPreview bool
 	cmd := &cobra.Command{
 		Use:   "purge-again",
 		Short: "Purge again the purged documents an older client wrote again",
@@ -114,22 +130,24 @@ the observations of its facts cleared, its facts retired, the document
 deleted, then the briefing pages of its projects. The turns that client
 sent after the purge go again to the session's current document at the
 next send. jobs tick and jobs maintain do it unattended, except with the
-claude-code provider or a server this machine does not run: then this
-command does it, with --allow-subscription (the server consolidates again
-after a purge). A document an append is queued for waits for it. A second
-run does nothing.`,
+claude-code provider, a server this machine does not run, or a Mistral
+Public Preview model: then this command does it, with --allow-subscription
+or --allow-preview on the current acknowledged scope (the server
+consolidates again after a purge). A document an append is queued for waits
+for it. A second run does nothing.`,
 		Args: usageArgs(cobra.NoArgs),
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			res, err := runPurgeAgain(cmd.Context(), plan, allowSubscription)
+			res, err := runPurgeAgain(cmd.Context(), plan, allowSubscription, allowPreview)
 			return e.report("retain purge-again", res, func() string { return purgeAgainText(res) }, err)
 		},
 	}
 	cmd.Flags().BoolVar(&plan, "plan", false, "list the purged documents the server holds again, change nothing")
 	cmd.Flags().BoolVar(&allowSubscription, "allow-subscription", false, "with the claude-code provider or a server this machine does not run, let the server's consolidation after the purge run")
+	cmd.Flags().BoolVar(&allowPreview, "allow-preview", false, "with a Mistral Public Preview model, let this purge run on the current acknowledged scope")
 	return cmd
 }
 
-func runPurgeAgain(ctx context.Context, plan, allowSubscription bool) (purgeAgainResult, error) {
+func runPurgeAgain(ctx context.Context, plan, allowSubscription, allowPreview bool) (purgeAgainResult, error) {
 	res := purgeAgainResult{Action: "nothing"}
 	if err := maintenanceRefusal(); err != nil {
 		return res, err
@@ -164,9 +182,20 @@ func runPurgeAgain(ctx context.Context, plan, allowSubscription bool) (purgeAgai
 	} else if err := f.SyncTombstones(ctx); err != nil {
 		return res, blocked(err)
 	}
-	hold := guardHold(cfg)
-	gated := hold != "" && !allowSubscription
-	if gated && !plan {
+	var previewErr error
+	var holds []string
+	if !plan {
+		_, previewErr = requirePreviewBulk(d, cfg, allowPreview, "backsight retain purge-again")
+		if hold := ownerHold(cfg); hold != "" && !allowSubscription {
+			holds = append(holds, hold)
+		}
+		if previewErr != nil {
+			holds = append(holds, previewHold)
+		}
+	}
+	hold := strings.Join(holds, "; ")
+	gated := !plan && hold != ""
+	if gated {
 		opt.Hold = hold
 	}
 	res.Guarded, err = f.GuardPurges(ctx, opt)
@@ -181,6 +210,9 @@ func runPurgeAgain(ctx context.Context, plan, allowSubscription bool) (purgeAgai
 		return res, nil
 	case gated:
 		res.Action = "needs_consent"
+		if previewErr != nil {
+			return res, previewErr
+		}
 		return res, &output.Error{Code: output.NeedsUser, Resume: "backsight retain purge-again --allow-subscription",
 			Message: strings.Replace(hold, "run backsight retain purge-again --allow-subscription", "add --allow-subscription to go on", 1) + "; nothing was changed"}
 	case len(res.Waiting) > 0:

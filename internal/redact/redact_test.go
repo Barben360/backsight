@@ -24,6 +24,7 @@ var (
 	google    = "AI" + "za" + rep("Sy9xK2m4P7", 3) + "abcde"
 	jwt       = "ey" + "JhbGciOiJIUzI1NiJ9" + ".ey" + "JzdWIiOiIxMjM0NTY3ODkwIn0" + "." + rep("dBjftJeZ4C", 3)
 	bstToken  = "bst" + "1." + rep("eyJ1cmwiOiJo", 5)
+	bst2Token = "bst" + "2." + rep("eyJ1cmwiOiJo", 5)
 	privKey   = "-----BEGIN " + "OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\nQyNTUxOQAAACD\n-----END " + "OPENSSH PRIVATE KEY-----"
 
 	// Security review H1 and M1 shapes.
@@ -45,6 +46,7 @@ func TestTruePositives(t *testing.T) {
 	}{
 		{"anthropic", "export ANTHROPIC=" + anthropic + " now", "anthropic_key", anthropic},
 		{"backsight token", "here: " + bstToken, "backsight_token", bstToken[5:]},
+		{"backsight v2 token", "here: " + bst2Token, "backsight_token", bst2Token[5:]},
 		{"openai", "the key is " + openai, "openai_key", openai},
 		{"github", "token " + github + " expired", "github_token", github},
 		{"github pat", githubPAT, "github_token", githubPAT},

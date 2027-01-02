@@ -24,6 +24,7 @@ import (
 	"github.com/Barben360/backsight/internal/claudecfg"
 	"github.com/Barben360/backsight/internal/claudecode"
 	"github.com/Barben360/backsight/internal/config"
+	consentpkg "github.com/Barben360/backsight/internal/consent"
 	"github.com/Barben360/backsight/internal/doctor"
 	"github.com/Barben360/backsight/internal/fileimport"
 	"github.com/Barben360/backsight/internal/fsutil"
@@ -194,6 +195,11 @@ type setupEnv struct {
 	loc   claudecode.Location
 	saved *setup.Record
 	refs  int // reference changes a retire would make (§11.5)
+	// Preview scope is bootstrapped in memory before questions and saved only
+	// after acknowledgment. ConsentEpoch comes from active rotation in Task 7.
+	consentHostID  string
+	previewConsent *consentpkg.Record
+	consentEpoch   string
 	// ownConfig: the hash of the config.toml setup wrote, unedited since.
 	ownConfig string
 	f         setupFlags
@@ -269,6 +275,33 @@ func runSetup(ctx context.Context, e *env, f setupFlags) (setupResult, error) {
 	}
 	if s.saved, err = setup.Load(d.SetupFile()); err != nil {
 		return res, blocked(err)
+	}
+	sec, secErr := config.LoadSecrets(d.SecretsFile())
+	if secErr != nil && !errors.Is(secErr, fs.ErrNotExist) {
+		return res, blocked(secErr)
+	}
+	if sec.PendingConsentRotation != nil {
+		if f.plan {
+			return res, pendingConsentError(sec.PendingConsentRotation)
+		}
+		recovered, recoveryErr := recoverPendingCommand(ctx, d, home, "backsight setup")
+		if recoveryErr != nil {
+			return res, recoveryErr
+		}
+		if recovered {
+			if err := resetSetupRotation(d, s.saved); err != nil {
+				return res, blocked(err)
+			}
+			return res, &output.Error{Code: output.RolledBack, Resume: "backsight setup",
+				Message: consentRecovered(d, home, "; setup changed nothing else")}
+		}
+	} else if s.saved != nil && s.saved.ConsentRotationID != "" && !f.plan {
+		// The journal was cleared after a successful rotation but before the
+		// setup record was updated. The active config is already the next one.
+		s.saved.ConsentRotationID = ""
+		if err := s.saved.Save(d.SetupFile()); err != nil {
+			return res, blocked(err)
+		}
 	}
 	// A config.toml setup wrote and nobody edited since is setup's own:
 	// its answers stay open to change (an agent switching provider after
@@ -444,6 +477,9 @@ func runSetup(ctx context.Context, e *env, f setupFlags) (setupResult, error) {
 	if s.saved, err = setup.Load(d.SetupFile()); err != nil {
 		return res, blocked(err)
 	}
+	if err := s.bootstrapPreviewConsent(); err != nil {
+		return res, blocked(err)
+	}
 	return s.execute(ctx, res, interactive)
 }
 
@@ -516,9 +552,38 @@ func (s *setupEnv) rerunWith(answer string) string {
 	return strings.Join(append(parts, "--answer", answer), " ")
 }
 
+// bootstrapPreviewConsent reads the stable host id and recorded scope without
+// writing state. A missing id stays in memory until an acknowledgment is accepted.
+func (s *setupEnv) bootstrapPreviewConsent() error {
+	st, err := state.Load(s.dirs.StateFile())
+	if err != nil {
+		return err
+	}
+	if st.ConsentHostID != "" {
+		s.consentHostID = st.ConsentHostID
+	}
+	if s.consentHostID == "" {
+		id, err := st.EnsureConsentHostID()
+		if err != nil {
+			return err
+		}
+		s.consentHostID = id
+	}
+	s.previewConsent = nil
+	if s.saved != nil {
+		if scope, ok := s.saved.PreviewConsents[s.consentHostID]; ok {
+			s.previewConsent = &scope
+		}
+	}
+	return nil
+}
+
 // resolve builds the questions; at a terminal it asks each open one in
 // turn (an answer can change the next questions: provider → model).
 func (s *setupEnv) resolve(interactive bool) ([]setup.Question, map[string]string, error) {
+	if err := s.bootstrapPreviewConsent(); err != nil {
+		return nil, nil, blocked(err)
+	}
 	// Earlier answers are the defaults of any rerun; the go itself is
 	// reused only by a --resume that changes nothing.
 	saved := map[string]string{}
@@ -531,7 +596,7 @@ func (s *setupEnv) resolve(interactive bool) ([]setup.Question, map[string]strin
 	}
 	in := setup.Inputs{Config: s.cfg, Answers: s.answer, Saved: saved, Backfill: s.backfillEstimate, Import: s.importEstimate, ReferencePieces: s.refs, DefaultRuntime: defaultRuntime(),
 		Codex: s.codexDir != "", ClaudeFound: s.claudeFound, CodexMemories: s.codexMemories, CodexImport: s.codexImportFor(), RefreshPrice: s.refreshPrice,
-		Vibe: s.vibeDir != ""}
+		Vibe: s.vibeDir != "", PreviewConsent: s.previewConsent, ConsentEpoch: s.consentEpoch}
 	// --reconfigure: the questions the last run answered are asked again,
 	// their answers the defaults; the hidden answers (ports, project) stay.
 	prev := map[string]string{}
@@ -590,7 +655,7 @@ func (s *setupEnv) resolve(interactive bool) ([]setup.Question, map[string]strin
 		trial[next.ID] = v
 		if _, _, err := setup.Resolve(setup.Inputs{Config: s.cfg, Answers: trial, Saved: saved, ReferencePieces: s.refs, Import: s.importEstimate,
 			Codex: s.codexDir != "", ClaudeFound: s.claudeFound, CodexMemories: s.codexMemories, CodexImport: s.codexImportFor(),
-			Vibe: s.vibeDir != ""}); errors.As(err, &ue) {
+			Vibe: s.vibeDir != "", PreviewConsent: s.previewConsent, ConsentEpoch: s.consentEpoch}); errors.As(err, &ue) {
 			fmt.Fprintln(s.e.stdout, "  "+ue.Msg)
 			continue
 		}
@@ -1205,6 +1270,11 @@ func (s *setupEnv) steps(answers map[string]string, interactive bool, restart *b
 			if cfg.Server.Mode != "local" {
 				return setup.Step{Name: "server", Status: "skipped", Detail: "remote server " + cfg.Server.URL + ": install it on its host"}, nil
 			}
+			if r.ConsentRotationID != "" {
+				if err := continueConsentRotationCommand(ctx, s.dirs, s.home, r.ConsentRotationID, r); err != nil {
+					return setup.Step{}, err
+				}
+			}
 			// Another version deployed: server install would refuse it, and
 			// undo must not stop a server this run did not start.
 			if err := pinGuard(cfg, runtimeFor(cfg)); err != nil {
@@ -1437,6 +1507,9 @@ func (s *setupEnv) steps(answers map[string]string, interactive bool, restart *b
 			if answers["provider"] == "claude-code" {
 				args = append(args, "--allow-subscription") // answered yes past the caveat
 			}
+			if config.IsMistral5Model(answers["model"]) {
+				args = append(args, "--allow-preview") // the historical yes and its exact scope were recorded above
+			}
 			out := subcommand(ctx, args...)
 			if out.Err != nil {
 				return setup.Step{}, out.Err
@@ -1483,6 +1556,9 @@ func (s *setupEnv) steps(answers map[string]string, interactive bool, restart *b
 			args := []string{"import", folder}
 			if answers["provider"] == "claude-code" {
 				args = append(args, "--allow-subscription") // answered yes past the caveat
+			}
+			if config.IsMistral5Model(answers["model"]) {
+				args = append(args, "--allow-preview") // the historical yes and its exact scope were recorded above
 			}
 			out := subcommand(ctx, args...)
 			if out.Err != nil {
@@ -1758,6 +1834,7 @@ func (s *setupEnv) execute(ctx context.Context, res setupResult, interactive boo
 		rec.Undo = s.saved.Undo // undo reverses every setup since the last undo
 		rec.ConfigSHA = s.saved.ConfigSHA
 		rec.PreserveUnknown(s.saved)
+		rec.PreviewConsents = maps.Clone(s.saved.PreviewConsents)
 		if s.saved.LLMKey != nil {
 			confirmed := *s.saved.LLMKey
 			rec.LLMKey = &confirmed
@@ -1773,6 +1850,74 @@ func (s *setupEnv) execute(ctx context.Context, res setupResult, interactive boo
 		}
 	}
 	rec.Answers = answers
+	remote := s.cfg != nil && s.cfg.Server.Mode == "remote"
+	nextCfg := config.Config{}
+	if !remote {
+		parsed, err := config.Parse(setupConfig(answers), s.dirs.ConfigFile(), s.dirs, s.home)
+		if err != nil {
+			return res, blocked(err)
+		}
+		nextCfg = parsed
+	}
+	var nextConsent *consentpkg.Record
+	transition := false
+	if config.IsMistral5Model(answers["model"]) {
+		if answers["ack_preview"] != "yes" {
+			return res, &output.Error{Code: output.NeedsUser, Questions: []setup.Question{setup.PreviewQuestion(remote)},
+				Resume: "backsight setup --answer ack_preview=yes", Message: "Mistral Public Preview needs acknowledgment before anything changes: nothing was changed"}
+		}
+		scopeCfg := nextCfg
+		if remote {
+			nativeProvider, nativeModel, nativeBase := setup.NormalizeProvider(answers["provider"], answers["model"], answers["base_url"])
+			if base, ok := answers["base_url"]; ok && base == "" || remote {
+				nativeBase = ""
+			}
+			scopeCfg = config.Config{Server: config.Server{Mode: "remote"}, LLM: config.LLM{Provider: nativeProvider, Model: nativeModel, BaseURL: nativeBase}}
+		}
+		if rec.Steps == nil {
+			rec.Steps = []setup.Step{}
+		}
+		scope, err := confirmPreviewScope(s.dirs, "setup", scopeCfg, rec, s.consentHostID, s.consentEpoch)
+		if err != nil {
+			return res, blocked(err)
+		}
+		nextConsent, transition = &scope, true
+	} else if !remote {
+		st, err := state.Load(s.dirs.StateFile())
+		if err != nil {
+			return res, blocked(err)
+		}
+		transition = st.Consent != nil || st.ServerLLM != nil && config.IsMistral5Model(st.ServerLLM.Model) || s.cfg != nil && config.IsMistral5Model(s.cfg.LLM.Model)
+	}
+	if transition && !remote {
+		previousCfg := nextCfg
+		if s.cfg != nil {
+			previousCfg = *s.cfg
+		} else if current, err := config.Load(s.dirs.ConfigFile(), s.dirs, s.home); err == nil {
+			previousCfg = current
+		}
+		st, err := state.Load(s.dirs.StateFile())
+		if err != nil {
+			return res, blocked(err)
+		}
+		sec, err := config.LoadSecrets(s.dirs.SecretsFile())
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return res, blocked(err)
+		}
+		_, configErr := os.Stat(s.dirs.ConfigFile())
+		// A provider key still to enter or confirm stops the steps below
+		// (exit 10) before the server changes: no journal until it is ready.
+		if consentRotationNeeded(previousCfg, nextCfg, st, nextConsent) && sec.APIKey != "" && configErr == nil && serverDeployed(nextCfg) && providerKeyReady(nextCfg, sec, rec) {
+			_, id, err := beginConsentRotation(s.dirs, previousCfg, nextCfg, nextConsent)
+			if err != nil {
+				return res, blocked(err)
+			}
+			rec.ConsentRotationID = id
+			if err := rec.Save(s.dirs.SetupFile()); err != nil {
+				return res, blocked(err)
+			}
+		}
+	}
 	res.Run = rec.Run
 	restart := false
 	steps := s.steps(answers, interactive, &restart)

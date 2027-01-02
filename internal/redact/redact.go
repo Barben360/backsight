@@ -132,7 +132,7 @@ var rules = slices.Concat([]rule{
 	// A backsight connection token: it carries the API key. First, and with
 	// no \b: glued to a word or after an escaped newline (\n) it must still
 	// be masked whole, before a broader rule takes a part of it.
-	{kind: "backsight_token", re: regexp.MustCompile(`bst1\.[A-Za-z0-9_-]{40,}`)},
+	{kind: "backsight_token", re: regexp.MustCompile(`bst[12]\.[A-Za-z0-9_-]{40,}`)},
 	// PEM and PGP armour: the whole block to its END line; without it (cut
 	// short), the key material after the header, fail-closed (pemBlocks).
 	{kind: "private_key", find: pemBlocks},

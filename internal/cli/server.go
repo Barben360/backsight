@@ -20,6 +20,7 @@ import (
 
 	"github.com/Barben360/backsight/internal/buildinfo"
 	"github.com/Barben360/backsight/internal/config"
+	consentpkg "github.com/Barben360/backsight/internal/consent"
 	"github.com/Barben360/backsight/internal/fsutil"
 	"github.com/Barben360/backsight/internal/hindsight"
 	"github.com/Barben360/backsight/internal/output"
@@ -216,6 +217,7 @@ type step struct {
 
 type installResult struct {
 	Steps    []step   `json:"steps"`
+	Declined bool     `json:"declined,omitempty"`
 	Warnings []string `json:"warnings,omitempty"`
 	URL      string   `json:"url,omitempty"`
 	UI       string   `json:"ui,omitempty"`
@@ -360,8 +362,24 @@ func conflicts(cmd *cobra.Command, cfg config.Config, f installFlags) []string {
 	return out
 }
 
+// directInstallResume preserves the selected native scope when the Preview
+// acknowledgment is the missing answer; following it cannot install a different
+// model merely because a preset default changed.
+func directInstallResume(f installFlags) string {
+	parts := []string{"backsight", "server", "install", "--api-port", strconv.Itoa(f.apiPort), "--ui-port", strconv.Itoa(f.uiPort)}
+	for _, flag := range []struct {
+		name, value string
+		set         bool
+	}{{"provider", f.provider, f.provider != ""}, {"model", f.model, f.modelSet || f.model != ""}, {"base-url", f.base, f.baseSet || f.base != ""}, {"project", f.project, f.project != ""}} {
+		if flag.set {
+			parts = append(parts, "--"+flag.name, resumeWord(flag.value))
+		}
+	}
+	return strings.Join(append(parts, "--answer", "ack_preview=yes"), " ")
+}
+
 // sshFlags are server install's flags for another machine: without
-// --ssh they mean nothing.
+// --ssh they mean nothing. Direct install accepts only answer ack_preview.
 var sshFlags = []string{"private", "source", "llm-key-from-env", "llm-key-from-file", "answer", "non-interactive", "config-dir", "codex-home", "vibe-home"}
 
 func newServerInstallCmd(e *env) *cobra.Command {
@@ -396,8 +414,20 @@ func newServerInstallCmd(e *env) *cobra.Command {
 				return e.report("server install", res, func() string { return sshInstallText(termstyle.StyleOf(e.stdout), res) }, err)
 			}
 			for _, fl := range sshFlags {
-				if cmd.Flags().Changed(fl) {
+				if fl != "answer" && cmd.Flags().Changed(fl) {
 					return &output.Error{Code: output.Usage, Message: "--" + fl + " goes with --ssh user@host (it installs the server on another machine) or --print-commands"}
+				}
+			}
+			directAnswers, err := parseAnswers(sf.answers, "")
+			if err != nil {
+				return err
+			}
+			for k, v := range directAnswers {
+				if k != "ack_preview" {
+					return &output.Error{Code: output.Usage, Message: "--answer " + k + " goes with --ssh user@host or --print-commands; direct install takes only ack_preview"}
+				}
+				if v != "yes" && v != "no" {
+					return &output.Error{Code: output.Usage, Message: "answer ack_preview=" + v + ": want yes or no"}
 				}
 			}
 			d, home, err := machine()
@@ -411,6 +441,125 @@ func newServerInstallCmd(e *env) *cobra.Command {
 				res.Steps = append(res.Steps, st)
 				if !e.json {
 					fmt.Fprint(e.stdout, stepLine(termstyle.StyleOf(e.stdout), st))
+				}
+			}
+
+			// The Preview acknowledgment precedes every home write. Read the
+			// existing config, or parse the would-be config in a temporary
+			// directory, so a refusal leaves no config, secrets or state behind.
+			previewCfg, loadErr := config.Load(d.ConfigFile(), d, home)
+			switch {
+			case loadErr == nil:
+				if c := conflicts(cmd, previewCfg, f); len(c) > 0 {
+					return &output.Error{Code: output.Usage, Message: "config " + d.ConfigFile() + " already exists and differs: " + strings.Join(c, "; ")}
+				}
+			case errors.Is(loadErr, fs.ErrNotExist):
+				if previewCfg, loadErr = configFromFlags(f, d, home); loadErr != nil {
+					return loadErr
+				}
+			default:
+				return blocked(loadErr)
+			}
+			if err := requireLocal(previewCfg, "server install"); err != nil {
+				return err
+			}
+			existingSecrets, secretErr := config.LoadSecrets(d.SecretsFile())
+			if secretErr != nil && !errors.Is(secretErr, fs.ErrNotExist) {
+				return blocked(secretErr)
+			}
+			if existingSecrets.PendingConsentRotation != nil {
+				if f.plan {
+					return pendingConsentError(existingSecrets.PendingConsentRotation)
+				}
+				recovered, recoveryErr := recoverPendingCommand(cmd.Context(), d, home, "backsight server install")
+				if recoveryErr != nil {
+					return recoveryErr
+				}
+				if recovered {
+					return &output.Error{Code: output.RolledBack, Resume: "backsight server install",
+						Message: consentRecovered(d, home, "; install changed nothing else")}
+				}
+			}
+			var installConsent *consentpkg.Record
+			if config.IsMistral5Model(previewCfg.LLM.Model) {
+				rec, err := setup.Load(d.SetupFile())
+				if err != nil {
+					return blocked(err)
+				}
+				st, err := state.Load(d.StateFile())
+				if err != nil {
+					return blocked(err)
+				}
+				_, confirmed, currentScope, hostID, err := previewScopeForState(previewCfg, rec, &st)
+				if err != nil {
+					return blocked(err)
+				}
+				if confirmed && currentScope != nil {
+					scope := *currentScope
+					scope.Acknowledged = true
+					installConsent = &scope
+				}
+				answer, answered := directAnswers["ack_preview"]
+				ack := setup.PreviewQuestion(false)
+				if answered && answer == "no" {
+					res.Declined = true
+					add("ack_preview", "skipped", "declined; nothing changed")
+					return e.emit("server install", res, func() string { return installSummary(termstyle.StyleOf(e.stdout), res) })
+				}
+				accept := func() error {
+					scope, err := confirmPreviewScope(d, "server install", previewCfg, rec, hostID, "")
+					if err == nil {
+						installConsent = &scope
+					}
+					return err
+				}
+				interactive := !e.json && stdinIsTerminal() && stdoutIsTerminal()
+				switch {
+				case f.plan:
+					detail := "ask: " + ack.Prompt
+					if confirmed && !answered || answered && answer == "yes" {
+						detail = "the selected Preview scope is acknowledged; plan mode writes nothing"
+					}
+					add("ack_preview", "planned", detail)
+				case confirmed && !answered:
+					add("ack_preview", "skipped", "the same Preview scope is already acknowledged")
+				case answered:
+					if err := accept(); err != nil {
+						return blocked(err)
+					}
+					add("ack_preview", "done", "Public Preview terms accepted for this scope")
+				case interactive:
+					fmt.Fprintf(e.stdout, "\n%s\n", ack.Prompt)
+					if !confirm(e, "Accept? [y/N] ") {
+						res.Declined = true
+						add("ack_preview", "skipped", "declined; nothing changed")
+						return e.emit("server install", res, func() string { return installSummary(termstyle.StyleOf(e.stdout), res) })
+					}
+					if err := accept(); err != nil {
+						return blocked(err)
+					}
+					add("ack_preview", "done", "Public Preview terms accepted for this scope")
+				default:
+					return &output.Error{Code: output.NeedsUser, Questions: []setup.Question{ack}, Resume: directInstallResume(f),
+						Message: "Mistral Public Preview needs acknowledgment before anything changes: nothing was changed; rerun with --answer ack_preview=yes"}
+				}
+			}
+			if !f.plan && existingSecrets.APIKey != "" && config.RequiredSecrets(previewCfg)["llm_api_key"] {
+				if existingSecrets.LLMAPIKey == "" {
+					return needSecrets([]string{"llm_api_key"}, "backsight server install")
+				}
+				rec, err := setup.Load(d.SetupFile())
+				if err != nil {
+					return blocked(err)
+				}
+				answerID, _ := setup.IdentityForConfig(previewCfg.LLM)
+				if rec != nil && rec.LLMKey != nil && !rec.LLMKeyConfirmed(answerID, previewCfg.LLM.BaseURL) {
+					return needLLMKeyConfirmation("backsight server install")
+				}
+			}
+			if !f.plan {
+				if err := rotateDirectInstallConsent(cmd.Context(), d, home, previewCfg, installConsent); err != nil {
+					return err
 				}
 			}
 
@@ -630,6 +779,9 @@ func newServerInstallCmd(e *env) *cobra.Command {
 					}
 				}
 			}
+			if err := finalizeInstallConsent(d, cfg, sec); err != nil {
+				return fail(err)
+			}
 			add("provider", "done", fmt.Sprintf("%s/%s extracted %d English fact(s)", cfg.LLM.DisplayProvider(), cfg.LLM.Model, pr.Facts))
 			res.URL, res.Version = cfg.Server.URL, v.APIVersion
 			if !res.native {
@@ -650,7 +802,7 @@ func newServerInstallCmd(e *env) *cobra.Command {
 	cmd.Flags().StringVar(&sf.source, "source", "", "with --ssh: read the release from this local release directory")
 	cmd.Flags().StringVar(&sf.keyEnv, "llm-key-from-env", "", "with --ssh: read the host's LLM API key from this environment variable")
 	cmd.Flags().StringVar(&sf.keyFile, "llm-key-from-file", "", "with --ssh: read the host's LLM API key from the first line of this file")
-	cmd.Flags().StringArrayVar(&sf.answers, "answer", nil, "with --ssh: consent=yes to go ahead without a terminal; with --ssh or --print-commands: setup's answers for the host or this PC (id=value, repeatable)")
+	cmd.Flags().StringArrayVar(&sf.answers, "answer", nil, "direct install: ack_preview=yes for Mistral Public Preview; with --ssh: consent=yes and setup answers; with --ssh or --print-commands: answers for the host or this PC (id=value, repeatable)")
 	cmd.Flags().BoolVar(&sf.nonInteractive, "non-interactive", false, "with --ssh: never prompt: exit 10 when the consent, the key or another answer is missing")
 	cmd.Flags().StringVar(&sf.configDir, "config-dir", "", "with --ssh: this PC's Claude Code directory (default: $CLAUDE_CONFIG_DIR, else ~/.claude)")
 	cmd.Flags().StringVar(&sf.codexHome, "codex-home", "", "with --ssh: this PC's Codex home (default: $CODEX_HOME, else ~/.codex)")
@@ -703,7 +855,7 @@ func adoptKept(s *config.Secrets, kept map[string]string) []string {
 }
 
 func newServerStartCmd(e *env) *cobra.Command {
-	var plan bool
+	var plan, allowPreview bool
 	cmd := &cobra.Command{
 		Use:   "start",
 		Short: "Render if needed and start the local server",
@@ -716,8 +868,26 @@ func newServerStartCmd(e *env) *cobra.Command {
 			if err := requireLocal(cfg, "server start"); err != nil {
 				return err
 			}
-			d, _, err := machine()
+			d, home, err := machine()
 			if err != nil {
+				return err
+			}
+			if sec.PendingConsentRotation != nil {
+				if plan {
+					return pendingConsentError(sec.PendingConsentRotation)
+				}
+				recovered, recoveryErr := recoverPendingCommand(cmd.Context(), d, home, "backsight server start")
+				if recoveryErr != nil {
+					return recoveryErr
+				}
+				if recovered {
+					res := map[string]any{"project": cfg.Server.Project, "recovered": true}
+					return e.emit("server start", res, func() string {
+						return "recovered the previous key, LLM configuration and consent record; the server is healthy on them again\n"
+					})
+				}
+			}
+			if err := requireConsentState(d, cfg, sec); err != nil {
 				return err
 			}
 			// A restore that wrote its epoch but did not start the server
@@ -728,6 +898,19 @@ func newServerStartCmd(e *env) *cobra.Command {
 			m, _ := state.ReadRestoreMarker(d)
 			purgeStep := m != nil && m.Step == state.PurgeStep
 			keyStep := m != nil && (m.Step == state.KeyStep || purgeStep)
+			// Finishing a restore's purge is a new manual invocation: it never
+			// inherits the earlier restore's Preview allowance. Check before
+			// rendering, and again under the locks after the marker is read.
+			checkPreviewResume := func() error {
+				if plan || !purgeStep {
+					return nil
+				}
+				_, err := requirePreviewBulk(d, cfg, allowPreview, "backsight server start")
+				return err
+			}
+			if err := checkPreviewResume(); err != nil {
+				return err
+			}
 			// The marker's image counts only when it is the one the server's
 			// files deploy (what restore or its rollback rendered last);
 			// anything else goes through the pin guard (issue 285 review
@@ -761,6 +944,15 @@ func newServerStartCmd(e *env) *cobra.Command {
 				return err
 			}
 			defer unlock()
+			if cfg, sec, err = loadServerConfig(); err != nil {
+				return err
+			}
+			if err := requireConsentState(d, cfg, sec); err != nil {
+				return err
+			}
+			if files, err = renderOn(rt, sec, "backsight server start"); err != nil {
+				return err
+			}
 			if err := ownProject(cmd.Context(), rt); err != nil {
 				return err
 			}
@@ -784,6 +976,9 @@ func newServerStartCmd(e *env) *cobra.Command {
 				purgeStep, keyStep = m.Step == state.PurgeStep, true
 			}
 			if purgeStep {
+				if err := checkPreviewResume(); err != nil {
+					return err
+				}
 				note, err := resumePurge(cmd.Context(), e, cfg, sec, rt, d, *m)
 				if err != nil {
 					return err
@@ -823,6 +1018,7 @@ func newServerStartCmd(e *env) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&plan, "plan", false, "show what would be rendered and started without doing it")
+	cmd.Flags().BoolVar(&allowPreview, "allow-preview", false, "accept finishing a restore's purge step on the current acknowledged Mistral Public Preview scope")
 	return cmd
 }
 
@@ -1014,10 +1210,18 @@ func pinGuard(cfg config.Config, rt server.Runtime) error {
 	return &output.Error{Code: output.Blocked, Message: msg + ": nothing was changed"}
 }
 
-// renderOn renders the server's files for rt and the version it deploys;
-// missing secrets become a needs_user error telling the user what to run
-// and which command resumes.
+// renderOn refuses every render while a consent rotation journal exists.
+// Only the rotation transaction itself uses renderOnRotation below.
 func renderOn(rt server.Runtime, sec config.Secrets, resume string) (server.Files, error) {
+	if sec.PendingConsentRotation != nil {
+		return server.Files{}, pendingConsentError(sec.PendingConsentRotation)
+	}
+	return renderOnRotation(rt, sec, resume)
+}
+
+// renderOnRotation renders for the journaled rotation or its recovery. Missing
+// secrets become a needs_user error telling the user what to run and resume.
+func renderOnRotation(rt server.Runtime, sec config.Secrets, resume string) (server.Files, error) {
 	host, _ := os.Hostname()
 	f, err := rt.Render(sec, host)
 	var missing *server.MissingSecretsError
@@ -1085,6 +1289,13 @@ func newServerRenderCmd(e *env) *cobra.Command {
 			if err := requireLocal(cfg, "server render"); err != nil {
 				return err
 			}
+			d, _, err := machine()
+			if err != nil {
+				return err
+			}
+			if err := requireConsentState(d, cfg, sec); err != nil {
+				return err
+			}
 			rt := runtimeFor(cfg)
 			if err := pinGuard(cfg, rt); err != nil {
 				return err
@@ -1100,15 +1311,24 @@ func newServerRenderCmd(e *env) *cobra.Command {
 			if plan {
 				res.Changes, err = rt.Diff(f)
 			} else {
-				d, _, merr := machine()
-				if merr != nil {
-					return merr
-				}
 				unlock, lerr := serverLock(d, "server render")
 				if lerr != nil {
 					return lerr
 				}
 				defer unlock()
+				if cfg, sec, err = loadServerConfig(); err != nil {
+					return err
+				}
+				if err := requireConsentState(d, cfg, sec); err != nil {
+					return err
+				}
+				rt = runtimeFor(cfg)
+				if err := pinGuard(cfg, rt); err != nil {
+					return err
+				}
+				if f, err = renderOn(rt, sec, "backsight server render"); err != nil {
+					return err
+				}
 				res.Changes, err = rt.Write(f)
 			}
 			if err != nil {
@@ -1292,7 +1512,21 @@ func jsonEscaped(sec config.Secrets) config.Secrets {
 		b, _ := json.Marshal(v)
 		return strings.TrimSuffix(strings.TrimPrefix(string(b), `"`), `"`)
 	}
-	return config.Secrets{APIKey: esc(sec.APIKey), UIKey: esc(sec.UIKey), DBPassword: esc(sec.DBPassword), LLMAPIKey: esc(sec.LLMAPIKey), BackupIdentity: esc(sec.BackupIdentity)}
+	out := config.Secrets{APIKey: esc(sec.APIKey), UIKey: esc(sec.UIKey), DBPassword: esc(sec.DBPassword), LLMAPIKey: esc(sec.LLMAPIKey), BackupIdentity: esc(sec.BackupIdentity)}
+	if sec.PendingConsentRotation != nil {
+		pending := *sec.PendingConsentRotation
+		if pending.PreviousConsent != nil {
+			record := *pending.PreviousConsent
+			pending.PreviousConsent = &record
+		}
+		if pending.NextConsent != nil {
+			record := *pending.NextConsent
+			pending.NextConsent = &record
+		}
+		pending.PreviousAPIKey = esc(pending.PreviousAPIKey)
+		out.PendingConsentRotation = &pending
+	}
+	return out
 }
 
 func installWarnings(cfg config.Config) []string {

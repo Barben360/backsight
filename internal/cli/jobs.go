@@ -289,21 +289,30 @@ func newJobsTickCmd(e *env) *cobra.Command {
 			if n, err := dropSettled(d); err == nil && n > 0 {
 				res.Backfill = fmt.Sprintf("%d queued session(s) had nothing left to send", n)
 			}
-			if st, err := state.Load(d.StateFile()); err == nil && st.Backfill != nil && len(st.Backfill.Sessions) > 0 && st.Backfill.Paused == "" && f.Hold == "" &&
-				(cfg.LLM.Provider != "claude-code" || st.Backfill.AllowSubscription) {
-				prices := retain.PricesForLLM(cfg.LLM)
-				if release, err := acquireBackfill(d); err != nil {
-					res.Backfill = "skipped: another backfill is running"
-				} else {
-					br, berr := runBackfill(cmd.Context(), f, d, cfg, prices, true, nil)
-					release()
-					res.Backfill = fmt.Sprintf("%d/%d", br.Done, br.Total)
-					if berr != nil {
-						res.Backfill += " paused: " + br.Paused
+			if st, err := state.Load(d.StateFile()); err == nil && st.Backfill != nil && len(st.Backfill.Sessions) > 0 && st.Backfill.Paused == "" && (f.Hold == "" || config.IsMistral5Model(cfg.LLM.Model)) {
+				hold := previewQueueHold(d, cfg, st.Backfill.PreviewConsent, "backfill", "backsight retain backfill")
+				switch {
+				case hold != "":
+					res.Backfill = hold
+				case f.Hold != "":
+					// Another reconcile hold keeps the queue untouched.
+				case cfg.LLM.Provider == "claude-code" && !st.Backfill.AllowSubscription:
+					// The subscription lane stays closed as before.
+				default:
+					prices := retain.PricesForLLM(cfg.LLM)
+					if release, err := acquireBackfill(d); err != nil {
+						res.Backfill = "skipped: another backfill is running"
+					} else {
+						br, berr := runBackfill(cmd.Context(), f, d, cfg, prices, true, nil)
+						release()
+						res.Backfill = fmt.Sprintf("%d/%d", br.Done, br.Total)
+						if berr != nil {
+							res.Backfill += " paused: " + br.Paused
+						}
 					}
 				}
 			}
-			if f.Hold == "" && otherServer(d, cfg) == nil {
+			if (f.Hold == "" || config.IsMistral5Model(cfg.LLM.Model)) && otherServer(d, cfg) == nil {
 				ir, ierr := filesImportInTick(cmd.Context(), f, d, cfg, tw)
 				res.Import, res.importSent = ir.String(), ir.Sent
 				if ierr != nil {

@@ -2432,6 +2432,9 @@ func TestSetupConfigNormalizesProviderAnswers(t *testing.T) {
 			if strings.Contains(string(raw), `provider = "mistral"`) {
 				t.Fatalf("the setup alias leaked into native config:\n%s", raw)
 			}
+			if strings.Contains(string(raw), "reasoning_effort") {
+				t.Fatalf("empty reasoning effort was written:\n%s", raw)
+			}
 			d := paths.Dirs{Data: t.TempDir(), Config: t.TempDir(), State: t.TempDir()}
 			cfg, err := config.Parse(raw, "config.toml", d, "/home/u")
 			if err != nil {
@@ -2453,7 +2456,7 @@ func TestSetupAdoptsMistralNativeConfig(t *testing.T) {
 	if err := os.WriteFile(cfg, raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	code, out, errOut := run(t, "setup", "--answer", "provider=mistral", "--answer", "consent=yes", "--non-interactive", "--json")
+	code, out, errOut := run(t, "setup", "--answer", "provider=mistral", "--answer", "model=mistral-small-2603", "--answer", "consent=yes", "--non-interactive", "--json")
 	if code != output.OK {
 		t.Fatalf("exit %d\n%s%s", code, out, errOut)
 	}
@@ -2472,10 +2475,98 @@ func TestSetupAdoptsMistralNativeConfig(t *testing.T) {
 	}
 }
 
+func TestSetupPreviewConsentRecordsResumesAndRotatesEpoch(t *testing.T) {
+	home, _ := setupMachine(t)
+	withLLMKey(t, home)
+	code, out, errOut := run(t, "setup", "--answer", "provider=mistral", "--answer", "model=mistral-small-2603", "--answer", "consent=yes", "--non-interactive", "--json")
+	if code != output.OK {
+		t.Fatalf("initial Small 4 setup: exit %d\n%s%s", code, out, errOut)
+	}
+	configPath := pathsOf(home).ConfigFile()
+	editModel := func(from, to string) {
+		t.Helper()
+		raw, err := os.ReadFile(configPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		edited := strings.Replace(string(raw), `model = "`+from+`"`, `model = "`+to+`"`, 1)
+		if edited == string(raw) {
+			t.Fatalf("config has no %s:\n%s", from, raw)
+		}
+		if err := os.WriteFile(configPath, []byte(edited), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	readScope := func(wantModel string) (epoch, hostID string) {
+		t.Helper()
+		rec, err := setup.Load(pathsOf(home).SetupFile())
+		if err != nil || rec == nil {
+			t.Fatalf("setup record: %+v, %v", rec, err)
+		}
+		st, err := state.Load(pathsOf(home).StateFile())
+		if err != nil || st.ConsentHostID == "" {
+			t.Fatalf("host state: %+v, %v", st, err)
+		}
+		scope, ok := rec.PreviewConsents[st.ConsentHostID]
+		if !ok || !scope.Acknowledged || scope.Provider != "openai" || scope.Model != wantModel || scope.EndpointHost != "api.mistral.ai" || scope.HostID != st.ConsentHostID {
+			t.Fatalf("Preview scope for %s: %+v, host %q", wantModel, scope, st.ConsentHostID)
+		}
+		return scope.ConsentEpoch, st.ConsentHostID
+	}
+
+	editModel("mistral-small-2603", "mistral-5-flash")
+	code, out, errOut = run(t, "setup", "--answer", "ack_preview=yes", "--answer", "consent=yes", "--non-interactive", "--json")
+	if code != output.OK {
+		t.Fatalf("acknowledged Flash setup: exit %d\n%s%s", code, out, errOut)
+	}
+	flashEpoch, hostID := readScope("mistral-5-flash")
+	if len(flashEpoch) != 32 {
+		t.Fatalf("Flash epoch is not 128-bit hex: %q", flashEpoch)
+	}
+
+	code, out, errOut = run(t, "setup", "--answer", "consent=yes", "--non-interactive", "--json")
+	if code != output.OK {
+		t.Fatalf("same-scope resume asked again: exit %d\n%s%s", code, out, errOut)
+	}
+	if epoch, _ := readScope("mistral-5-flash"); epoch != flashEpoch {
+		t.Errorf("same-scope resume changed the epoch: %q -> %q", flashEpoch, epoch)
+	}
+
+	editModel("mistral-5-flash", "mistral-5-nano")
+	recordPath := pathsOf(home).SetupFile()
+	before, err := os.ReadFile(recordPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut = run(t, "setup", "--answer", "consent=yes", "--non-interactive", "--json")
+	if code != output.NeedsUser || !strings.Contains(out, "ack_preview") {
+		t.Fatalf("model change did not require fresh acknowledgment: exit %d\n%s%s", code, out, errOut)
+	}
+	after, err := os.ReadFile(recordPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(before) {
+		t.Error("the refused model change wrote the setup record")
+	}
+
+	code, out, errOut = run(t, "setup", "--answer", "ack_preview=yes", "--answer", "consent=yes", "--non-interactive", "--json")
+	if code != output.OK {
+		t.Fatalf("acknowledged Nano setup: exit %d\n%s%s", code, out, errOut)
+	}
+	nanoEpoch, nanoHost := readScope("mistral-5-nano")
+	if nanoHost != hostID {
+		t.Errorf("model change replaced the stable host id: %q -> %q", hostID, nanoHost)
+	}
+	if nanoEpoch == flashEpoch || len(nanoEpoch) != 32 {
+		t.Errorf("model change did not rotate the epoch: %q -> %q", flashEpoch, nanoEpoch)
+	}
+}
+
 func TestSetupKeepsMistralIdentityAfterAModelOnlyEdit(t *testing.T) {
 	home, _ := setupMachine(t)
 	withLLMKey(t, home)
-	code, out, errOut := run(t, "setup", "--answer", "provider=mistral", "--answer", "consent=yes", "--non-interactive", "--json")
+	code, out, errOut := run(t, "setup", "--answer", "provider=mistral", "--answer", "model=mistral-small-2603", "--answer", "consent=yes", "--non-interactive", "--json")
 	if code != output.OK {
 		t.Fatalf("initial setup: exit %d\n%s%s", code, out, errOut)
 	}
@@ -2489,7 +2580,7 @@ func TestSetupKeepsMistralIdentityAfterAModelOnlyEdit(t *testing.T) {
 		t.Fatal(err)
 	}
 	atATerminal(t, "\n\nn\n")
-	code, out, errOut = run(t, "setup", "--reconfigure")
+	code, out, errOut = run(t, "setup", "--reconfigure", "--answer", "ack_preview=yes")
 	if code != output.OK || !strings.Contains(out, "provider=mistral") || !strings.Contains(out, "model=mistral-5-nano") {
 		t.Errorf("reconfigure lost the Mistral identity: exit %d\n%s%s", code, out, errOut)
 	}
@@ -2520,7 +2611,7 @@ func TestSetupStopsAndRecoversForChangedLLMKeyScope(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, out, errOut := run(t, "setup", "--answer", "provider=mistral", "--answer", "consent=yes", "--non-interactive", "--json")
+	code, out, errOut := run(t, "setup", "--answer", "provider=mistral", "--answer", "model=mistral-small-2603", "--answer", "consent=yes", "--non-interactive", "--json")
 	if code != output.NeedsUser || !strings.Contains(out+errOut, "backsight secret set llm_api_key") {
 		t.Fatalf("changed scope was not refused: exit %d\n%s%s", code, out, errOut)
 	}

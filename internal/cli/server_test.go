@@ -1119,6 +1119,125 @@ func TestServerInstallFromScratch(t *testing.T) {
 	}
 }
 
+func TestServerInstallPreviewAckPrecedesEveryHomeWrite(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		answer       string
+		wantCode     int
+		wantDeclined bool
+	}{
+		{name: "missing", wantCode: output.NeedsUser},
+		{name: "refused", answer: "no", wantCode: output.OK, wantDeclined: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := isolate(t)
+			f := withCompose(t)
+			args := []string{"server", "install", "--provider", "mistral", "--model", "mistral-5-flash", "--json"}
+			if tc.answer != "" {
+				args = append(args, "--answer", "ack_preview="+tc.answer)
+			}
+			code, out, errOut := run(t, args...)
+			var env struct {
+				Error *output.Error `json:"error"`
+				Data  struct {
+					Declined bool `json:"declined"`
+				} `json:"data"`
+			}
+			if err := json.Unmarshal([]byte(out), &env); err != nil {
+				t.Fatalf("envelope: %v\n%s%s", err, out, errOut)
+			}
+			if code != tc.wantCode {
+				t.Fatalf("exit %d, want %d\n%s%s", code, tc.wantCode, out, errOut)
+			}
+			if tc.wantCode == output.NeedsUser && (env.Error == nil || !strings.Contains(out, "ack_preview")) {
+				t.Errorf("missing acknowledgment error: %+v\n%s", env.Error, out)
+			}
+			if tc.wantDeclined && !env.Data.Declined {
+				t.Errorf("refusal was not declined: %+v", env.Data)
+			}
+			for name, path := range map[string]string{"config": pathsOf(home).ConfigFile(), "secrets": pathsOf(home).SecretsFile(), "state": pathsOf(home).StateFile(), "setup record": pathsOf(home).SetupFile()} {
+				if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("%s was written before acknowledgment: %s", name, path)
+				}
+			}
+			if len(f.calls) != 0 {
+				t.Errorf("compose ran before acknowledgment: %v", f.calls)
+			}
+		})
+	}
+}
+
+func TestServerInstallPreviewAckRecordsAndResumesTheExactScope(t *testing.T) {
+	home := isolate(t)
+	f := withCompose(t)
+	args := []string{"server", "install", "--provider", "mistral", "--model", "mistral-5-flash", "--json"}
+	code, out, errOut := run(t, append(args, "--answer", "ack_preview=yes")...)
+	if code != output.NeedsUser || !strings.Contains(out, "llm_api_key") || strings.Contains(out, "ack_preview") {
+		t.Fatalf("accepted install did not reach the existing key gate: exit %d\n%s%s", code, out, errOut)
+	}
+	rec, err := setup.Load(pathsOf(home).SetupFile())
+	if err != nil || rec == nil {
+		t.Fatalf("setup record: %+v, %v", rec, err)
+	}
+	st, err := state.Load(pathsOf(home).StateFile())
+	if err != nil || st.ConsentHostID == "" {
+		t.Fatalf("host state: %+v, %v", st, err)
+	}
+	scope, ok := rec.PreviewConsents[st.ConsentHostID]
+	if !ok || !scope.Acknowledged || scope.HostID != st.ConsentHostID || scope.Provider != "openai" || scope.Model != "mistral-5-flash" ||
+		scope.EndpointHost != "api.mistral.ai" || scope.TermsVersion != "2027-01-01" || scope.Kind != "mistral-public-preview" || len(scope.ConsentEpoch) != 32 {
+		t.Fatalf("recorded Preview scope: %+v, host %q", scope, st.ConsentHostID)
+	}
+	if len(f.calls) != 0 {
+		t.Fatalf("the missing-key stop ran compose: %v", f.calls)
+	}
+
+	code, out, errOut = run(t, args...)
+	if code != output.NeedsUser || !strings.Contains(out, "llm_api_key") || strings.Contains(out, "ack_preview") {
+		t.Errorf("the same scope asked again instead of reaching the key gate: exit %d\n%s%s", code, out, errOut)
+	}
+}
+
+func TestServerInstallPreviewAckInteractive(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		input     string
+		wantCode  int
+		wantScope bool
+	}{
+		{name: "decline", input: "n\n", wantCode: output.OK},
+		{name: "accept", input: "y\n", wantCode: output.NeedsUser, wantScope: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := isolate(t)
+			f := withCompose(t)
+			atATerminal(t, tc.input)
+			code, out, errOut := run(t, "server", "install", "--provider", "mistral", "--model", "mistral-5-flash")
+			if code != tc.wantCode || !strings.Contains(out, "Public Preview") {
+				t.Fatalf("exit %d, want %d\n%s%s", code, tc.wantCode, out, errOut)
+			}
+			if !tc.wantScope {
+				if !strings.Contains(out, "nothing changed") {
+					t.Errorf("decline did not say nothing changed: %s", out)
+				}
+				for _, path := range []string{pathsOf(home).ConfigFile(), pathsOf(home).SecretsFile(), pathsOf(home).StateFile(), pathsOf(home).SetupFile()} {
+					if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+						t.Errorf("decline wrote %s", path)
+					}
+				}
+			} else {
+				rec, err := setup.Load(pathsOf(home).SetupFile())
+				if err != nil || rec == nil || len(rec.PreviewConsents) != 1 {
+					t.Errorf("accepted prompt recorded no scope: %+v, %v", rec, err)
+				}
+			}
+			if len(f.calls) != 0 {
+				t.Errorf("compose ran before the missing-key stop: %v", f.calls)
+			}
+		})
+	}
+}
+
 func TestServerInstallStopsForTheLLMKey(t *testing.T) {
 	home := isolate(t)
 	f := withCompose(t)
@@ -1568,7 +1687,7 @@ func TestServerInstallConfigNormalizesProviderPresets(t *testing.T) {
 		wantModel    string
 		wantBaseURL  string
 	}{
-		{name: "Mistral defaults", flags: installFlags{provider: "mistral"}, wantProvider: "openai", wantModel: "mistral-small-2603", wantBaseURL: "https://api.mistral.ai/v1"},
+		{name: "Mistral defaults", flags: installFlags{provider: "mistral"}, wantProvider: "openai", wantModel: "mistral-5-flash", wantBaseURL: "https://api.mistral.ai/v1"},
 		{name: "Mistral explicit overrides", flags: installFlags{provider: "mistral", model: "mistral-large", base: "https://mistral.example.test/v1", modelSet: true, baseSet: true}, wantProvider: "openai", wantModel: "mistral-large", wantBaseURL: "https://mistral.example.test/v1"},
 		{name: "OpenAI preset defaults", flags: installFlags{provider: "openai"}, wantProvider: "openai", wantModel: "gpt-6-luna"},
 		{name: "custom OpenAI endpoint", flags: installFlags{provider: "openai", model: "house-model", base: "https://llm.example.test/v1", modelSet: true, baseSet: true}, wantProvider: "openai", wantModel: "house-model", wantBaseURL: "https://llm.example.test/v1"},
@@ -1581,6 +1700,9 @@ func TestServerInstallConfigNormalizesProviderPresets(t *testing.T) {
 			raw := initialConfig(tc.flags)
 			if strings.Contains(string(raw), `provider = "mistral"`) {
 				t.Fatalf("the setup alias leaked into native config:\n%s", raw)
+			}
+			if strings.Contains(string(raw), "reasoning_effort") {
+				t.Fatalf("empty reasoning effort was written:\n%s", raw)
 			}
 			d := paths.Dirs{Data: t.TempDir(), Config: t.TempDir(), State: t.TempDir()}
 			cfg, err := configFromFlags(tc.flags, d, "/home/u")
@@ -1605,8 +1727,14 @@ func TestServerInstallConflictsCompareNormalizedNativeValues(t *testing.T) {
 		want    []string
 	}{
 		{
-			name: "Mistral alias matches its native config", cfg: mistralConfig,
+			name:  "Mistral alias matches its native config",
+			cfg:   config.Config{LLM: config.LLM{Provider: "openai", Model: "mistral-5-flash", BaseURL: "https://api.mistral.ai/v1"}},
 			flags: installFlags{provider: "mistral"}, changed: map[string]string{"provider": "mistral"},
+		},
+		{
+			name: "the alias alone never moves a GA install to the Preview default", cfg: mistralConfig,
+			flags: installFlags{provider: "mistral"}, changed: map[string]string{"provider": "mistral"},
+			want: []string{"llm model"},
 		},
 		{
 			name:  "Mistral defaults do not match the OpenAI preset",

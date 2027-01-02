@@ -30,11 +30,12 @@ type importTickResult struct {
 	Left    int      `json:"left"`
 	Gone    int      `json:"gone"`
 	Paused  []string `json:"paused,omitempty"`  // sources paused at their cap
+	Held    []string `json:"held,omitempty"`    // sources whose Preview scope is not current
 	Waiting string   `json:"waiting,omitempty"` // past_sessions | busy
 }
 
 func (r importTickResult) String() string {
-	if r.Sent+r.Left+r.Gone == 0 && r.Waiting == "" && len(r.Paused) == 0 {
+	if r.Sent+r.Left+r.Gone == 0 && r.Waiting == "" && len(r.Paused) == 0 && len(r.Held) == 0 {
 		return ""
 	}
 	if r.Waiting == "past_sessions" {
@@ -46,6 +47,9 @@ func (r importTickResult) String() string {
 	}
 	if len(r.Paused) > 0 {
 		msg += ", paused at the cap: " + strings.Join(r.Paused, " ")
+	}
+	if len(r.Held) > 0 {
+		msg += ", " + strings.Join(r.Held, "; ")
 	}
 	if r.Waiting == "busy" {
 		msg += ", server busy"
@@ -132,11 +136,25 @@ func filesImportInTick(ctx context.Context, f *retain.Flusher, d paths.Dirs, cfg
 	for i := range all {
 		m := &all[i]
 		left := len(m.Unsent())
+		hold := ""
+		if left > 0 && m.Paused == "" {
+			codexHome := ""
+			if m.Preset != "" {
+				codexHome = m.Root
+			}
+			hold = previewQueueHold(d, cfg, m.PreviewConsent, "import "+m.Source, importResume(m.Preset, m.Root, codexHome))
+		}
 		switch {
 		case left == 0:
 			continue
 		case m.Paused != "":
 			r.Paused, r.Left = append(r.Paused, m.Source), r.Left+left
+			continue
+		case hold != "":
+			r.Held, r.Left = append(r.Held, hold), r.Left+left
+			continue
+		case f.Hold != "":
+			r.Held, r.Left = append(r.Held, f.Hold), r.Left+left
 			continue
 		case cfg.LLM.Provider == "claude-code" && !m.AllowSubscription, budget == 0:
 			r.Left += left

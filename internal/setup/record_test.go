@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/Barben360/backsight/internal/config"
+	"github.com/Barben360/backsight/internal/consent"
 )
 
 func TestRecordLLMKeyScopeAndConfirmation(t *testing.T) {
@@ -52,6 +53,69 @@ func TestRecordLLMKeyScopeAndConfirmation(t *testing.T) {
 	}
 	if legacy.LLMKeyConfirmed("openai", "https://api.mistral.ai/v1") || legacy.LLMKeyConfirmed("mistral", "https://llm.example.test/v1") {
 		t.Error("a different provider identity or endpoint host passed")
+	}
+}
+
+func TestRecordPreviewConsentScopeAndLegacyRoundTrip(t *testing.T) {
+	scope := NewPreviewScope("openai", "mistral-5-flash", "https://API.MISTRAL.AI.:443/v1", "host-1", "server-1", "epoch-1")
+	rec := &Record{}
+	if rec.PreviewConsentConfirmed("host-1", scope) {
+		t.Fatal("an empty record confirmed Preview consent")
+	}
+	rec.ConfirmPreviewConsent("host-1", scope)
+	if !rec.PreviewConsentConfirmed("host-1", scope) {
+		t.Fatal("the exact acknowledged scope did not resume")
+	}
+	for name, change := range map[string]func(*consent.Record){
+		"provider": func(r *consent.Record) { r.Provider = "anthropic" },
+		"model":    func(r *consent.Record) { r.Model = "mistral-5-nano" },
+		"endpoint": func(r *consent.Record) { r.EndpointHost = "llm.example.test" },
+		"terms":    func(r *consent.Record) { r.TermsVersion = "older" },
+		"epoch":    func(r *consent.Record) { r.ConsentEpoch = "epoch-2" },
+	} {
+		changed := scope
+		change(&changed)
+		if rec.PreviewConsentConfirmed("host-1", changed) {
+			t.Errorf("%s change reused the old acknowledgment", name)
+		}
+	}
+	unacknowledged := rec.PreviewConsents["host-1"]
+	unacknowledged.Acknowledged = false
+	rec.PreviewConsents["host-1"] = unacknowledged
+	if rec.PreviewConsentConfirmed("host-1", scope) {
+		t.Error("an unacknowledged scope passed")
+	}
+
+	path := filepath.Join(t.TempDir(), "setup.json")
+	legacy := []byte(`{"schema_version":1,"run":"legacy","started_at":"2027-01-01T00:00:00Z","answers":{},"steps":[],"undo":{},"finished":false,"future_field":{"keep":true}}`)
+	if err := os.WriteFile(path, legacy, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded.ConfirmPreviewConsent("host-1", scope)
+	if err := loaded.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(saved, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if raw := fields["future_field"]; !bytes.Contains(raw, []byte(`"keep":true`)) && !bytes.Contains(raw, []byte(`"keep": true`)) {
+		t.Errorf("the unknown field did not survive: %s", saved)
+	}
+	var consents map[string]consent.Record
+	if raw := fields["preview_consents"]; raw == nil || json.Unmarshal(raw, &consents) != nil || !consents["host-1"].Acknowledged || consents["host-1"].ConsentEpoch != "epoch-1" {
+		t.Errorf("preview_consents did not round-trip: %s", saved)
+	}
+	if bytes.Count(saved, []byte(`"preview_consents"`)) != 1 {
+		t.Errorf("preview_consents is missing or repeated: %s", saved)
 	}
 }
 
