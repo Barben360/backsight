@@ -134,7 +134,7 @@ Run the full chain as a long-lived background process and inspect its output; do
 
 **Files:**
 - `README.md`, `docs/install.md`, `docs/configuration.md`, `docs/privacy.md`, `docs/commands.md`, `docs/troubleshooting.md`, `docs/update.md`, `docs/several-pcs.md`, `docs/agent-guide.md`, `docs/vibe.md`, `docs/compatibility.md`
-- `docs/spec/decisions/INDEX.md` and `docs/spec/SPEC.md` only for as-built differences, not to rewrite decision 0105
+- `docs/spec/decisions/INDEX.md` and `docs/spec/SPEC.md` only for as-built differences, not to rewrite decision 0106
 
 **Test:** Docs command/public-text/release-docs tests, all packages, full `make check`, and diff review against every design acceptance item.
 

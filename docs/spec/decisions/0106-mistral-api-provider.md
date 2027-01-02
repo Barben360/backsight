@@ -1,4 +1,4 @@
-# 0105 — Mistral API key: a first-class extraction provider, with versioned Preview consent
+# 0106 — Mistral API key: a first-class extraction provider, with versioned Preview consent
 
 - **Date**: 2027-01-01
 - **Status**: proposed (the author approved the design on 2027-01-01; acceptance of this decision through pull-request review is pending)

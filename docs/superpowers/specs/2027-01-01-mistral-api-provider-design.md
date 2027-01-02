@@ -5,7 +5,7 @@
 - **Branch:** `feat/520-mistral-api`
 - **Base:** `016d20499224b125384fdd652bc64131edccf772` (latest `origin/main` when the worktree was created)
 - **Issue:** https://github.com/Barben360/backsight/issues/520
-- **Decision record:** planned as `docs/spec/decisions/0105-mistral-api-provider.md`, with its INDEX and SPEC amendments in the implementation plan
+- **Decision record:** planned as `docs/spec/decisions/0106-mistral-api-provider.md`, with its INDEX and SPEC amendments in the implementation plan
 - **Implementation plans:** [provider core](../plans/2027-01-01-mistral-provider-core.md), [Mistral 5 local/host](../plans/2027-01-01-mistral5-local.md), [remote consent](../plans/2027-01-01-mistral5-remote-consent.md)
 
 ## 1. Intent
@@ -192,7 +192,7 @@ Prices were checked on 2027-01-01 against the official model pages above. Batch 
 
 Update README, install, configuration, privacy, commands, troubleshooting, update and agent-guide documentation as applicable. `docs/vibe.md` explicitly distinguishes Vibe client authentication from the extraction API key. The privacy provider table names `api.mistral.ai`, Mistral's terms/privacy links, and the Public Preview training/no-opt-out/ZDR limitation.
 
-Create decision `0105-mistral-api-provider.md` and update its INDEX and the affected SPEC sections before product code, following `CONTRIBUTING.md`. User-visible text cites no decision or spec id.
+Create decision `0106-mistral-api-provider.md` and update its INDEX and the affected SPEC sections before product code, following `CONTRIBUTING.md`. User-visible text cites no decision or spec id.
 
 ## 8. Verification and acceptance
 
@@ -225,4 +225,4 @@ No branch is pushed and no PR is opened without the author's explicit go-ahead.
 - Exact helper names, files and the minimal call-site list for preset normalization and display identity.
 - The release version constant and concrete update/rollback guard implementation.
 - The `bst2` wire structs, consent-epoch state/rotation transaction and compatibility fixtures, plus the setup-record migration for key-scope confirmation.
-- Decision 0105's SPEC amendments, release-note/compatibility-row placement and final caveat wording.
+- Decision 0106's SPEC amendments, release-note/compatibility-row placement and final caveat wording.

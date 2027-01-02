@@ -36,14 +36,14 @@
 ### Task 1: Record the approved decision and target SPEC before product code
 
 **Files:**
-- Create `docs/spec/decisions/0105-mistral-api-provider.md`.
+- Create `docs/spec/decisions/0106-mistral-api-provider.md`.
 - Edit `docs/spec/decisions/INDEX.md`, `docs/spec/SPEC.md` (§§11.2/11.3, 12, 13 and Appendix A.1/A.2/A.3 as applicable).
 - Edit `docs/superpowers/specs/2027-01-01-mistral-api-provider-design.md` only to link the three plans.
 
 **Test:** Documentation-only change; run `go test ./internal/cli -run 'Test(PublicText|Docs|ReleaseDocs)'` and inspect the SPEC diff against every approved design section.
 
 **Implement:**
-- Create decision 0105 with status `proposed`, issue #520, the approved native OpenAI-compatible route, Flash final default, Preview consent, `bst2` credential epochs, key reconfirmation, prices and rollback guard. Include the plans' optional reasoning setting, bootstrap HostID and crash-safe pending-rotation record as implementation details. Record the three-stage implementation order without changing the approved target behavior.
+- Create decision 0106 with status `proposed`, issue #520, the approved native OpenAI-compatible route, Flash final default, Preview consent, `bst2` credential epochs, key reconfirmation, prices and rollback guard. Include the plans' optional reasoning setting, bootstrap HostID and crash-safe pending-rotation record as implementation details. Record the three-stage implementation order without changing the approved target behavior.
 - Amend SPEC and INDEX for the target behavior and additive `setup.json`, `state.json` and pending `secrets.toml` fields. Do not mark anything “as built” yet.
 - Link plans `2027-01-01-mistral-provider-core.md`, `2027-01-01-mistral5-local.md` and `2027-01-01-mistral5-remote-consent.md` from the design.
 
