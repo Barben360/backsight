@@ -196,10 +196,6 @@ type Event struct {
 	// retired (Project is the session's); empty on lines written before
 	// the field.
 	MemoryProject string `json:"memory_project,omitempty"`
-	// Of: on a retire, the observation the agent reported, when the fact
-	// was retired as one of its sources: the observation is the slot of
-	// feedback.max_retirements (issue 317). Empty: the fact itself.
-	Of string `json:"of,omitempty"`
 	// Kinds: on a retire, hide or forget, the kinds of the memories it
 	// names (JoinKinds), when the writer read them (decision 0096 §2:
 	// the retirement record keeps the memory's kind); empty when unknown.
@@ -233,8 +229,7 @@ func (e Event) CrossProject() bool {
 }
 
 // Kinds of the events that retire a memory shown in a session (a raw fact
-// invalidated, an observation hidden): each counts toward the session's
-// feedback.max_retirements. Unhide undoes a retire or a hide.
+// invalidated, an observation hidden). Unhide undoes a retire or a hide.
 const (
 	KindRetire = "retire"
 	KindHide   = "hide"

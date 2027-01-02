@@ -233,6 +233,6 @@ Remove the services you added (`reranker`, and `reranker-model` on AMD and Intel
 
 ## Updates and backups
 
-- `backsight update` and `backsight server upgrade` keep `compose.override.yaml` as it is. A later Hindsight release can rename the variables above: the release notes say so, and doctor's `latency` check and a failing search show it.
+- `backsight update apply` and `backsight server upgrade` keep `compose.override.yaml` as it is. A later Hindsight release can rename the variables above: the release notes say so, and doctor's `latency` check and a failing search show it.
 - The images above are pinned to a release; move to a newer one when you choose.
 - Backups include `compose.override.yaml` but not the model volume. On a new machine, install the prerequisites of your GPU before you restore: the server then fetches the model again by itself at its first start (TEI downloads it, `reranker-model` converts it).

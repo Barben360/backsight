@@ -1,6 +1,6 @@
 # backsight on macOS
 
-backsight runs on Macs with Apple silicon (arm64). On every change, CI installs it on a real Mac (GitHub's `macos-latest`) as a client of a memory server and checks the hooks, the memory tools, the background jobs, the dashboard and uninstall. Nobody has used it daily on a Mac yet: if you do, [tell us how it went](https://github.com/Barben360/backsight/issues), good or bad. Words you may not know are in the [glossary](glossary.md).
+backsight runs on Macs with Apple silicon (arm64). On every change to more than documentation, CI installs it on a real Mac (GitHub's `macos-latest`) as a client of a memory server and checks Claude Code's hooks, the memory tools, the background jobs, the dashboard and uninstall. Nobody has used it daily on a Mac yet: if you do, [tell us how it went](https://github.com/Barben360/backsight/issues), good or bad. Words you may not know are in the [glossary](glossary.md).
 
 ## What you need
 
@@ -51,4 +51,4 @@ Then restart Claude Code, Codex or Vibe, and check the install with `backsight v
 
 ## Report a problem
 
-`backsight doctor` says what is wrong and how to fix it. For anything it does not cover, open an [issue](https://github.com/Barben360/backsight/issues) with your macOS version (`sw_vers`), `backsight version` and doctor's output, or let Claude Code draft it with `/backsight:doctor`.
+`backsight doctor` says what is wrong and how to fix it. For anything it does not cover, open an [issue](https://github.com/Barben360/backsight/issues) with your macOS version (`sw_vers`), `backsight version` and doctor's output, or let your coding agent draft it with the backsight doctor skill.

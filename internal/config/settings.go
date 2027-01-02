@@ -20,6 +20,9 @@ func NumericSettings(cfg Config) map[string]float64 {
 		rv := reflect.ValueOf(t.v)
 		for i := range rv.NumField() {
 			key, _, _ := strings.Cut(rv.Type().Field(i).Tag.Get("toml"), ",")
+			if rv.Type().Field(i).Tag.Get("removed") != "" {
+				continue // read and ignored: not a setting any more
+			}
 			if key == "" || key == "-" {
 				continue
 			}

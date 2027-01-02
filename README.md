@@ -74,7 +74,7 @@ Coding agents can be given a memory in several ways. Compared on 2026-11-12 from
 | [OKF](https://github.com/GoogleCloudPlatform/knowledge-catalog/tree/main/okf) bundles, e.g. [okf-agent-memory](https://github.com/okf-memory/okf-agent-memory) | The agent, during the task, through its tools | Keyword search (BM25) | A validator for links and structure; human review in git | When the agent searches, plus a short rule file at start | Yes, in git |
 | [Dreaming](https://platform.claude.com/docs/en/managed-agents/dreams) (Claude Managed Agents) | The agent, as files in a memory store | The agent reads the files | An offline pass you start through the API: merges, corrects against past transcripts | Files mounted in the session | Yes |
 | [claude-mem](https://github.com/thedotmack/claude-mem) | Automatically: hooks and an LLM observer | Keyword (SQLite FTS5), optional semantic (Chroma) | No merging or contradiction handling documented | Recent observations at session start, search on demand | No (SQLite) |
-| backsight, on Hindsight | Automatically: the server extracts facts when a session ends | By meaning, by keyword, through linked entities and by date, then reranked and adjusted by what helped before | Continuously: duplicates merged, contradictions kept as history, facts retired with their sources | A briefing at session start, up to 3 memories per prompt (5 when confidently relevant, a long one shortened to a headline), search on demand | A copy, with `backsight export` (PostgreSQL) |
+| backsight, on Hindsight | Automatically: the server extracts facts when a session ends | By meaning, by keyword, through linked entities and by date, then reranked and adjusted by what helped before | Continuously: duplicates merged, contradictions kept as history, facts retired with their sources | A briefing at session start, up to 3 memories per prompt (a long one shortened to a headline), search on demand | A copy, with `backsight export` (PostgreSQL) |
 
 What sets backsight apart: memory you never have to write, found by meaning (searching "authentication" finds the note about an "expired token"), shared across all your projects and between Claude Code, Codex and Mistral Vibe, and a [record of which memories helped](#how-memory-learns-what-helps) that shapes the next recall. Its defaults come from measuring what recall brought up on real sessions.
 
@@ -84,9 +84,7 @@ Where it is behind:
 - **It costs a few cents per session** for extraction ([below](#what-it-costs)). File approaches only use the agent's own tokens.
 - **The memory does not live in files.** `backsight export` writes a copy as Markdown you can read and compare, but editing it changes nothing in the memory.
 - **No trust or expiry metadata.** okf-agent-memory separates human-verified knowledge from what the agent generated, gives a fact an expiry date, and ties rules to the source files they govern. backsight does none of these.
-- **Old facts are not re-checked.** Dreaming re-reads past transcripts to fix stale notes. backsight relies on the agent reporting a memory wrong or outdated when it sees one.
-
-These gaps, and what backsight could take from these projects, are tracked in [#325](https://github.com/Barben360/backsight/issues/325).
+- **Old facts are rarely re-checked.** Dreaming re-reads past transcripts to fix stale notes. backsight checks only memories about a GitHub pull request or issue being open, against GitHub (with `gh`); for the rest it relies on a newer fact replacing the old one, or on the agent reporting it wrong or outdated.
 
 Which to pick:
 
@@ -101,7 +99,7 @@ Setup wires Claude Code, Codex, Mistral Vibe or any combination (it asks which t
 | Kind | Claude Code | Codex | Mistral Vibe | What it brings |
 |---|---|---|---|---|
 | Hook | `SessionStart` | `SessionStart` | `session_start` | The memory guide (read a linked issue first, answer in your language, never ask you for a key), the project's briefing, the status line. After `/clear`, a resume or a fork: the guide again; after a compaction: the guide, and the briefing again only if the server rewrote it. Codex runs it with your first prompt; Vibe's row covers startup, resume, clear and fork. |
-| Hook | `UserPromptSubmit` | `UserPromptSubmit` | `pre_agent` | Up to 3 relevant memories added to the prompt, 5 when the extra ones are confidently relevant, a long one shortened to a headline Claude can open with `memory_read`; plus a reminder, a nudge to search, or a save prompt when one fits. |
+| Hook | `UserPromptSubmit` | `UserPromptSubmit` | `pre_agent` | Up to 3 relevant memories added to the prompt, a long one shortened to a headline Claude can open with `memory_read`; plus a reminder, a nudge to search, or a save prompt when one fits. |
 | Hook | `PreToolUse` (`AskUserQuestion`) | `PreToolUse` (`request_user_input`) | `pre_tool` (`ui.ask_user_question`) | The question gate: the agent searches the memory before asking you something it may already know. Codex 0.167.0 offers its question tool in Plan mode only; Vibe's is disabled by default in the local runtime, so the gate may never fire there. |
 | Hook | `PostToolUse` (memory tools) | `PostToolUse` (memory tools) | `post_tool` | Notes that memory was searched, for the gate and the nudge; records which memories were shown and which the agent credited. |
 | Hook | `PostToolUseFailure` | — | `post_tool` (failed call) | Off by default: when a tool call fails, the pitfalls memory knows about that failure. Codex reports no failed tool call to hooks; Vibe reports one in the payload, but its wired row matches only backsight's own tools, which the handler skips — no pitfall is looked up there yet. |
@@ -143,7 +141,7 @@ sequenceDiagram
     CC->>BS: UserPromptSubmit hook
     BS->>HS: recall (search + local reranker)
     Note over BS: reorder by what helped before (local record)
-    BS-->>CC: up to 3 relevant memories (5 if confident), with short ids
+    BS-->>CC: up to 3 relevant memories, with short ids
     CC->>BS: memory_search, memory_read
     BS->>HS: search
     BS-->>CC: memories, to cite
@@ -176,7 +174,7 @@ Background jobs keep it running (systemd user timers on Linux, scheduled tasks o
 
 ```mermaid
 flowchart LR
-    tick(["jobs tick<br/>every 15 min"]) --> t1["settle which memories<br/>helped (local)"] --> t2["start the server if down,<br/>send idle sessions and queued notes"] --> t3["pace the import<br/>of past sessions"] --> t4["purge again a document<br/>an older client rewrote"] --> t5["share what helped<br/>with your other PCs"]
+    tick(["jobs tick<br/>every 15 min"]) --> t1["settle which memories<br/>helped (local)"] --> t2["start the server if down,<br/>send idle sessions and queued notes"] --> t2b["retire open-PR and open-issue states<br/>GitHub contradicts (with gh)"] --> t3["pace the import<br/>of past sessions"] --> t4["purge again a document<br/>an older client rewrote"] --> t5["share what helped<br/>with your other PCs"]
     maintain(["jobs maintain<br/>daily, 04:00 to 04:30"]) --> m1["encrypted backup<br/>(on the server's host)"] --> m2["move memories<br/>to their project"] --> m3["check purged<br/>documents"] --> m3b["delete short subagent<br/>reports (once)"] --> m4["check for<br/>a new release"] --> m5["doctor snapshot"]
 ```
 
@@ -309,7 +307,7 @@ backsight adds the memory to your prompt, and the agent answers with it:
 - Secrets are redacted before anything is stored, facts that look like secrets are refused, and the agent is told never to ask you for a key in the conversation.
 - `/backsight:pause` (`$backsight:pause` in Codex) stops recording a session; `backsight pause --project` or a `.backsight.toml` with `retain = false` excludes a project.
 - Backups are always encrypted.
-- No telemetry, no automatic reports. The binary's only other connection is a daily check for new releases on GitHub.
+- No telemetry, no automatic reports. The binary's other connections are to GitHub, to check for a new release once a day and to download one when you update, and, on the native runtime, the downloads the server needs. Where `gh` is installed and logged in, backsight also asks GitHub, through it, about the pull requests and issues your memories say are open (`feedback.states_check = "off"` stops it).
 
 Details, with each provider's terms and where it keeps data: [docs/privacy.md](docs/privacy.md).
 
@@ -365,7 +363,13 @@ You mostly use Claude Code, Codex or Mistral Vibe as before. Commands you may ne
 
 ## Status
 
-backsight is stable from v1.0.0: a one-person project, used daily by its author. Linux is the main tested platform. Windows 11 x86_64 is new: CI runs its tests and a full native install, store, backup, restore and uninstall on every pull request that changes more than documentation. Codex support is new in v1.2.0: CI drives a real Codex through setup, hook trust, a session, recall, credit, update and uninstall against a scripted model on every such pull request, and a test bench shares one memory between Claude Code on one PC and Codex on another; daily use with a real model is still young. Mistral Vibe support is new in this source tree, not yet in a release: CI drives a real Vibe through setup, a session, recall, credit, update and uninstall against a scripted model on every such pull request (the `vibe-chain` job, `scripts/vibe/`); daily use with a real model is still young. Each release pins one Hindsight version, listed in [docs/compatibility.md](docs/compatibility.md).
+backsight is stable (since v1.0.0): a one-person project, used daily by its author.
+
+- **Main platform:** Linux (amd64).
+- **Newer:** Windows 11 (x86_64) and macOS on Apple silicon, both tested in CI, macOS only as a client of a server on another machine.
+- **Newer:** Codex and Mistral Vibe. CI runs the real tools against a scripted model; daily use with a real model is still young.
+
+Supported versions and platforms in detail: [docs/compatibility.md](docs/compatibility.md).
 
 Found a problem? Ask your agent: `/backsight:doctor` in Claude Code, `$backsight:doctor` in Codex, `/backsight:doctor` in Mistral Vibe. It diagnoses, fixes with your OK, and drafts the issue it files only once you confirm. Or run `backsight report` yourself: it prints a redacted diagnostic and a link to file a GitHub issue, and sends nothing itself. For a security problem, see [SECURITY.md](SECURITY.md).
 

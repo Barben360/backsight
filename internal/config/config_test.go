@@ -667,7 +667,7 @@ func TestOwnOwnersAreRead(t *testing.T) {
 // binary refuses a config.toml with keys it does not know.
 func TestFeedbackDefaultsAndValidation(t *testing.T) {
 	got := Default(dirs, "/home/u").Feedback
-	if want := (Feedback{Enabled: true, ConfidentRank: 2, MissHalfLifeDays: 90, CreditHalfLifeDays: 365, StopCheck: "always", MaxRetirements: 10, StaleShows: 10,
+	if want := (Feedback{Enabled: true, ConfidentRank: 2, MissHalfLifeDays: 90, CreditHalfLifeDays: 365, StopCheck: "always", StaleShows: 10,
 		BoostWeight: 0.1, PriorCredits: 3, PriorMisses: 9, ShareLedger: true, CrossProjectRetire: true, StatesCheck: "retire"}); got != want {
 		t.Fatalf("defaults %+v, want %+v", got, want)
 	}
@@ -675,7 +675,7 @@ func TestFeedbackDefaultsAndValidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (Feedback{ConfidentRank: 1, CreditHalfLifeDays: 30, StopCheck: "cited", MaxRetirements: 10, StaleShows: 10,
+	if want := (Feedback{ConfidentRank: 1, CreditHalfLifeDays: 30, StopCheck: "cited", StaleShows: 10,
 		BoostWeight: 0.1, PriorCredits: 3, PriorMisses: 9, ShareLedger: true, CrossProjectRetire: true, StatesCheck: "retire"}); cfg.Feedback != want {
 		t.Errorf("read %+v, want %+v", cfg.Feedback, want)
 	}
@@ -745,18 +745,13 @@ func TestStoreCorrectionMinScoreKey(t *testing.T) {
 	}
 }
 
-func TestMaxRetirementsKey(t *testing.T) {
-	// 10 since issue 317: a slot is one memory reported, and fixing two
-	// wrong observations took more than 3.
-	if got := Default(dirs, "/home/u").Feedback.MaxRetirements; got != 10 {
-		t.Errorf("default %d", got)
-	}
-	cfg, err := Load(write(t, "[feedback]\nmax_retirements = 0\n"), dirs, "/home/u")
-	if err != nil || cfg.Feedback.MaxRetirements != 0 {
-		t.Errorf("0: %v %d", err, cfg.Feedback.MaxRetirements)
-	}
-	if _, err := Load(write(t, "[feedback]\nmax_retirements = -1\n"), dirs, "/home/u"); err == nil || !strings.Contains(err.Error(), "feedback.max_retirements") {
-		t.Errorf("-1: %v", err)
+// max_retirements was removed (decision 0105): a config.toml that sets it,
+// to any value it ever accepted or not, still loads.
+func TestRemovedMaxRetirementsKeyStillLoads(t *testing.T) {
+	for _, v := range []string{"0", "3", "-1"} {
+		if _, err := Load(write(t, "[feedback]\nmax_retirements = "+v+"\n"), dirs, "/home/u"); err != nil {
+			t.Errorf("%s: %v", v, err)
+		}
 	}
 }
 

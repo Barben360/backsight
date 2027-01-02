@@ -428,10 +428,10 @@ type Feedback struct {
 	// StopCheck: when the end of a turn asks Claude to report what it used
 	// ("always", "cited" or "off").
 	StopCheck string `toml:"stop_check" json:"stop_check"`
-	// MaxRetirements: the most memories Claude may report wrong or
-	// outdated in one session, an observation counting once however many
-	// of its source facts are retired; 0: none.
-	MaxRetirements int `toml:"max_retirements" json:"max_retirements"`
+	// LegacyMaxRetirements: the cap on retirements per session, removed
+	// (decision 0105). Read and ignored, so that a config.toml that sets it
+	// still loads: unknown keys are refused.
+	LegacyMaxRetirements int `toml:"max_retirements,omitempty" json:"-" removed:"0105"`
 	// StaleShows: memory stale lists a memory shown this many times or
 	// more and never used.
 	StaleShows int `toml:"stale_shows" json:"stale_shows"`
@@ -496,7 +496,7 @@ func Default(d paths.Dirs, home string) Config {
 		Hooks:      Hooks{SubagentSkip: []string{"Explore", "statusline-setup", "claude-code-guide"}, SubagentReportMinChars: 400, OutboxWarnMB: 50, OutboxMaxMB: 500},
 		Retain:     Retain{AppendMinChars: 30_000, AppendMaxWait: "6h"},
 		Backup:     Backup{Enabled: true, Dir: filepath.Join(d.Data, "backups"), KeepDaily: 7, KeepWeekly: 4},
-		Feedback: Feedback{Enabled: true, ConfidentRank: 2, MissHalfLifeDays: 90, CreditHalfLifeDays: 365, StopCheck: "always", MaxRetirements: 10, StaleShows: 10,
+		Feedback: Feedback{Enabled: true, ConfidentRank: 2, MissHalfLifeDays: 90, CreditHalfLifeDays: 365, StopCheck: "always", StaleShows: 10,
 			BoostWeight: 0.1, PriorCredits: 3, PriorMisses: 9, ShareLedger: true, CrossProjectRetire: true, StatesCheck: DefaultStatesCheck},
 		Terminal: Terminal{Logo: "braille"},
 	}
@@ -751,7 +751,6 @@ func (c Config) ValidateOn(goos, goarch string) error {
 	atLeast("feedback.credit_half_life_days", c.Feedback.CreditHalfLifeDays, 0)
 	oneOf("feedback.stop_check", c.Feedback.StopCheck, "always", "cited", "off")
 	oneOf("feedback.states_check", c.Feedback.StatesCheck, "list", "retire", "off")
-	atLeast("feedback.max_retirements", c.Feedback.MaxRetirements, 0)
 	atLeast("feedback.stale_shows", c.Feedback.StaleShows, 1)
 	if c.Feedback.BoostWeight < 0 {
 		bad("feedback.boost_weight", "must be ≥ 0, got %v", c.Feedback.BoostWeight)

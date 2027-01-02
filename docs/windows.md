@@ -5,7 +5,8 @@ backsight runs on Windows 11 x86_64 (amd64), for a standard user: no step asks f
 ## What you need
 
 - Windows 11 on x86_64. Windows on Arm has no backsight yet.
-- [Claude Code](https://code.claude.com/docs/en/setup) 2.1.309 or newer, installed natively (WSL is not tested). Claude Code on Windows uses PowerShell as its main shell, and offers its Bash tool and runs hooks in Git Bash only when it finds Git for Windows. backsight needs that Git Bash: without it Claude Code runs backsight's hooks in PowerShell, where SessionStart gets no environment file, so the commands Claude runs get no `BACKSIGHT_PROJECT` or `BACKSIGHT_SESSION` (the CLI then names the project from the directory it runs in). Claude Code finds Git for Windows installed in its usual places; a portable Git (PortableGit) or one in another directory needs the user environment variable `CLAUDE_CODE_GIT_BASH_PATH` set to its `bin\bash.exe`, in PowerShell: `[Environment]::SetEnvironmentVariable('CLAUDE_CODE_GIT_BASH_PATH', '<Git>\bin\bash.exe', 'User')`, then restart Claude Code from a new terminal. Doctor's `git-bash` check says which case you are in.
+- At least one of Claude Code, Codex or Mistral Vibe.
+- For Claude Code, [Claude Code](https://code.claude.com/docs/en/setup) 2.1.309 or newer, installed natively (WSL is not tested). Claude Code on Windows uses PowerShell as its main shell, and offers its Bash tool and runs hooks in Git Bash only when it finds Git for Windows. backsight needs that Git Bash: without it Claude Code runs backsight's hooks in PowerShell, where SessionStart gets no environment file, so the commands Claude runs get no `BACKSIGHT_PROJECT` or `BACKSIGHT_SESSION` (the CLI then names the project from the directory it runs in). Claude Code finds Git for Windows installed in its usual places; a portable Git (PortableGit) or one in another directory needs the user environment variable `CLAUDE_CODE_GIT_BASH_PATH` set to its `bin\bash.exe`, in PowerShell: `[Environment]::SetEnvironmentVariable('CLAUDE_CODE_GIT_BASH_PATH', '<Git>\bin\bash.exe', 'User')`, then restart Claude Code from a new terminal. Doctor's `git-bash` check says which case you are in.
 - Windows PowerShell 5.1 (Windows ships it) or PowerShell 7, for the install script.
 - For Codex, Codex 0.167.0 or newer. backsight wires it on Windows as on Linux, but its hooks' Windows form and the skills' commands in PowerShell have not been checked on a real Windows PC yet ([Codex](codex.md#windows)).
 - For Mistral Vibe, **Vibe 3.2.10 or newer and Git Bash** (Git for Windows): backsight wires Vibe using a `current.exe` binary wrapper and sh-form hook commands, which Vibe runs through Git Bash. `client install --vibe` and setup's `vibe` step refuse when no `bash.exe` is discoverable on PATH, next to `git.exe`, or in the standard Git for Windows folders, and offer `winget install --id Git.Git` ([Mistral Vibe](vibe.md#windows)).
@@ -65,7 +66,7 @@ On Windows x86_64, setup runs the server natively (`--runtime native` is the def
 - `conhost.exe --headless` runs (Windows 10 version 1809 and later);
 - Task Scheduler accepts your task: setup registers a probe task, `\<project>\probe`, which never runs, and deletes it at once.
 
-Each check, and what to do when it fails: [setup on the native runtime stops at its pre-flight](troubleshooting.md#setup-on-the-native-runtime-stops-at-its-pre-flight). The rest of setup is as on Linux ([install](install.md#run-setup)); then restart Claude Code. With backups on, save the backup identity in a password manager: `backsight backup identity show`, run at a terminal, shows it (`pass`, which the Linux hint names, does not exist on Windows).
+Each check, and what to do when it fails: [setup on the native runtime stops at its pre-flight](troubleshooting.md#setup-on-the-native-runtime-stops-at-its-pre-flight). The rest of setup is as on Linux ([install](install.md#run-setup)); then restart Claude Code (and Codex and Vibe, if wired). With backups on, save the backup identity in a password manager: `backsight backup identity show`, run at a terminal, shows it (`pass`, which the Linux hint names, does not exist on Windows).
 
 The commands backsight gives you to copy (the dashboard's Copy buttons, `stats` and the resume lines of setup and install) are written for PowerShell. A project name or a memory id holding an apostrophe is put in double quotes (`"Bob's notes"`), which Git Bash reads the same; one that also holds `$`, a backtick, `!` or a double quote keeps PowerShell's single quotes (`'it''s $x'`), which Git Bash reads without the apostrophe: run that one in PowerShell. Paste a line at a PowerShell or Git Bash prompt as it is; do not put it inside a `powershell -Command "…"` string or a cmd.exe line, where Windows' own argument parsing removes the double quotes of `"Bob's notes"`.
 
@@ -116,7 +117,7 @@ Windows has no service manager a standard user can use, so backsight supervises 
 
 A policy of your organization can block your own scheduled tasks. Setup's probe then fails, and setup warns and goes on: it writes `server.start_on_session = true` in `config.toml` and starts the server without the task. The server then runs until you log off, and no longer starts at logon by itself:
 
-- each Claude Code session starts it when it is down: its SessionStart hook starts the supervisor the way `backsight server start` does without the task, and does not wait for it;
+- each session of a wired coding tool starts it when it is down: its session-start hook starts the supervisor the way `backsight server start` does without the task, and does not wait for it;
 - `backsight server start` starts it the same way, saying `Task Scheduler refused the server's task: the server runs until you log off, and starts with your next Claude Code session`;
 - `backsight server stop` writes the file `stopped` in `server\native` before it stops the server, and sessions then leave the server down; `backsight server start` removes it and starts the server. `backsight uninstall` writes it too, and sessions leave the server alone while a command holds it (`server stop`, `uninstall`, `server install`).
 
@@ -144,7 +145,7 @@ backsight writes only:
 - `%LOCALAPPDATA%\backsight` (or `BACKSIGHT_HOME`): the binaries, the shim, the config, the state, the server and its data, the backups;
 - `%LOCALAPPDATA%\Programs\backsight\backsight.exe`, and that directory in your user `PATH` (`HKEY_CURRENT_USER`);
 - your own scheduled tasks, in the folder `\<project>` of Task Scheduler;
-- Claude Code's files in your profile, as on Linux;
+- the wired coding tools' files in your profile (Claude Code's, Codex's, Vibe's), as on Linux;
 - `%USERPROFILE%\.pg0`, which pg0 creates (two empty folders once the server is installed).
 
 It never asks for elevation, never writes under `C:\Program Files`, `C:\Windows` or `HKEY_LOCAL_MACHINE`, and never installs the VC++ redistributable. On a PC where you are an administrator, it works the same way: PostgreSQL refuses to run with administrator rights, so the supervisor starts it with those rights removed. From an elevated terminal ("Run as administrator"), `backsight server start` does not start the server outside its task: a server started from there would be out of reach of your normal terminals and of Claude Code (`access denied`). Run it from a normal terminal; the task itself always runs with your normal rights.
@@ -159,7 +160,7 @@ backsight's `.exe` files are not code-signed (a certificate costs money). What v
 
 ## Updates and uninstall while Claude Code runs
 
-Every Claude Code session runs `current.exe`, the shim in `bin` under backsight's data directory, and so does the server's supervisor. Windows cannot delete or overwrite a program that runs, but can rename it.
+Every Claude Code and Codex session runs `current.exe`, the shim in `bin` under backsight's data directory, and so does the server's supervisor. Windows cannot delete or overwrite a program that runs, but can rename it.
 
 - `backsight update apply` renames the running shim to `current.exe.old-<n>` and puts the new one in its place; a later update or `backsight client install` deletes the copies nothing runs any more. The `backsight.exe` on your PATH, a copy of the shim, is swapped the same way (`backsight.exe.old-<n>`); `backsight uninstall` removes those copies with it. Doctor's `shim-copies` check counts those still running (info).
 - The supervisor keeps running the backsight it started from. `update apply` restarts it only when the new backsight speaks another protocol to it, or when it still runs the old one after the update's own server upgrade (which restarts it); hooks queue their notes during that short outage. Otherwise its `supervisor` step says `the server keeps running backsight <old> until its next restart`, and doctor's `supervisor` check shows it as info.
@@ -190,7 +191,7 @@ Start with `backsight doctor`. On a native Windows install, these checks replace
 Other things you may meet:
 
 - **`backsight` is not found** right after the install: the terminal started before `PATH` changed. Open a new one, or run `"$LOCALAPPDATA/Programs/backsight/backsight.exe"` in Git Bash.
-- **The server is down after a restart**: the task starts it at your logon. `backsight server status`, then the logs above. With `server.start_on_session`, the first Claude Code session starts it.
+- **The server is down after a restart**: the task starts it at your logon. `backsight server status`, then the logs above. With `server.start_on_session`, the first coding tool session starts it.
 - **`BACKSIGHT_PROJECT` empty in a PowerShell command** while Git Bash is found (doctor's `git-bash` ok): Claude Code copies the hooks' environment file into PowerShell commands only when every line is a plain assignment, and drops a value with `/` or `\` on Windows. backsight writes `export BACKSIGHT_PROJECT='<project>'` and `export BACKSIGHT_SESSION='<id>'`, which pass for project names made of letters, digits, spaces, `-`, `_` and the like. A project named with `/` (only a `.backsight.toml` `project` can) is dropped from PowerShell commands, and a name with a `'` (a directory named so) makes the whole file unusable there: both still reach Bash commands, and backsight's CLI otherwise names the project from the directory it runs in.
 - **A scheduled job that fails** (doctor's `jobs` check late, Task Scheduler's last run result not 0): `<project>-jobs-tick.log` or `<project>-jobs-maintain.log` in the logs above says what the run printed and why it stopped.
 - **A server that keeps restarting**: `<project>-supervisor.log` says which program stopped and when; `<project>-db.log` and `<project>-api.log` hold their own output.

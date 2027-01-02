@@ -832,9 +832,7 @@ func shownProjects(shown []feedback.Show, current string) func(id string) string
 // correct answers a wrong or outdated verdict on ids, each shown in this
 // session: every guard first (each memory's project allowed, one project
 // for the note, the correction and the evidence through the note checks
-// and the note's project not excluded, the session's
-// retirements under feedback.max_retirements, counting what will be
-// retired or hidden), then the correction stored as a note naming the
+// and the note's project not excluded), then the correction stored as a note naming the
 // memories it replaces, then the retirement. An observation none of whose
 // facts is named stops the call before anything is stored: its facts are
 // listed for a second call. The correction and the evidence go into the
@@ -944,34 +942,10 @@ func (d mcpDeps) correct(ctx context.Context, key *mcpKey, live session.Live, ve
 	if err := sendsGate(d.dirs, d.generation)(); err != nil {
 		return "", fmt.Errorf("%w: nothing was changed", d.joinedElsewhere(err))
 	}
-	// Each memory reported uses one slot, an observation one for all the
-	// source facts it takes (issue 317). At the limit, a call none of
-	// whose ids maps to a slot already used is refused before the server
-	// is asked anything; any other is judged once the plan is known (a
-	// fact named with its counted observation takes that slot). An
-	// unreadable journal counts what it could read: a journal failure
-	// never fails a tool call.
-	events, _ := sessionJournal(d.dirs, live.SessionID)
-	used, listed := feedback.RetiredSlots(events, live.SessionID), listedFor(feedback.Shows(events, live.SessionID))
-	done, limit := len(used), cfg.Feedback.MaxRetirements
-	if done >= limit && !slices.ContainsFunc(ids, func(id string) bool { return slices.Contains(used, (retirePlan{}).slot(id, listed)) }) {
-		return "", capRefusal(limit, done, ids, owner)
-	}
 	plan := d.classify(read, ids, owner)
 	if len(plan.listed) > 0 {
 		d.tw.Emit(telemetry.Retire{Action: "sources", IDs: len(plan.listed)})
 		return sourcesText(plan), nil
-	}
-	slots := map[string]string{}
-	var fresh []string
-	for _, id := range plan.acted() {
-		slots[id] = plan.slot(id, listed)
-		if !slices.Contains(used, slots[id]) && !slices.Contains(fresh, slots[id]) {
-			fresh = append(fresh, slots[id])
-		}
-	}
-	if done+len(fresh) > limit {
-		return "", capRefusal(limit, done, plan.acted(), owner)
 	}
 	if verdict == "outdated" {
 		plan.updated = map[string]string{}
@@ -1013,7 +987,7 @@ func (d mcpDeps) correct(ctx context.Context, key *mcpKey, live session.Live, ve
 	if err != nil {
 		return "", err
 	}
-	return d.retire(ctx, key, live, verdict, res.Document, invalidationReason(verdict, evidence, correction, res.Document), ids, plan, slots, owner)
+	return d.retire(ctx, key, live, verdict, res.Document, invalidationReason(verdict, evidence, correction, res.Document), ids, plan, owner)
 }
 
 // readID is the memory id memory_read's ref names: the id of a memory

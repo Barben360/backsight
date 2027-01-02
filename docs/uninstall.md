@@ -36,11 +36,11 @@ backsight uninstall
 4. with Codex wired: its two plugins and their marketplace, backsight's hook trust tables in Codex's `config.toml`, and Codex's own memories back on when backsight turned them off ([Codex](codex.md#uninstall-and-undo)); with Vibe wired: its plugin directory and the four `[tools.backsight_*]` approval keys in its `config.toml`, and the state entry that would keep reading its sessions ([Mistral Vibe](vibe.md#uninstall-and-undo));
 5. the shim, the `backsight` command on PATH and the binaries, last.
 
-Then restart Codex and Vibe if they are wired: their open sessions still run the removed plugins. When `codex` is no longer on your PATH, uninstall skips the Codex part of step 4 and names the commands to run by hand (Vibe's uninstall needs no `vibe` command: it removes files).
+Then restart Claude Code (or run `/reload-plugins`), and Codex and Vibe if they were wired: their open sessions still run the removed plugins. When `codex` is no longer on your PATH, uninstall skips the Codex part of step 4 and names the commands to run by hand (Vibe's uninstall needs no `vibe` command: it removes files).
 
 The server keeps running with your memory; uninstall prints the command to stop it yourself. Config, secrets, state and backups stay, so a later install picks up where you left off.
 
-On Windows, uninstall also stops the native server and deletes its scheduled task (the task would run the removed shim), deletes the tasks' folder in Task Scheduler and removes backsight's directory from your user `PATH`, before the files. Files that Claude Code sessions still run are moved to `trash` under the data directory, and a cleaner deletes them within 5 minutes of their release; uninstall names that directory, to delete after closing Claude Code if it is still there. See [windows.md](windows.md).
+On Windows, uninstall also stops the native server and deletes its scheduled task (the task would run the removed shim), deletes the tasks' folder in Task Scheduler and removes backsight's directory from your user `PATH`, before the files. Files that coding tool sessions still run are moved to `trash` under the data directory, and a cleaner deletes them within 5 minutes of their release; uninstall names that directory, to delete after closing those sessions if it is still there. See [windows.md](windows.md).
 
 ## Stopping or deleting the server
 
@@ -85,7 +85,7 @@ With `--non-interactive`, uninstall exits 10 when it needs an answer, and lists 
 - **Exit 40**: a step failed before the binaries were removed. The output gives the command to resume, with the same flags.
 - **Exit 20 after the binaries step started**: the output lists the paths left to remove by hand.
 
-If `~/.local/bin/backsight` is not a link backsight made, uninstall leaves it and says so. On Windows, the files Claude Code still runs go to `trash` for the cleaner; if that directory is still there 5 minutes after uninstall, close Claude Code, then delete it ([Windows](windows.md#updates-and-uninstall-while-claude-code-runs)).
+If `~/.local/bin/backsight` is not a link backsight made, uninstall leaves it and says so. On Windows, the files open sessions still run go to `trash` for the cleaner; if that directory is still there 5 minutes after uninstall, close them, then delete it ([Windows](windows.md#updates-and-uninstall-while-claude-code-runs)).
 
 ## Setting up again over kept data
 
