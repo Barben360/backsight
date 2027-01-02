@@ -133,7 +133,7 @@ Check your provider's current prices: they change, and some (DeepSeek's) differ 
 
 Changing setup's `provider` or the `base_url` host marks `llm_api_key` unconfirmed: setup, direct install and SSH installation stop before startup until you run `backsight secret set llm_api_key` on the server's host. A model-only change within the same provider and endpoint keeps the confirmation. An existing install records its current scope after the key passes the provider check; the setup record holds only a non-secret scope hash and confirmation bit, never key material or a key fingerprint.
 
-On a client of another PC's server (`server.mode = "remote"`), the server's host extracts the memories: `[llm]` there describes the host's provider, model and prices, for cost estimates only (`backsight stats`, setup's backfill offer). `backsight connect` writes them from the connection token, never a key: a client needs no `llm_api_key`. Current tokens, including with Mistral Small 4, remain `bst1` and carry no base URL; a known `mistral-` model prefix lets the client display Mistral without receiving the endpoint.
+On a client of another PC's server (`server.mode = "remote"`), the server's host extracts the memories: `[llm]` there describes the host's provider, model and prices, for cost estimates only (`backsight stats`, setup's backfill offer). `backsight connect` writes them from the connection token, never a key: a client needs no `llm_api_key`. The token carries no base URL: a known `mistral-` model prefix lets the client display Mistral without receiving the endpoint. Don't edit the model there: with a Mistral Public Preview model, this PC's sends stop until you run `backsight connect` with a token of the host.
 
 ## `[embeddings]`
 
@@ -278,4 +278,4 @@ model = "mistral-5-flash"
 base_url = "https://api.mistral.ai/v1"
 ```
 
-To switch an installed server to or from a Mistral 5 model, edit `model` and run `backsight setup`: it asks for the Preview terms, then replaces the server's own API key, so every other PC that uses this server needs a new connection token.
+To switch an installed server to or from a Mistral 5 model, edit `model` and run `backsight setup`: it asks for the Preview terms, then replaces the server's own API key, so every other PC that uses this server [joins again with a new connection token](several-pcs.md#a-host-on-a-mistral-public-preview-model).

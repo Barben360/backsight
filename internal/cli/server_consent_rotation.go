@@ -58,6 +58,9 @@ func sameLLMConsentIdentity(a, b config.LLM) bool {
 	return a.Provider == b.Provider && a.Model == b.Model && aScope.EndpointHost == bScope.EndpointHost
 }
 
+// othersRejoin is what a changed API key means for the other PCs.
+const othersRejoin = "the server's API key changed with its model: every other PC keeps its sessions and sends nothing until it joins again with a new token (backsight server token --out FILE here, then backsight connect --token-file FILE there)"
+
 // serverDeployed reports whether cfg's server was ever written here. Before
 // that no client can hold its key: a first install has nothing to rotate.
 // Files that cannot be read count as deployed.

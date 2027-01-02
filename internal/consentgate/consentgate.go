@@ -22,11 +22,15 @@ func scopeError(reason string) error { return &ScopeError{Reason: reason} }
 
 // Check requires an exact active record for Mistral 5 and no active Preview
 // record for an ordinary model. It reads state and the setup acknowledgment;
-// it never writes either one.
-func Check(d paths.Dirs, llm config.LLM) error {
+// it never writes either one. remote: this PC is a client, whose [llm] is its
+// host's; what it accepted is then recorded under the joined server's id.
+func Check(d paths.Dirs, llm config.LLM, remote bool) error {
 	st, err := state.Load(d.StateFile())
 	if err != nil {
 		return fmt.Errorf("reading the active consent state: %w", err)
+	}
+	if remote {
+		return checkClient(d, llm, st)
 	}
 	if !config.IsMistral5Model(llm.Model) {
 		if st.Consent != nil {
@@ -52,6 +56,27 @@ func Check(d paths.Dirs, llm config.LLM) error {
 	desired := setup.NewPreviewScope(llm.Provider, llm.Model, llm.BaseURL, st.ConsentHostID, recorded.value.ServerID, recorded.value.ConsentEpoch)
 	if !recorded.ok || !recorded.value.Acknowledged || !recorded.value.SameScope(desired) || !active.SameScope(desired) {
 		return scopeError("the native LLM provider, model, normalized endpoint host, terms or consent epoch changed")
+	}
+	return nil
+}
+
+// ClientReason is why a client's Preview scope holds its sends, and the way out.
+const ClientReason = "this PC has not accepted the Mistral Public Preview terms its server's host extracts under: join it again with backsight connect and a new token (backsight server token, on the host)"
+
+func checkClient(d paths.Dirs, llm config.LLM, st state.State) error {
+	if !config.IsMistral5Model(llm.Model) {
+		return nil
+	}
+	rec, err := setup.Load(d.SetupFile())
+	if err != nil {
+		return fmt.Errorf("reading the Preview acknowledgment: %w", err)
+	}
+	serverID := ""
+	if st.RemoteServer != nil {
+		serverID = st.RemoteServer.ID
+	}
+	if _, confirmed := rec.ClientPreviewScope(serverID, llm.Provider, llm.Model); !confirmed {
+		return scopeError(ClientReason)
 	}
 	return nil
 }

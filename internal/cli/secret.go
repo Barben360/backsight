@@ -118,6 +118,14 @@ func previewScopeForState(cfg config.Config, rec *setup.Record, st *state.State)
 	if !config.IsMistral5Model(cfg.LLM.Model) {
 		return false, false, nil, "", nil
 	}
+	if cfg.Server.Mode == "remote" { // the host's scope, accepted when this PC joined it
+		serverID := ""
+		if st.RemoteServer != nil {
+			serverID = st.RemoteServer.ID
+		}
+		current, ok := rec.ClientPreviewScope(serverID, cfg.LLM.Provider, cfg.LLM.Model)
+		return true, ok, &current, "", nil
+	}
 	hostID, err = st.EnsureConsentHostID()
 	if err != nil {
 		return false, false, nil, "", err
@@ -204,6 +212,22 @@ func confirmLLMKeyScope(d paths.Dirs, cfg config.Config, rec *setup.Record) erro
 	return rec.Save(d.SetupFile())
 }
 
+// scopeFirstLLMKey is confirmLLMKeyScope before any config.toml: the key is
+// for the provider a stopped setup was given, if one was. Otherwise nobody
+// has named one yet: the scope stays unrecorded, and the install records it
+// once the key passes its provider's check.
+func scopeFirstLLMKey(d paths.Dirs, rec *setup.Record) error {
+	switch {
+	case rec == nil:
+		return nil
+	case !rec.Finished && rec.Answers["provider"] != "":
+		rec.ConfirmLLMKey(rec.Answers["provider"], rec.Answers["base_url"])
+	default:
+		rec.LLMKey = nil
+	}
+	return rec.Save(d.SetupFile())
+}
+
 // needLLMKeyConfirmation asks for a deliberate key reconfirmation after the
 // provider identity or endpoint host changed. It names no key material.
 func needLLMKeyConfirmation(resume string) *output.Error {
@@ -249,17 +273,20 @@ func newSecretSetCmd(e *env) *cobra.Command {
 				return &output.Error{Code: code, Message: err.Error()}
 			}
 			if name == "llm_api_key" {
-				cfg, err := config.Load(d.ConfigFile(), d, home)
-				if errors.Is(err, os.ErrNotExist) {
-					cfg = config.Default(d, home)
-				} else if err != nil {
-					return &output.Error{Code: output.Blocked, Message: err.Error()}
+				cfg, cfgErr := config.Load(d.ConfigFile(), d, home)
+				if cfgErr != nil && !errors.Is(cfgErr, os.ErrNotExist) {
+					return &output.Error{Code: output.Blocked, Message: cfgErr.Error()}
 				}
 				rec, err := setup.Load(d.SetupFile())
 				if err != nil {
 					return &output.Error{Code: output.Blocked, Message: err.Error()}
 				}
-				if err := confirmLLMKeyScope(d, cfg, rec); err != nil {
+				if cfgErr != nil {
+					err = scopeFirstLLMKey(d, rec)
+				} else {
+					err = confirmLLMKeyScope(d, cfg, rec)
+				}
+				if err != nil {
 					return &output.Error{Code: output.Blocked, Message: err.Error()}
 				}
 			}

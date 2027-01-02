@@ -25,6 +25,7 @@ import (
 	"github.com/Barben360/backsight/internal/claudecode"
 	"github.com/Barben360/backsight/internal/config"
 	consentpkg "github.com/Barben360/backsight/internal/consent"
+	"github.com/Barben360/backsight/internal/consentgate"
 	"github.com/Barben360/backsight/internal/doctor"
 	"github.com/Barben360/backsight/internal/fileimport"
 	"github.com/Barben360/backsight/internal/fsutil"
@@ -211,6 +212,8 @@ type setupEnv struct {
 	// startOnSession: Task Scheduler refused the server's task (Windows'
 	// pre-flight): the config step sets server.start_on_session.
 	startOnSession bool
+	// othersRejoin: this run replaced the key of a server other PCs reach.
+	othersRejoin bool
 	// taskAccepted: the pre-flight's probe task passed: the config step
 	// removes a server.start_on_session an earlier setup set.
 	taskAccepted bool
@@ -558,6 +561,15 @@ func (s *setupEnv) bootstrapPreviewConsent() error {
 	st, err := state.Load(s.dirs.StateFile())
 	if err != nil {
 		return err
+	}
+	if s.cfg != nil && s.cfg.Server.Mode == "remote" { // what connect recorded for the joined server
+		s.consentHostID, s.previewConsent = "", nil
+		if s.saved != nil && st.RemoteServer != nil {
+			if scope, ok := s.saved.PreviewConsents[st.RemoteServer.ID]; ok {
+				s.previewConsent = &scope
+			}
+		}
+		return nil
 	}
 	if st.ConsentHostID != "" {
 		s.consentHostID = st.ConsentHostID
@@ -1274,6 +1286,7 @@ func (s *setupEnv) steps(answers map[string]string, interactive bool, restart *b
 				if err := continueConsentRotationCommand(ctx, s.dirs, s.home, r.ConsentRotationID, r); err != nil {
 					return setup.Step{}, err
 				}
+				s.othersRejoin = cfg.Network.Exposure == "private"
 			}
 			// Another version deployed: server install would refuse it, and
 			// undo must not stop a server this run did not start.
@@ -1861,28 +1874,28 @@ func (s *setupEnv) execute(ctx context.Context, res setupResult, interactive boo
 	}
 	var nextConsent *consentpkg.Record
 	transition := false
-	if config.IsMistral5Model(answers["model"]) {
-		if answers["ack_preview"] != "yes" {
-			return res, &output.Error{Code: output.NeedsUser, Questions: []setup.Question{setup.PreviewQuestion(remote)},
-				Resume: "backsight setup --answer ack_preview=yes", Message: "Mistral Public Preview needs acknowledgment before anything changes: nothing was changed"}
+	preview := config.IsMistral5Model(answers["model"])
+	switch {
+	case remote && preview:
+		// A client accepts its host's terms with the host's token: only
+		// connect knows their version and the epoch of the key.
+		if err := consentgate.Check(s.dirs, s.cfg.LLM, true); err != nil {
+			return res, &output.Error{Code: output.NeedsUser, Message: err.Error() + "; nothing was changed"}
 		}
-		scopeCfg := nextCfg
-		if remote {
-			nativeProvider, nativeModel, nativeBase := setup.NormalizeProvider(answers["provider"], answers["model"], answers["base_url"])
-			if base, ok := answers["base_url"]; ok && base == "" || remote {
-				nativeBase = ""
-			}
-			scopeCfg = config.Config{Server: config.Server{Mode: "remote"}, LLM: config.LLM{Provider: nativeProvider, Model: nativeModel, BaseURL: nativeBase}}
+	case preview:
+		if answers["ack_preview"] != "yes" {
+			return res, &output.Error{Code: output.NeedsUser, Questions: []setup.Question{setup.PreviewQuestion(false)},
+				Resume: "backsight setup --answer ack_preview=yes", Message: "Mistral Public Preview needs acknowledgment before anything changes: nothing was changed"}
 		}
 		if rec.Steps == nil {
 			rec.Steps = []setup.Step{}
 		}
-		scope, err := confirmPreviewScope(s.dirs, "setup", scopeCfg, rec, s.consentHostID, s.consentEpoch)
+		scope, err := confirmPreviewScope(s.dirs, "setup", nextCfg, rec, s.consentHostID, s.consentEpoch)
 		if err != nil {
 			return res, blocked(err)
 		}
 		nextConsent, transition = &scope, true
-	} else if !remote {
+	case !remote:
 		st, err := state.Load(s.dirs.StateFile())
 		if err != nil {
 			return res, blocked(err)
@@ -1990,6 +2003,9 @@ func (s *setupEnv) execute(ctx context.Context, res setupResult, interactive boo
 		return st.Name == "codex_import" && st.Status == "done" && !strings.HasPrefix(st.Detail, "0 ")
 	}) {
 		res.NextSteps = append(res.NextSteps, "Codex's own memories are being imported in the background: backsight import list shows their progress")
+	}
+	if s.othersRejoin {
+		res.NextSteps = append(res.NextSteps, othersRejoin)
 	}
 	if answers["role"] == config.RoleServer {
 		res.NextSteps = append(res.NextSteps, "open the server to your other PCs: backsight server expose --private <this host's LAN or tailnet address> --out <file> "+

@@ -98,7 +98,7 @@ func newFlusher(d paths.Dirs, home string, cfg config.Config, sec config.Secrets
 	allowPreview := previewScope != nil && previewScope.Acknowledged && previewScope.Model == cfg.LLM.Model
 	return &retain.Flusher{Client: cl, Bank: cfg.Server.Bank, Dirs: d, Resolver: res, FoldKeptOut: foldKeptOut(d, home, cfg),
 		Exclude: cfg.Privacy.ExcludePaths, Headless: cfg.Privacy.SkipsEntrypoint, MachineID: machine, Version: buildinfo.Version, Now: now, RetainSince: since, Index: idx,
-		ServerID: serverID, SendsGeneration: generation, LLM: cfg.LLM, PreviewModel: cfg.LLM.Model, AllowPreview: allowPreview, PreviewScope: previewScope,
+		ServerID: serverID, SendsGeneration: generation, LLM: cfg.LLM, Remote: cfg.Server.Mode == "remote", PreviewModel: cfg.LLM.Model, AllowPreview: allowPreview, PreviewScope: previewScope,
 		Append: retain.AppendGate{MinChars: cfg.Retain.AppendMinChars, MaxWait: cfg.Retain.AppendMaxWaitDuration()},
 		// A rebuilt subagent report follows SubagentStop's rules (issue 285).
 		Outbox: notesOutboxFor(d, home, cfg), NoReports: !cfg.Components.Write, ReportMinChars: cfg.Hooks.SubagentReportMinChars, ReportProject: func(cwd string) string {

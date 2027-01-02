@@ -9,11 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 )
 
-// Prefix starts every legacy encoded token. PrefixV2 marks the optional
-// consent metadata; Decode intentionally remains legacy-only in this stage.
+// Prefix starts the token of an ordinary host, which every released client
+// reads. PrefixV2 starts one that carries a consent the client must ask for:
+// a client that knows only Prefix refuses it.
 const (
 	Prefix   = "bst1."
 	PrefixV2 = "bst2."
@@ -66,8 +68,7 @@ func (t Token) MarshalJSON() ([]byte, error) { return json.Marshal(t.String()) }
 type wire Token
 
 // Encode renders t as base64url JSON. Nil consent keeps the legacy bytes;
-// consent metadata selects PrefixV2. Decode remains legacy-only until the
-// remote-client plan adds dispatched decoding.
+// consent metadata selects PrefixV2.
 func Encode(t Token) string {
 	prefix := Prefix
 	if t.Consent != nil {
@@ -80,10 +81,65 @@ func Encode(t Token) string {
 // Decode parses an encoded token, spaces and newlines around it ignored.
 // Its errors say what is wrong, never the input or the key.
 func Decode(s string) (Token, error) {
-	s = strings.TrimSpace(s)
-	body, ok := strings.CutPrefix(s, Prefix)
+	if strings.HasPrefix(strings.TrimSpace(s), PrefixV2) {
+		return decodeV2(s)
+	}
+	return decodeV1(s)
+}
+
+// decodeV1 reads an ordinary host's token. One that carries consent is
+// refused: dropping it would join the host without asking.
+func decodeV1(s string) (Token, error) {
+	t, err := decodeBody(s, Prefix)
+	if err == nil && t.Consent != nil {
+		return Token{}, errors.New("connection token carries a consent its format does not allow: make a new one on the server's host")
+	}
+	if err != nil {
+		return Token{}, err
+	}
+	return t, nil
+}
+
+// decodeV2 reads the token of a host whose terms the client must accept: the
+// consent must be whole.
+func decodeV2(s string) (Token, error) {
+	t, err := decodeBody(s, PrefixV2)
+	if err != nil {
+		return Token{}, err
+	}
+	c := t.Consent
+	if c == nil {
+		return Token{}, errors.New("connection token has no consent terms")
+	}
+	u, err := url.Parse(c.NoticeURL)
+	switch {
+	case !epochRE.MatchString(c.ConsentEpoch):
+		return Token{}, errors.New("connection token has no valid consent epoch")
+	case !termsRE.MatchString(c.TermsVersion):
+		return Token{}, errors.New("connection token has no valid terms version")
+	case !kindRE.MatchString(c.Kind):
+		return Token{}, errors.New("connection token has no valid consent kind")
+	case err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || !printable(c.NoticeURL):
+		return Token{}, errors.New("connection token's terms notice is not an https address")
+	}
+	return t, nil
+}
+
+var (
+	epochRE = regexp.MustCompile(`^[0-9a-f]{32,128}$`)
+	termsRE = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
+	kindRE  = regexp.MustCompile(`^[a-z0-9-]{1,64}$`)
+)
+
+// printable: shown at a terminal as it is.
+func printable(s string) bool {
+	return !strings.ContainsFunc(s, func(r rune) bool { return r <= ' ' || r > '~' })
+}
+
+func decodeBody(s, prefix string) (Token, error) {
+	body, ok := strings.CutPrefix(strings.TrimSpace(s), prefix)
 	if !ok {
-		return Token{}, errors.New("not a backsight connection token (it starts with " + Prefix + ")")
+		return Token{}, errors.New("not a backsight connection token (it starts with " + Prefix + " or " + PrefixV2 + "), or one made by a newer backsight: update this PC")
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(body)
 	if err != nil {

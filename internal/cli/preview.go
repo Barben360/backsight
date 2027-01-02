@@ -5,6 +5,7 @@ import (
 
 	"github.com/Barben360/backsight/internal/config"
 	consentpkg "github.com/Barben360/backsight/internal/consent"
+	"github.com/Barben360/backsight/internal/consentgate"
 	"github.com/Barben360/backsight/internal/output"
 	"github.com/Barben360/backsight/internal/paths"
 	"github.com/Barben360/backsight/internal/setup"
@@ -46,6 +47,9 @@ func requirePreviewBulk(d paths.Dirs, cfg config.Config, allow bool, resume stri
 	if err != nil {
 		return nil, &output.Error{Code: output.Blocked, Message: err.Error()}
 	}
+	if (!required || !confirmed || current == nil) && cfg.Server.Mode == "remote" {
+		return nil, &output.Error{Code: output.NeedsUser, Resume: resume, Message: consentgate.ClientReason + ", then rerun " + resume + "; nothing was changed"}
+	}
 	if !required || !confirmed || current == nil {
 		return nil, &output.Error{Code: output.NeedsUser, Resume: resume,
 			Message: "the current Mistral Public Preview scope is not acknowledged; run backsight setup to acknowledge this provider, model and endpoint, then rerun " + resume + "; nothing was changed"}
@@ -81,6 +85,9 @@ func previewQueueHold(d paths.Dirs, cfg config.Config, recorded *consentpkg.Reco
 	required, confirmed, current, _, err := previewScopeForState(cfg, rec, &st)
 	if err != nil {
 		return hold("its Preview acknowledgment could not be read")
+	}
+	if (!required || !confirmed || current == nil) && cfg.Server.Mode == "remote" {
+		return hold(consentgate.ClientReason)
 	}
 	if !required || !confirmed || current == nil {
 		return hold("the current Mistral Public Preview scope is not acknowledged")

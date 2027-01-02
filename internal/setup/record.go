@@ -209,6 +209,21 @@ func (r *Record) ConfirmPreviewConsent(key string, scope consent.Record) {
 	r.PreviewConsents[key] = scope
 }
 
+// ClientPreviewScope is the scope this PC accepted for the server serverID it
+// joined, as its config names the host's provider and model today. The token
+// gives a client the host's epoch and terms, and no endpoint: a change of
+// either comes with another epoch, and a key this PC does not have. confirmed
+// is false without an exact acknowledged record.
+func (r *Record) ClientPreviewScope(serverID, provider, model string) (scope consent.Record, confirmed bool) {
+	if r == nil || serverID == "" {
+		return consent.Record{ServerID: serverID, Provider: provider, Model: model}, false
+	}
+	recorded := r.PreviewConsents[serverID]
+	scope = recorded
+	scope.HostID, scope.ServerID, scope.Provider, scope.Model, scope.EndpointHost = "", serverID, provider, model, ""
+	return scope, recorded.Acknowledged && recorded.ConsentEpoch != "" && recorded.SameScope(scope)
+}
+
 // Load reads path; a missing file is (nil, nil).
 func Load(path string) (*Record, error) {
 	b, err := os.ReadFile(path)

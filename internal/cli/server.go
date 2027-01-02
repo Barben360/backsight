@@ -435,6 +435,7 @@ func newServerInstallCmd(e *env) *cobra.Command {
 				return err
 			}
 			var res installResult
+			rotated := false // the server's API key, with its consent scope
 			// Text mode shows each step as it completes; JSON gets them all at the end.
 			add := func(name, status, detail string) {
 				st := step{name, status, detail}
@@ -561,6 +562,8 @@ func newServerInstallCmd(e *env) *cobra.Command {
 				if err := rotateDirectInstallConsent(cmd.Context(), d, home, previewCfg, installConsent); err != nil {
 					return err
 				}
+				sec, err := config.LoadSecrets(d.SecretsFile())
+				rotated = err == nil && existingSecrets.APIKey != "" && sec.APIKey != existingSecrets.APIKey
 			}
 
 			// 1. Config.
@@ -713,6 +716,9 @@ func newServerInstallCmd(e *env) *cobra.Command {
 				return e.report("server install", res, func() string { return "" }, err)
 			}
 			res.Warnings = installWarnings(cfg)
+			if rotated && cfg.Network.Exposure == "private" {
+				res.Warnings = append(res.Warnings, othersRejoin)
+			}
 			if err := rt.FetchAll(ctx); err != nil {
 				return fail(redacted(err, sec))
 			}

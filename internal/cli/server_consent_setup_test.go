@@ -14,6 +14,7 @@ import (
 	consentpkg "github.com/Barben360/backsight/internal/consent"
 	"github.com/Barben360/backsight/internal/output"
 	"github.com/Barben360/backsight/internal/redact"
+	"github.com/Barben360/backsight/internal/server"
 	"github.com/Barben360/backsight/internal/setup"
 	"github.com/Barben360/backsight/internal/state"
 )
@@ -66,17 +67,8 @@ func deployedSmall4(t *testing.T) (home string, dk *keyDocker) {
 
 // switchToFlash edits the Small 4 model of config.toml, as a user would.
 func switchToFlash(t *testing.T, home string) {
-	const from, to = `model = "mistral-small-2603"`, `model = "mistral-5-flash"`
 	t.Helper()
-	path := pathsOf(home).ConfigFile()
-	raw := mustRead(t, path)
-	edited := strings.Replace(raw, from, to, 1)
-	if edited == raw {
-		t.Fatalf("config has no %s:\n%s", from, raw)
-	}
-	if err := os.WriteFile(path, []byte(edited), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	replaceConfigText(t, home, `model = "mistral-small-2603"`, `model = "mistral-5-flash"`)
 }
 
 // A first install holds no credential any client could have: an install that
@@ -305,5 +297,123 @@ func TestAFailedRotationGoesBackToTheDeployedModel(t *testing.T) {
 	}
 	if env := mustRead(t, filepath.Join(composeDir(home), ".env")); strings.Contains(env, "mistral-5-flash") {
 		t.Error("the server's files still name the new model")
+	}
+}
+
+// Each part of the scope, changed by hand or by a new backsight, asks for the
+// terms again and gives the server another key and epoch, which locks out
+// every client that joined under the old one.
+func TestEachScopeChangeAsksAgainAndRotates(t *testing.T) {
+	for name, change := range map[string]func(t *testing.T, home string){
+		"endpoint": func(t *testing.T, home string) {
+			replaceConfigText(t, home, `base_url = "https://api.mistral.ai/v1"`, `base_url = "https://gateway.example.test/v1"`)
+		},
+		"native provider": func(t *testing.T, home string) {
+			replaceConfigText(t, home, `provider = "openai"`, `provider = "litellm"`)
+		},
+		"terms version": func(t *testing.T, home string) { // what an older backsight recorded
+			d := pathsOf(home)
+			rec, _ := setup.Load(d.SetupFile())
+			if err := state.Update(d, "test", func(st *state.State) error {
+				st.Consent.TermsVersion = "2026-06-01"
+				rec.ConfirmPreviewConsent(st.ConsentHostID, *st.Consent)
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := rec.Save(d.SetupFile()); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home, _ := deployedSmall4(t)
+			d := pathsOf(home)
+			switchToFlash(t, home)
+			answers := []string{"setup", "--answer", "consent=yes", "--non-interactive", "--json"}
+			acked := append(slices.Clone(answers), "--answer", "ack_preview=yes")
+			if code, out, errOut := run(t, acked...); code != output.OK {
+				t.Fatalf("into Flash: exit %d\n%s%s", code, out, errOut)
+			}
+			before, _ := config.LoadSecrets(d.SecretsFile())
+			was, _ := state.Load(d.StateFile())
+			change(t, home)
+			if code, out, errOut := run(t, "server", "token", "--out", filepath.Join(t.TempDir(), "tok")); code == output.OK {
+				t.Errorf("a token was made on the old acknowledgment\n%s%s", out, errOut)
+			}
+			if code, out, errOut := run(t, answers...); code != output.NeedsUser || !strings.Contains(out+errOut, "ack_preview") {
+				t.Fatalf("not asked again: exit %d\n%s%s", code, out, errOut)
+			}
+			t.Setenv("LLM", "fakellmkey") // another endpoint or provider: its key is confirmed too
+			if code, _, errOut := run(t, "secret", "set", "llm_api_key", "--from-env", "LLM"); code != output.OK {
+				t.Fatal(errOut)
+			}
+			if code, out, errOut := run(t, acked...); code != output.OK {
+				t.Fatalf("accepted again: exit %d\n%s%s", code, out, errOut)
+			}
+			after, _ := config.LoadSecrets(d.SecretsFile())
+			st, _ := state.Load(d.StateFile())
+			if after.APIKey == before.APIKey || after.PendingConsentRotation != nil || st.Consent == nil || st.Consent.ConsentEpoch == was.Consent.ConsentEpoch {
+				t.Errorf("key changed %v, pending %v, consent %+v", after.APIKey != before.APIKey, after.PendingConsentRotation != nil, st.Consent)
+			}
+			cfg, _ := config.Load(d.ConfigFile(), d, home)
+			if err := requireConsentState(d, cfg, after); err != nil {
+				t.Errorf("the new scope is not active: %v", err)
+			}
+		})
+	}
+}
+
+func replaceConfigText(t *testing.T, home, from, to string) {
+	t.Helper()
+	path := pathsOf(home).ConfigFile()
+	raw := mustRead(t, path)
+	edited := strings.Replace(raw, from, to, 1)
+	if edited == raw {
+		t.Fatalf("config has no %s:\n%s", from, raw)
+	}
+	if err := os.WriteFile(path, []byte(edited), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The key change locks the other PCs out: whoever switches the model is told,
+// by setup and by server install, when the server is open to them.
+func TestAConsentRotationTellsTheOtherPCsToJoinAgain(t *testing.T) {
+	for _, command := range []string{"setup", "server install"} {
+		for _, private := range []bool{true, false} {
+			home, _ := deployedSmall4(t)
+			switchToFlash(t, home)
+			if private {
+				path := pathsOf(home).ConfigFile()
+				if err := os.WriteFile(path, []byte(mustRead(t, path)+"\n[network]\nexposure = \"private\"\nbind_ip = \"192.168.1.10\"\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			args := []string{"setup", "--answer", "ack_preview=yes", "--answer", "consent=yes", "--non-interactive", "--json"}
+			if command == "server install" {
+				args = []string{"server", "install", "--answer", "ack_preview=yes", "--json"}
+			}
+			code, out, errOut := run(t, args...)
+			if code != output.OK {
+				t.Fatalf("%s: exit %d\n%s%s", command, code, out, errOut)
+			}
+			if told := strings.Contains(out, "every other PC") && strings.Contains(out, "backsight server token"); told != private {
+				t.Errorf("%s, open to other PCs %v: told %v\n%s", command, private, told, out)
+			}
+			code, out, _ = run(t, args...)
+			if code != output.OK || strings.Contains(out, "every other PC") {
+				t.Errorf("%s again, nothing rotated: exit %d\n%s", command, code, out)
+			}
+		}
+	}
+}
+
+// The one who carries a Preview token is told what the other PC needs.
+func TestTokenTextNamesWhatAPreviewTokenNeeds(t *testing.T) {
+	previewRotationHost(t)
+	code, out, errOut := run(t, "server", "token", "--out", filepath.Join(t.TempDir(), "a"))
+	if code != output.OK || !strings.Contains(out, "v"+server.Mistral5MinVersion) || !strings.Contains(out, "Public Preview") {
+		t.Errorf("exit %d\n%s%s", code, out, errOut)
 	}
 }

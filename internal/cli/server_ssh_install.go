@@ -669,7 +669,14 @@ func runSSHInstall(ctx context.Context, e *env, f sshInstallFlags) (sshInstallRe
 	previewAnswer, previewAnswered := answers["ack_preview"]
 	askPreview := previewRequired && previewAnswer != "yes"
 	if askPreview && !previewAnswered && h.PreviewConfirmed && h.PreviewScope != nil && h.PreviewScope.SameScope(previewScope) {
-		askPreview = false
+		// The host accepted them; this PC has too only if it joined under the
+		// same credential epoch.
+		rec, err := setup.Load(d.SetupFile())
+		if err != nil {
+			return res, blocked(err)
+		}
+		mine, confirmed := rec.ClientPreviewScope(h.PreviewScope.ServerID, previewProvider, previewModel)
+		askPreview = !confirmed || mine.ConsentEpoch != h.PreviewScope.ConsentEpoch
 	}
 
 	if keyNeeded && h.LLMKeyScopeRecorded {

@@ -89,7 +89,7 @@ func requireConsentState(d paths.Dirs, cfg config.Config, sec config.Secrets) er
 	if sec.PendingConsentRotation != nil {
 		return pendingConsentError(sec.PendingConsentRotation)
 	}
-	err := consentgate.Check(d, cfg.LLM)
+	err := consentgate.Check(d, cfg.LLM, cfg.Server.Mode == "remote")
 	var scopeErr *consentgate.ScopeError
 	switch {
 	case errors.As(err, &scopeErr):

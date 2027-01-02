@@ -20,6 +20,7 @@ import (
 	"aead.dev/minisign"
 
 	"github.com/Barben360/backsight/internal/config"
+	consentpkg "github.com/Barben360/backsight/internal/consent"
 	"github.com/Barben360/backsight/internal/output"
 	"github.com/Barben360/backsight/internal/release"
 	"github.com/Barben360/backsight/internal/setup"
@@ -437,6 +438,7 @@ type fakeHost struct {
 	keyScope                       string
 	keyConfirmed, keyScopeRecorded bool
 	keyAnswerID                    string
+	preview                        *consentpkg.Record // the Preview scope the host already accepted
 	tok                            token.Token
 	setupErr                       *output.Error     // what setup answers, once
 	drop                           string            // the step whose connection drops (ssh exits 255)
@@ -509,7 +511,8 @@ func (h *fakeHost) Run(_ context.Context, args []string, stdin io.Reader, stdout
 			code = reply(map[string]any{"state": fakeState, "config_exists": h.config, "server_role": h.role, "server_mode": h.mode}, nil)
 		case "secret list":
 			code = reply([]secretState{{Name: "api_key", Set: h.config}, {Name: "llm_api_key", Set: h.keySet, Required: true,
-				ScopeSHA256: h.keyScope, ScopeConfirmed: h.keyConfirmed, ScopeRecorded: h.keyScopeRecorded, CurrentAnswerID: h.keyAnswerID}}, nil)
+				ScopeSHA256: h.keyScope, ScopeConfirmed: h.keyConfirmed, ScopeRecorded: h.keyScopeRecorded, CurrentAnswerID: h.keyAnswerID,
+				PreviewRequired: h.preview != nil, PreviewConfirmed: h.preview != nil, PreviewScope: h.preview}}, nil)
 		case "secret set":
 			h.keySet = true
 			code = reply(map[string]string{"name": "llm_api_key"}, nil)
@@ -1342,6 +1345,42 @@ func TestSSHInstallPreviewAckPrecedesHostChangesAndIsForwarded(t *testing.T) {
 	}
 	if call := h.call("setup"); call == nil || !strings.Contains(strings.Join(call.words, " "), "--answer ack_preview=yes") {
 		t.Errorf("the host setup dropped ack_preview: %+v", call)
+	}
+}
+
+// A host that accepted the terms long ago says nothing of this PC: they are
+// asked here before anything changes there, and no more once this PC joined
+// under the same epoch.
+func TestSSHInstallAsksThisPCsPreviewAckOnAnAcknowledgedHost(t *testing.T) {
+	home, src, h := sshMachine(t, "100.101.1.2")
+	h.version, h.config, h.role, h.mode, h.keySet = "9.9.9", true, "server", "local", true
+	h.tok.LLM.Provider, h.tok.LLM.Model = "openai", "mistral-5-flash"
+	h.tok.Consent = &token.ConsentMetadata{ConsentEpoch: strings.Repeat("a", 32), TermsVersion: consentpkg.PreviewTermsVersion, Kind: consentpkg.PreviewKind, NoticeURL: consentpkg.PreviewNoticeURL}
+	scope := setup.NewPreviewScope("openai", "mistral-5-flash", "https://api.mistral.ai/v1", "host-id", h.tok.ServerID, h.tok.Consent.ConsentEpoch)
+	h.preview = &scope
+	args := sshInstallArgs(src, "--json")
+	code, out, errOut := run(t, args...)
+	if env := parseSSHInstall(t, out); code != output.NeedsUser || env.Error == nil || !strings.Contains(fmt.Sprint(env.Error.Questions), "ack_preview") {
+		t.Fatalf("this PC was not asked: exit %d, steps %v\n%s%s", code, h.steps(), out, errOut)
+	}
+	for _, step := range h.steps() {
+		if !slices.Contains([]string{"probe", "version", "paths", "secret list"}, step) {
+			t.Errorf("the host changed before this PC's acknowledgment: %v", h.steps())
+		}
+	}
+	if code, out, errOut := run(t, append(args, "--answer", "ack_preview=yes")...); code != output.OK {
+		t.Fatalf("acknowledged: exit %d\n%s%s", code, out, errOut)
+	}
+	if rec, _ := setup.Load(pathsOf(home).SetupFile()); rec == nil || rec.PreviewConsents[h.tok.ServerID].ConsentEpoch != h.tok.Consent.ConsentEpoch {
+		t.Errorf("this PC recorded nothing: %+v", rec)
+	}
+	if code, out, errOut := run(t, args...); code != output.OK {
+		t.Errorf("asked again for the same epoch: exit %d\n%s%s", code, out, errOut)
+	}
+	scope.ConsentEpoch = strings.Repeat("b", 32)
+	h.calls = nil
+	if code, out, errOut := run(t, args...); code != output.NeedsUser || h.call("setup") != nil {
+		t.Errorf("another epoch on the host: exit %d, steps %v\n%s%s", code, h.steps(), out, errOut)
 	}
 }
 

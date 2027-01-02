@@ -69,7 +69,7 @@ func TestRoundTripConsentWireMetadata(t *testing.T) {
 
 func TestDecodeLegacyRejectsConsentV2(t *testing.T) {
 	encoded := Encode(consentFull())
-	_, err := Decode(encoded)
+	_, err := decodeV1(encoded)
 	if err == nil {
 		t.Fatal("the bst1-only decoder accepted bst2")
 	}
@@ -89,6 +89,7 @@ func TestNeverPrintsConsentTokenKey(t *testing.T) {
 			}
 		}
 	}
+	tok.Consent.ConsentEpoch = "short"
 	if _, err := Decode(Encode(tok)); err == nil || strings.Contains(err.Error(), key) {
 		t.Errorf("decode error leaks the key: %v", err)
 	}

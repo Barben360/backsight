@@ -48,7 +48,7 @@ backsight server token --out <file>
 
 The file is readable by you only (mode 0600; on Windows an access list: you, SYSTEM and Administrators only, set before the token is written, whatever the folder allows; an existing file is replaced). Without `--out`, the token goes to a terminal only: `--json` or a piped output needs `--out`. The server must be exposed and running.
 
-Current connection tokens use `bst1`, including with Mistral Small 4. They carry the host's native provider, model and prices for cost estimates, but no base URL or LLM key; the client uses a known Mistral model prefix to display Mistral without receiving the endpoint.
+A token starts with `bst1.`, or with `bst2.` when the host extracts with a Mistral [Public Preview model](privacy.md#mistral-public-preview-models): that one also names the terms and a random consent epoch, and needs backsight v1.17.0 or newer on the other PC. An older one refuses it and changes nothing. Neither carries the host's base URL: the client knows Mistral by its model's name.
 
 - Carry the file to the other PC yourself (`scp` over your own ssh, a USB stick), never through a chat or a shared folder.
 - Once `connect` is done, delete it on both machines: the host keeps the file it wrote, and connect reminds you but never deletes it itself.
@@ -79,11 +79,22 @@ It then shows its plan and asks (`--answer consent=yes` without a terminal), and
 - the API key in `secrets.toml`;
 - the server's id in `state.json`, so this PC notices if another server ever answers at that address.
 
-Last, it runs setup's client steps: the wiring of Claude Code, Codex, Vibe or any combination (with Codex or Vibe installed, setup asks which: `--answer tools=claude-code`, `codex`, `vibe`, comma-separated; `--codex-home <dir>` names a Codex home other than `$CODEX_HOME` or `~/.codex`, `--vibe-home <dir>` a Vibe home other than `$VIBE_HOME` or `~/.vibe`), Claude Code's transcript retention, the background jobs, `backsight verify`, and the offer to import your past sessions ([backfill](glossary.md#backfill)), priced with the host's LLM. Nothing about the provider or backups: those are the host's. If the host extracts with a Claude subscription (the `claude-code` provider), your sessions are extracted on it too, so connect asks you to accept its terms first (`--answer ack_subscription=yes` without a terminal). If a setup step stops, `backsight setup --resume` goes on. Every flag is in [commands.md](commands.md#install-and-wiring).
+Last, it runs setup's client steps: the wiring of Claude Code, Codex, Vibe or any combination (with Codex or Vibe installed, setup asks which: `--answer tools=claude-code`, `codex`, `vibe`, comma-separated; `--codex-home <dir>` names a Codex home other than `$CODEX_HOME` or `~/.codex`, `--vibe-home <dir>` a Vibe home other than `$VIBE_HOME` or `~/.vibe`), Claude Code's transcript retention, the background jobs, `backsight verify`, and the offer to import your past sessions ([backfill](glossary.md#backfill)), priced with the host's LLM. Nothing about the provider or backups: those are the host's. If the host extracts with a Claude subscription (the `claude-code` provider), your sessions are extracted on it too, so connect asks you to accept its terms first (`--answer ack_subscription=yes` without a terminal). The same goes for a Mistral Public Preview model, whose terms allow training on what you send: see [a host on a Mistral Public Preview model](#a-host-on-a-mistral-public-preview-model). If a setup step stops, `backsight setup --resume` goes on. Every flag is in [commands.md](commands.md#install-and-wiring).
 
 Restart Claude Code (or run `/reload-plugins`), and Codex and Vibe if they are wired. Until then, a session open while you ran connect recalls from the new server at once (each hook reads the config when it runs), but its memory tools keep the old one: their searches and reads still go there, and they write nothing to it (a note Claude stores waits in this PC's queue for the new server).
 
 Such a session started before this PC joined. The 15-minute job leaves it to the backfill, but when Claude Code, Codex or Vibe ends it, it is sent whole to the new server, its turns from before the connect included, whatever you answered to the backfill offer: declining the backfill keeps out only the sessions that ended before. To keep a session off the shared server, end it before you run connect, and decline the backfill.
+
+## A host on a Mistral Public Preview model
+
+Your sessions go to the host, and the host's LLM reads them. With a Mistral 5 model, Mistral may then use them for training, with no opt-out ([the terms](privacy.md#mistral-public-preview-models)). So each PC accepts for itself:
+
+- **connect asks before it changes anything**: at a terminal after the plan, without one `--answer ack_preview=yes` (exit 10 until then). If you refuse, nothing is written or sent.
+- **Joining again with the same token does not ask again.** Another model, endpoint or version of the terms does.
+- **When the host moves to, from or between these models, its API key changes.** The other PCs lose access at once: their sessions and notes wait on each PC, and nothing is sent. To go on, make a new token on the host (`backsight server token --out <file>`) and run `backsight connect --token-file <file>` on each PC. What waited is then sent, once.
+- **Over ssh** (`backsight server install --ssh`), one `--answer ack_preview=yes` covers the host and this PC. It is asked even when the host has already accepted.
+
+If the host was stopped in the middle of such a change, it gives out no token and sends nothing until `backsight server start`, which puts the previous model and key back. Run the change again after that.
 
 ## A PC that already has its own server
 

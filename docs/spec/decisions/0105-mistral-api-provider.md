@@ -127,3 +127,17 @@ No push, PR, issue comment, tag or release occurs without the author's explicit 
 - Host mismatch on provider/model/endpoint/terms/epoch, crash injection at every rotation write, recovery of key + config + consent record, and no token while pending.
 - Client refusal changes/sends nothing; same epoch resumes; new provider/model/endpoint/terms/epoch asks again; old credentials hold unsent sessions and reconnect delivers each once.
 - Exact price rows/aliases, thinking-token cost, spending caps and `mistral/` drift lookup; existing provider, docs, public-text and regression suites.
+
+## As built (2027-01-02)
+
+Differences from the text above, and what it left open:
+
+- **First key (D3).** `secret set llm_api_key` before any `config.toml` takes the provider of the stopped setup. With none, its scope stays unrecorded until the provider check passes: recording the default provider's made every first install on another provider ask for the key twice.
+- **When setup rotates (D6).** Only on a deployed server whose provider key is confirmed. A first install, or a resume of one, has no credential to revoke and writes its scope directly.
+- **Recovery (D6).** The server's files are rendered from the restored `[llm]`, never from the one being left. The change to `config.toml` edits only the keys that differ and refuses an inline or dotted `llm` table.
+- **Client scope (D7).** A client compares its record with the terms version its host's token named, not with its own binary's: a host on other terms would otherwise hold its clients for good. New terms on the host always bring a new epoch and key.
+- **Where the client's record is written (D7).** With the server binding, as connect's last write. A stop before it leaves no acknowledgment, so every send is held until connect runs again. `setup` on a client never records one: it exits 10 and names connect.
+- **Refused before any call (D5, D7).** A `bst1` token that carries consent, a `bst2` one without it, a Mistral 5 model without consent, a consent kind or model this version does not know, and connect on a PC whose own server has an unfinished rotation.
+- **SSH (D7).** This PC's acknowledgment is asked before the host changes, even when the host already accepted, unless this PC's record has the host's epoch.
+- **The other PCs are announced.** setup and `server install` on an exposed server say that every other PC must join again; `server token` says what a `bst2` token needs.
+- **Not proven yet.** The real-key proofs (Docker and native) need the author. The automated chain runs the real server with its mock LLM under the Mistral 5 names.

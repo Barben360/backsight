@@ -212,7 +212,13 @@ func newServerTokenCmd(e *env) *cobra.Command {
 				return redacted(err, sec)
 			}
 			res := tokenResult{URL: url, Bank: cfg.Server.Bank, ServerID: id, Written: where}
-			return e.emit("server token", res, func() string { return tokenText(res, rotate) })
+			return e.emit("server token", res, func() string {
+				text := tokenText(res, rotate)
+				if tok.Consent != nil {
+					text += "This server extracts with a Mistral Public Preview model: the other PC needs backsight v" + server.Mistral5MinVersion + " or newer, and connect asks there to accept the Public Preview terms.\n"
+				}
+				return text
+			})
 		},
 	}
 	cmd.Flags().StringVar(&out, "out", "", "write the token to this file "+privateNote(runtime.GOOS)+" instead of the terminal")

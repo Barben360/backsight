@@ -157,7 +157,7 @@ func (f *Flusher) Reconcile(ctx context.Context) (Reconciled, error) {
 		f.Hold = err.Error()
 		return Reconciled{}, err
 	}
-	if err := consentgate.Check(f.Dirs, f.LLM); err != nil {
+	if err := consentgate.Check(f.Dirs, f.LLM, f.Remote); err != nil {
 		f.Hold = err.Error()
 		return Reconciled{}, err
 	}
@@ -360,7 +360,7 @@ func (f *Flusher) restoreHold() error {
 	if err := PendingRotationHold(f.Dirs); err != nil {
 		return err
 	}
-	if err := consentgate.Check(f.Dirs, f.LLM); err != nil {
+	if err := consentgate.Check(f.Dirs, f.LLM, f.Remote); err != nil {
 		return err
 	}
 	switch {

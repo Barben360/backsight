@@ -178,11 +178,21 @@ func SubscriptionQuestion(remote bool) Question {
 // extraction. One builder words local setup and a remote host's notice the
 // same way; historical sends always need their own separate answer.
 func PreviewQuestion(remote bool) Question {
+	return previewQuestion(remote, consent.PreviewTermsVersion, consent.PreviewNoticeURL)
+}
+
+// ClientPreviewQuestion is PreviewQuestion for a client joining a host, with
+// the terms the host's token names.
+func ClientPreviewQuestion(termsVersion, noticeURL string) Question {
+	return previewQuestion(true, termsVersion, noticeURL)
+}
+
+func previewQuestion(remote bool, termsVersion, noticeURL string) Question {
 	prompt := "Extracting with Mistral Public Preview: "
 	if remote {
 		prompt = "The server's host extracts with Mistral Public Preview, this PC's existing memories and future sessions included: "
 	}
-	prompt += "the terms (" + consent.PreviewNoticeURL + ") allow possible training use and provide no data-collection opt-out and no ZDR (Zero Data Retention). " +
+	prompt += "the terms (" + noticeURL + ", as of " + termsVersion + ") allow possible training use and provide no data-collection opt-out and no ZDR (Zero Data Retention). " +
 		"Model lifecycle: " + consent.PreviewLifecycleURL + ". Existing memories and future ordinary operation are included. " +
 		"Historical backfill (backfill=yes) and import (import=yes) each need a separate explicit yes. Accept?"
 	return Question{ID: "ack_preview", Prompt: prompt, Options: []Option{{Value: "yes", Label: "I accept"}}, Required: true}
@@ -633,6 +643,10 @@ func Resolve(in Inputs) ([]Question, map[string]string, error) {
 				}
 			}
 			desired := NewPreviewScope(nativeProvider, nativeModel, nativeBase, hostID, serverID, epoch)
+			if remote && recorded != nil { // the terms and no endpoint came with the host's token
+				desired = *recorded
+				desired.Provider, desired.Model = nativeProvider, nativeModel
+			}
 			if recorded == nil || !recorded.Acknowledged || !recorded.SameScope(desired) {
 				in.Saved = maps.Clone(in.Saved)
 				delete(in.Saved, "ack_preview")

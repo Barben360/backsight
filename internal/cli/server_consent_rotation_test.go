@@ -230,15 +230,6 @@ func TestInstallActivatesPreviewAndSwitchingAwayRotatesOrdinary(t *testing.T) {
 	}
 	installArgs := []string{"server", "install", "--api-port", strconv.Itoa(port), "--ui-port", "19999", "--provider", "mistral", "--model", "mistral-5-flash", "--answer", "ack_preview=yes"}
 	code, out, errOut := run(t, installArgs...)
-	if code != output.NeedsUser || !strings.Contains(out+errOut, "llm_api_key") {
-		t.Fatalf("first Preview install did not reach key reconfirmation: exit %d\n%s%s", code, out, errOut)
-	}
-	// The first key was recorded for the default provider scope. Confirm it
-	// again for Mistral, then resume the same acknowledged install.
-	if code, _, errOut := run(t, "secret", "set", "llm_api_key", "--from-env", "LLM"); code != output.OK {
-		t.Fatal(errOut)
-	}
-	code, out, errOut = run(t, installArgs...)
 	if code != output.OK {
 		t.Fatalf("first Preview install: exit %d\n%s%s", code, out, errOut)
 	}

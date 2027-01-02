@@ -86,6 +86,12 @@ Read the [commercial terms](https://legal.mistral.ai/terms/commercial-terms-of-s
 backsight setup --answer ack_preview=yes --answer consent=yes --non-interactive
 ```
 
+On a PC that joined another PC's server, setup cannot accept for it. Ask the host for a new token (`backsight server token --out <file>` there) and join again: `backsight connect --token-file <file> --answer ack_preview=yes`.
+
+- **The host's model changed and this PC's key is refused (401)**: the change replaced the server's key. This PC keeps its sessions and notes; the same new token and `backsight connect` send them.
+- **connect says to update backsight**: the token names a model or terms this version does not know. Run `backsight update apply`, then connect again.
+- **The error says `a consent credential rotation is unfinished`**: the server was stopped while its model and key were changing. Run `backsight server start`, which puts the previous ones back, then make the change again.
+
 For a held backfill or import queue, rerunning `jobs tick` alone is not enough: rerun the original `backsight retain backfill --allow-preview` or `backsight import notes --allow-preview` (replace `notes` with your folder) (or `backsight import --from codex --allow-preview`) so the queue records the new historical scope. Only then can a later tick continue it.
 
 - **A restore reconcile found lost work**: run the printed `backsight retain flush --session live --allow-preview` (replace `live` with the session id); it approves the reconcile before any cursor, index or queue change, and the next tick can resend.

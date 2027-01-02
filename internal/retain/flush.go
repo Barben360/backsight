@@ -86,6 +86,8 @@ type Flusher struct {
 	// LLM is the complete native scope checked against active host consent
 	// before every flush or reconcile.
 	LLM config.LLM
+	// Remote: this PC is a client, and LLM its host's.
+	Remote bool
 	// PreviewModel is the configured Mistral 5 model, when any. A reconcile
 	// that found lost work proceeds only with this manual operation's exact
 	// acknowledged PreviewScope; scheduled flushers have neither allowance.
