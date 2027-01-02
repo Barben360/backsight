@@ -316,14 +316,15 @@ func executeContext(ctx context.Context, args []string, stdout, stderr io.Writer
 	return code, e
 }
 
-// tokenInText is a connection token, or its start, inside a message.
-var tokenInText = regexp.MustCompile(regexp.QuoteMeta(token.Prefix) + `[A-Za-z0-9_=-]*`)
+// tokenInText is a connection token, or its start, inside a message. The
+// capture preserves which prefix was present when the token is masked.
+var tokenInText = regexp.MustCompile(`(` + regexp.QuoteMeta(token.Prefix) + `|` + regexp.QuoteMeta(token.PrefixV2) + `)[A-Za-z0-9_=-]*`)
 
 // maskTokens hides any connection token in err's message: a token typed
 // as a flag's value by mistake (--plan=bst1.…) is quoted back by the flag
 // parser, and it holds the API key.
 func maskTokens(err error) error {
-	if !strings.Contains(err.Error(), token.Prefix) {
+	if !tokenInText.MatchString(err.Error()) {
 		return err
 	}
 	var oe *output.Error
@@ -337,16 +338,16 @@ func maskTokens(err error) error {
 
 // maskTokenText hides any connection token in s.
 func maskTokenText(s string) string {
-	if !strings.Contains(s, token.Prefix) {
+	if !tokenInText.MatchString(s) {
 		return s
 	}
-	return tokenInText.ReplaceAllString(s, token.Prefix+"[redacted]")
+	return tokenInText.ReplaceAllString(s, `${1}[redacted]`)
 }
 
 // maskReported is maskTokens for report's error (nil passes), keeping a
 // failure the text already explains as one.
 func maskReported(err error) error {
-	if err == nil || !strings.Contains(err.Error(), token.Prefix) {
+	if err == nil || !tokenInText.MatchString(err.Error()) {
 		return err
 	}
 	var shown shownError

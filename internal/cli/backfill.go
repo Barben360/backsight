@@ -17,6 +17,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/Barben360/backsight/internal/config"
+	consentpkg "github.com/Barben360/backsight/internal/consent"
 	"github.com/Barben360/backsight/internal/harness"
 	"github.com/Barben360/backsight/internal/harnessid"
 	"github.com/Barben360/backsight/internal/hindsight"
@@ -39,6 +40,7 @@ var (
 
 type backfillFlags struct {
 	plan, allowSubscription bool
+	allowPreview            bool
 	queue                   bool // queue for jobs tick, send nothing now (setup)
 	status                  bool // read the progress, send nothing
 	since, project, dir     string
@@ -96,7 +98,14 @@ func newRetainBackfillCmd(e *env) *cobra.Command {
 			if cfg.LLM.Provider == "claude-code" && !fl.allowSubscription && !fl.plan {
 				return &output.Error{Code: output.Usage, Message: "the server extracts with your Claude subscription: backfill would replay months of sessions unattended, the automated use its terms restrict; rerun with --allow-subscription to accept"}
 			}
-			f, err := newFlusher(d, home, cfg, sec, generation, false)
+			var previewScope *consentpkg.Record
+			if !fl.plan {
+				previewScope, err = requirePreviewBulk(d, cfg, fl.allowPreview, "backsight retain backfill")
+				if err != nil {
+					return err
+				}
+			}
+			f, err := newFlusher(d, home, cfg, sec, generation, false, previewScope)
 			if err != nil {
 				return err
 			}
@@ -173,6 +182,7 @@ func newRetainBackfillCmd(e *env) *cobra.Command {
 				}
 				b.Paused = ""
 				b.AllowSubscription = fl.allowSubscription
+				b.PreviewConsent = previewScope
 				s.Backfill = b
 				return nil
 			})
@@ -204,6 +214,7 @@ func newRetainBackfillCmd(e *env) *cobra.Command {
 	cmd.Flags().Float64Var(&fl.maxCost, "max-cost", 0, "spending cap in the provider's currency (default 1.5 × the estimate)")
 	cmd.Flags().Int64Var(&fl.maxTokens, "max-tokens", 0, "token cap, for models without a price")
 	cmd.Flags().BoolVar(&fl.allowSubscription, "allow-subscription", false, "accept backfill on the Claude subscription lane")
+	cmd.Flags().BoolVar(&fl.allowPreview, "allow-preview", false, "accept this backfill on the current acknowledged Mistral Public Preview scope")
 	cmd.Flags().StringVar(&fl.dir, "projects-dir", "", "read transcripts from another Claude Code profile's projects directory")
 	cmd.Flags().StringVar(&fl.tools, "tools", "", "the coding tools whose past sessions to send: claude-code, codex, vibe, comma-separated for several (default: every tool wired; claude-code alone with --projects-dir)")
 	cmd.Flags().BoolVar(&fl.status, "status", false, "show the progress of the queued backfill, sending nothing (no server needed)")
@@ -370,7 +381,7 @@ func runBackfill(ctx context.Context, f *retain.Flusher, d paths.Dirs, cfg confi
 			Done: res.Done, Total: res.Total, Spent: res.Spent, Tokens: res.Tokens, Currency: prices.Currency})
 	}
 	ob := notesOutboxFor(d, f.Resolver.Home(), cfg)
-	ob.Gate = f.StartedOver // the replayed notes go to the server this run began with only
+	ob.Gate = notesGate(d, cfg, f.StartedOver) // the replayed notes go to the server this run began with only
 	// Connect started this PC's sends over: what this run would record is
 	// the old server's (a tick goes on with its other work).
 	startedOver := func() (backfillResult, error) {

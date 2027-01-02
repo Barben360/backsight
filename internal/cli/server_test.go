@@ -24,6 +24,7 @@ import (
 	"github.com/Barben360/backsight/internal/output"
 	"github.com/Barben360/backsight/internal/paths"
 	"github.com/Barben360/backsight/internal/server"
+	"github.com/Barben360/backsight/internal/setup"
 	"github.com/Barben360/backsight/internal/state"
 )
 
@@ -1118,6 +1119,125 @@ func TestServerInstallFromScratch(t *testing.T) {
 	}
 }
 
+func TestServerInstallPreviewAckPrecedesEveryHomeWrite(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		answer       string
+		wantCode     int
+		wantDeclined bool
+	}{
+		{name: "missing", wantCode: output.NeedsUser},
+		{name: "refused", answer: "no", wantCode: output.OK, wantDeclined: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := isolate(t)
+			f := withCompose(t)
+			args := []string{"server", "install", "--provider", "mistral", "--model", "mistral-5-flash", "--json"}
+			if tc.answer != "" {
+				args = append(args, "--answer", "ack_preview="+tc.answer)
+			}
+			code, out, errOut := run(t, args...)
+			var env struct {
+				Error *output.Error `json:"error"`
+				Data  struct {
+					Declined bool `json:"declined"`
+				} `json:"data"`
+			}
+			if err := json.Unmarshal([]byte(out), &env); err != nil {
+				t.Fatalf("envelope: %v\n%s%s", err, out, errOut)
+			}
+			if code != tc.wantCode {
+				t.Fatalf("exit %d, want %d\n%s%s", code, tc.wantCode, out, errOut)
+			}
+			if tc.wantCode == output.NeedsUser && (env.Error == nil || !strings.Contains(out, "ack_preview")) {
+				t.Errorf("missing acknowledgment error: %+v\n%s", env.Error, out)
+			}
+			if tc.wantDeclined && !env.Data.Declined {
+				t.Errorf("refusal was not declined: %+v", env.Data)
+			}
+			for name, path := range map[string]string{"config": pathsOf(home).ConfigFile(), "secrets": pathsOf(home).SecretsFile(), "state": pathsOf(home).StateFile(), "setup record": pathsOf(home).SetupFile()} {
+				if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("%s was written before acknowledgment: %s", name, path)
+				}
+			}
+			if len(f.calls) != 0 {
+				t.Errorf("compose ran before acknowledgment: %v", f.calls)
+			}
+		})
+	}
+}
+
+func TestServerInstallPreviewAckRecordsAndResumesTheExactScope(t *testing.T) {
+	home := isolate(t)
+	f := withCompose(t)
+	args := []string{"server", "install", "--provider", "mistral", "--model", "mistral-5-flash", "--json"}
+	code, out, errOut := run(t, append(args, "--answer", "ack_preview=yes")...)
+	if code != output.NeedsUser || !strings.Contains(out, "llm_api_key") || strings.Contains(out, "ack_preview") {
+		t.Fatalf("accepted install did not reach the existing key gate: exit %d\n%s%s", code, out, errOut)
+	}
+	rec, err := setup.Load(pathsOf(home).SetupFile())
+	if err != nil || rec == nil {
+		t.Fatalf("setup record: %+v, %v", rec, err)
+	}
+	st, err := state.Load(pathsOf(home).StateFile())
+	if err != nil || st.ConsentHostID == "" {
+		t.Fatalf("host state: %+v, %v", st, err)
+	}
+	scope, ok := rec.PreviewConsents[st.ConsentHostID]
+	if !ok || !scope.Acknowledged || scope.HostID != st.ConsentHostID || scope.Provider != "openai" || scope.Model != "mistral-5-flash" ||
+		scope.EndpointHost != "api.mistral.ai" || scope.TermsVersion != "2027-01-01" || scope.Kind != "mistral-public-preview" || len(scope.ConsentEpoch) != 32 {
+		t.Fatalf("recorded Preview scope: %+v, host %q", scope, st.ConsentHostID)
+	}
+	if len(f.calls) != 0 {
+		t.Fatalf("the missing-key stop ran compose: %v", f.calls)
+	}
+
+	code, out, errOut = run(t, args...)
+	if code != output.NeedsUser || !strings.Contains(out, "llm_api_key") || strings.Contains(out, "ack_preview") {
+		t.Errorf("the same scope asked again instead of reaching the key gate: exit %d\n%s%s", code, out, errOut)
+	}
+}
+
+func TestServerInstallPreviewAckInteractive(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		input     string
+		wantCode  int
+		wantScope bool
+	}{
+		{name: "decline", input: "n\n", wantCode: output.OK},
+		{name: "accept", input: "y\n", wantCode: output.NeedsUser, wantScope: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := isolate(t)
+			f := withCompose(t)
+			atATerminal(t, tc.input)
+			code, out, errOut := run(t, "server", "install", "--provider", "mistral", "--model", "mistral-5-flash")
+			if code != tc.wantCode || !strings.Contains(out, "Public Preview") {
+				t.Fatalf("exit %d, want %d\n%s%s", code, tc.wantCode, out, errOut)
+			}
+			if !tc.wantScope {
+				if !strings.Contains(out, "nothing changed") {
+					t.Errorf("decline did not say nothing changed: %s", out)
+				}
+				for _, path := range []string{pathsOf(home).ConfigFile(), pathsOf(home).SecretsFile(), pathsOf(home).StateFile(), pathsOf(home).SetupFile()} {
+					if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+						t.Errorf("decline wrote %s", path)
+					}
+				}
+			} else {
+				rec, err := setup.Load(pathsOf(home).SetupFile())
+				if err != nil || rec == nil || len(rec.PreviewConsents) != 1 {
+					t.Errorf("accepted prompt recorded no scope: %+v, %v", rec, err)
+				}
+			}
+			if len(f.calls) != 0 {
+				t.Errorf("compose ran before the missing-key stop: %v", f.calls)
+			}
+		})
+	}
+}
+
 func TestServerInstallStopsForTheLLMKey(t *testing.T) {
 	home := isolate(t)
 	f := withCompose(t)
@@ -1557,4 +1677,206 @@ func withoutInvalidated(answer string) string {
 	}
 	b, _ := json.Marshal(kept)
 	return string(b)
+}
+
+func TestServerInstallConfigNormalizesProviderPresets(t *testing.T) {
+	tests := []struct {
+		name         string
+		flags        installFlags
+		wantProvider string
+		wantModel    string
+		wantBaseURL  string
+	}{
+		{name: "Mistral defaults", flags: installFlags{provider: "mistral"}, wantProvider: "openai", wantModel: "mistral-5-flash", wantBaseURL: "https://api.mistral.ai/v1"},
+		{name: "Mistral explicit overrides", flags: installFlags{provider: "mistral", model: "mistral-large", base: "https://mistral.example.test/v1", modelSet: true, baseSet: true}, wantProvider: "openai", wantModel: "mistral-large", wantBaseURL: "https://mistral.example.test/v1"},
+		{name: "OpenAI preset defaults", flags: installFlags{provider: "openai"}, wantProvider: "openai", wantModel: "gpt-6-luna"},
+		{name: "custom OpenAI endpoint", flags: installFlags{provider: "openai", model: "house-model", base: "https://llm.example.test/v1", modelSet: true, baseSet: true}, wantProvider: "openai", wantModel: "house-model", wantBaseURL: "https://llm.example.test/v1"},
+		{name: "explicit empty base URL wins", flags: installFlags{provider: "ollama", baseSet: true}, wantProvider: "ollama", wantModel: "qwen3:8b"},
+		{name: "unlisted provider stays free text", flags: installFlags{provider: "groq", model: "llama", modelSet: true}, wantProvider: "groq", wantModel: "llama"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.flags.apiPort, tc.flags.uiPort = 8888, 9999 // Cobra's real defaults
+			raw := initialConfig(tc.flags)
+			if strings.Contains(string(raw), `provider = "mistral"`) {
+				t.Fatalf("the setup alias leaked into native config:\n%s", raw)
+			}
+			if strings.Contains(string(raw), "reasoning_effort") {
+				t.Fatalf("empty reasoning effort was written:\n%s", raw)
+			}
+			d := paths.Dirs{Data: t.TempDir(), Config: t.TempDir(), State: t.TempDir()}
+			cfg, err := configFromFlags(tc.flags, d, "/home/u")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.LLM.Provider != tc.wantProvider || cfg.LLM.Model != tc.wantModel || cfg.LLM.BaseURL != tc.wantBaseURL {
+				t.Errorf("LLM = (%q, %q, %q), want (%q, %q, %q)\nconfig:\n%s",
+					cfg.LLM.Provider, cfg.LLM.Model, cfg.LLM.BaseURL, tc.wantProvider, tc.wantModel, tc.wantBaseURL, raw)
+			}
+		})
+	}
+}
+
+func TestServerInstallConflictsCompareNormalizedNativeValues(t *testing.T) {
+	mistralConfig := config.Config{LLM: config.LLM{Provider: "openai", Model: "mistral-small-2603", BaseURL: "https://api.mistral.ai/v1"}}
+	tests := []struct {
+		name    string
+		cfg     config.Config
+		flags   installFlags
+		changed map[string]string
+		want    []string
+	}{
+		{
+			name:  "Mistral alias matches its native config",
+			cfg:   config.Config{LLM: config.LLM{Provider: "openai", Model: "mistral-5-flash", BaseURL: "https://api.mistral.ai/v1"}},
+			flags: installFlags{provider: "mistral"}, changed: map[string]string{"provider": "mistral"},
+		},
+		{
+			name: "the alias alone never moves a GA install to the Preview default", cfg: mistralConfig,
+			flags: installFlags{provider: "mistral"}, changed: map[string]string{"provider": "mistral"},
+			want: []string{"llm model"},
+		},
+		{
+			name:  "Mistral defaults do not match the OpenAI preset",
+			cfg:   config.Config{LLM: config.LLM{Provider: "openai", Model: "gpt-6-luna"}},
+			flags: installFlags{provider: "mistral"}, changed: map[string]string{"provider": "mistral"},
+			want: []string{"llm model", "llm base-url"},
+		},
+		{
+			name: "explicit model override conflicts without an alias conflict", cfg: mistralConfig,
+			flags:   installFlags{provider: "mistral", model: "other-model", modelSet: true},
+			changed: map[string]string{"provider": "mistral", "model": "other-model"},
+			want:    []string{"llm model"},
+		},
+		{
+			name:    "custom OpenAI endpoint matches itself",
+			cfg:     config.Config{LLM: config.LLM{Provider: "openai", Model: "house-model", BaseURL: "https://llm.example.test/v1"}},
+			flags:   installFlags{provider: "openai", model: "house-model", base: "https://llm.example.test/v1", modelSet: true, baseSet: true},
+			changed: map[string]string{"provider": "openai", "model": "house-model", "base-url": "https://llm.example.test/v1"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cmd := newServerInstallCmd(&env{})
+			for flag, value := range tc.changed {
+				if err := cmd.Flags().Set(flag, value); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got := conflicts(cmd, tc.cfg, tc.flags)
+			if len(got) != len(tc.want) {
+				t.Fatalf("conflicts = %q, want %d entries containing %q", got, len(tc.want), tc.want)
+			}
+			joined := strings.Join(got, "; ")
+			for _, want := range tc.want {
+				if !strings.Contains(joined, want) {
+					t.Errorf("conflicts %q do not contain %q", joined, want)
+				}
+			}
+		})
+	}
+}
+
+func writeMistralLLM(t *testing.T, home string) {
+	t.Helper()
+	path := pathsOf(home).ConfigFile()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw = append(raw, []byte("\n[llm]\nprovider = \"openai\"\nmodel = \"mistral-small-2603\"\nbase_url = \"https://api.mistral.ai/v1\"\n")...)
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestServerInstallStopsAndRecoversForChangedLLMKeyScope(t *testing.T) {
+	home := devInstall(t, true)
+	pointAt(t, home, fakeHindsight(t))
+	compose := withCompose(t)
+	writeMistralLLM(t, home)
+	rec := &setup.Record{SchemaVersion: setup.RecordVersion, Finished: true, Answers: map[string]string{}, Steps: []setup.Step{}}
+	rec.ConfirmLLMKey("deepseek", "")
+	if err := rec.Save(pathsOf(home).SetupFile()); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out, errOut := run(t, "server", "install", "--json")
+	if code != output.NeedsUser || !strings.Contains(out+errOut, "backsight secret set llm_api_key") {
+		t.Fatalf("changed scope was not refused: exit %d\n%s%s", code, out, errOut)
+	}
+	if len(compose.calls) != 0 {
+		t.Errorf("Compose started before key reconfirmation: %v", compose.calls)
+	}
+
+	withStdin(t, "fake-new-scope-key\n")
+	if code, _, errOut := run(t, "secret", "set", "llm_api_key"); code != output.OK {
+		t.Fatalf("secret set: exit %d %s", code, errOut)
+	}
+	compose.calls = nil
+	code, out, errOut = run(t, "server", "install", "--json")
+	if code != output.OK {
+		t.Fatalf("reconfirmed install: exit %d\n%s%s", code, out, errOut)
+	}
+	got, err := setup.Load(pathsOf(home).SetupFile())
+	if err != nil || got == nil || !got.LLMKeyConfirmed("mistral", "https://api.mistral.ai/v1") {
+		t.Errorf("confirmed scope = %+v, %v", got, err)
+	}
+}
+
+func TestServerInstallAdoptionRecordsScopeAfterProviderCheck(t *testing.T) {
+	home := devInstall(t, true)
+	pointAt(t, home, fakeHindsight(t))
+	withCompose(t)
+	writeMistralLLM(t, home)
+	extractFails.Store(true)
+	if code, out, errOut := run(t, "server", "install", "--json"); code == output.OK {
+		t.Fatalf("the fake provider check passed when it should fail:\n%s%s", out, errOut)
+	}
+	if rec, _ := setup.Load(pathsOf(home).SetupFile()); rec != nil && rec.LLMKey != nil {
+		t.Errorf("a failed provider check confirmed the scope: %+v", rec.LLMKey)
+	}
+
+	extractFails.Store(false)
+	if code, out, errOut := run(t, "server", "install", "--json"); code != output.OK {
+		t.Fatalf("adoption after the passing check: exit %d\n%s%s", code, out, errOut)
+	}
+	rec, err := setup.Load(pathsOf(home).SetupFile())
+	if err != nil || rec == nil || !rec.LLMKeyConfirmed("mistral", "https://api.mistral.ai/v1") {
+		t.Errorf("adopted scope = %+v, %v", rec, err)
+	}
+}
+
+func TestMistralServerLLMCheckDisplayIdentity(t *testing.T) {
+	t.Run("success", func(t *testing.T) {
+		home := devInstall(t, true)
+		pointAt(t, home, fakeHindsight(t))
+		writeMistralLLM(t, home)
+		code, out, errOut := run(t, "server", "llm", "check")
+		if code != output.OK || !strings.Contains(out, "mistral/mistral-small-2603: 1 fact(s) in English") || strings.Contains(out, "openai/mistral-small-2603") {
+			t.Errorf("exit %d\n%s%s", code, out, errOut)
+		}
+	})
+	t.Run("rejected key", func(t *testing.T) {
+		home := devInstall(t, true)
+		pointAt(t, home, fakeHindsight(t))
+		writeMistralLLM(t, home)
+		extractFails.Store(true)
+		code, out, errOut := run(t, "server", "llm", "check")
+		combined := out + errOut
+		if code == output.OK || !strings.Contains(combined, "the mistral API rejected the key") || strings.Contains(combined, "the openai API") || strings.Contains(combined, "fakellmkey") {
+			t.Errorf("exit %d\n%s%s", code, out, errOut)
+		}
+	})
+}
+
+func TestMistralServerInstallDisplayIdentity(t *testing.T) {
+	home := devInstall(t, true)
+	pointAt(t, home, fakeHindsight(t))
+	withCompose(t)
+	writeMistralLLM(t, home)
+	code, out, errOut := run(t, "server", "install")
+	if code != output.OK || !strings.Contains(out, "mistral/mistral-small-2603 extracted 1 English fact(s)") || strings.Contains(out, "openai/mistral-small-2603") {
+		t.Errorf("exit %d\n%s%s", code, out, errOut)
+	}
 }

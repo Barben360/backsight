@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pelletier/go-toml/v2"
 	"github.com/spf13/cobra"
 
 	"github.com/Barben360/backsight/internal/buildinfo"
@@ -394,6 +395,15 @@ func runUpdateApply(ctx context.Context, res *updateApplyResult, fl updateApplyF
 	d, cfg, err := updateConfig()
 	if err != nil {
 		return err
+	}
+	if cfg.Server.Mode == "local" {
+		sec, secretErr := config.LoadSecrets(d.SecretsFile())
+		if secretErr != nil && !errors.Is(secretErr, fs.ErrNotExist) {
+			return blocked(secretErr)
+		}
+		if err := requireConsentState(d, cfg, sec); err != nil {
+			return err
+		}
 	}
 	src := releaseSource(cfg, fl.source)
 	res.Source = src.Name()
@@ -1677,6 +1687,85 @@ func takeSnapshot(d paths.Dirs) (map[string][]byte, error) {
 	return saved, nil
 }
 
+// rollbackConfigMistral5 reports whether raw selects a recognized Mistral 5
+// model. It decodes only the model, so an unrelated invalid setting cannot
+// hide it. On malformed TOML, a recognized id anywhere in the file is treated
+// conservatively as Mistral 5: rollback must fail closed rather than guess.
+func rollbackConfigMistral5(raw []byte) bool {
+	var doc struct {
+		LLM struct {
+			Model string `toml:"model"`
+		} `toml:"llm"`
+	}
+	if err := toml.Unmarshal(raw, &doc); err == nil {
+		return config.IsMistral5Model(doc.LLM.Model)
+	}
+	for _, model := range []string{"mistral-5-flash", "mistral-5-0-flash", "mistral-5-nano", "mistral-5-0-nano"} {
+		if bytes.Contains(raw, []byte(model)) {
+			return true
+		}
+	}
+	return false
+}
+
+// rollbackSecretsMistral5 reports whether a pending rotation journal holds a
+// Mistral 5 previous or next LLM scope. Malformed journal TOML containing a
+// recognized id fails closed, as the config check does.
+func rollbackSecretsMistral5(raw []byte) bool {
+	var doc struct {
+		Pending *struct {
+			PreviousLLM struct {
+				Model string `toml:"model"`
+			} `toml:"previous_llm"`
+			NextLLM struct {
+				Model string `toml:"model"`
+			} `toml:"next_llm"`
+		} `toml:"pending_consent_rotation"`
+	}
+	if err := toml.Unmarshal(raw, &doc); err == nil && doc.Pending != nil {
+		return config.IsMistral5Model(doc.Pending.PreviousLLM.Model) || config.IsMistral5Model(doc.Pending.NextLLM.Model)
+	}
+	if !bytes.Contains(raw, []byte("pending_consent_rotation")) {
+		return false
+	}
+	for _, model := range []string{"mistral-5-flash", "mistral-5-0-flash", "mistral-5-nano", "mistral-5-0-nano"} {
+		if bytes.Contains(raw, []byte(model)) {
+			return true
+		}
+	}
+	return false
+}
+
+// mistral5RollbackRefusal refuses to put a current or snapshotted Mistral 5
+// config on a binary older than the first compatible release, or on one whose
+// version cannot be ordered. The recorded update version is authoritative:
+// a path or the running development binary must never make an unknown previous
+// version look supported.
+func (r *updateRollback) mistral5RollbackRefusal(cause error) error {
+	current, _ := os.ReadFile(r.d.ConfigFile())
+	secrets, _ := os.ReadFile(r.d.SecretsFile())
+	if !rollbackConfigMistral5(current) && !rollbackConfigMistral5(r.saved[r.d.ConfigFile()]) && !rollbackSecretsMistral5(secrets) {
+		return nil
+	}
+	previous := "unknown"
+	target := "the update"
+	if r.res != nil {
+		if r.res.Installed != "" {
+			previous = r.res.Installed
+		}
+		if r.res.Target != "" {
+			target = r.res.Target
+		}
+	}
+	minimum, minErr := release.Parse(server.Mistral5MinVersion)
+	previousVersion, prevErr := release.Parse(previous)
+	if minErr == nil && prevErr == nil && release.Compare(previousVersion, minimum) >= 0 {
+		return nil
+	}
+	return &output.Error{Code: output.NeedsUser, Message: fmt.Sprintf("update to %s failed (%v), but rolling back to backsight %s would leave a Mistral Public Preview model on a binary older than %s or with an unknown version: keep the newer binary or first select another model",
+		target, cause, previous, server.Mistral5MinVersion)}
+}
+
 func (r *updateRollback) removeBinary() {
 	if r.removeTarget {
 		_ = os.RemoveAll(filepath.Dir(r.target))
@@ -1695,6 +1784,9 @@ func (r *updateRollback) removeBinary() {
 func (r *updateRollback) run(ctx context.Context, cause error) error {
 	if r.committed {
 		return &output.Error{Code: output.Partial, Message: fmt.Sprintf("backsight %s is installed, but the update could not be recorded (%v): rerun backsight update apply", r.res.Target, cause)}
+	}
+	if err := r.mistral5RollbackRefusal(cause); err != nil {
+		return err
 	}
 	base := context.WithoutCancel(ctx)
 	var errs []string

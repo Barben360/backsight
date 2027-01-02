@@ -17,6 +17,8 @@ import (
 	"github.com/Barben360/backsight/internal/output"
 	"github.com/Barben360/backsight/internal/server"
 	"github.com/Barben360/backsight/internal/setup"
+	"github.com/Barben360/backsight/internal/state"
+	"github.com/Barben360/backsight/internal/token"
 )
 
 // Seams replaced by tests.
@@ -148,6 +150,9 @@ func runExpose(ctx context.Context, e *env, f exposeFlags) error {
 	if err != nil {
 		return err
 	}
+	if err := requireConsentState(d, cfg, sec); err != nil {
+		return err
+	}
 	raw, sha, err := fsutil.ReadHashed(d.ConfigFile())
 	if err != nil {
 		return blocked(err)
@@ -232,7 +237,11 @@ func runExpose(ctx context.Context, e *env, f exposeFlags) error {
 		res.Notes = append(res.Notes, note)
 	}
 	// Again under the lock: another command may have changed them.
-	if _, sec, err = loadServerConfig(); err != nil {
+	var current config.Config
+	if current, sec, err = loadServerConfig(); err != nil {
+		return err
+	}
+	if err := requireConsentState(d, current, sec); err != nil {
 		return err
 	}
 	// Both renders before any change: a missing secret changes nothing.
@@ -278,7 +287,18 @@ func runExpose(ctx context.Context, e *env, f exposeFlags) error {
 		id, v, err := serverIdentity(ctx, next, sec)
 		var where string
 		if err == nil {
-			where, err = writeToken(e, connectionToken(next, res.URL, sec, id, v), f.out)
+			err = bindConsentServerID(d, id)
+		}
+		if err == nil {
+			var st state.State
+			st, err = state.Load(d.StateFile())
+			if err == nil {
+				var tok token.Token
+				tok, err = connectionToken(next, res.URL, sec, id, v, st.Consent)
+				if err == nil {
+					where, err = writeToken(e, tok, f.out)
+				}
+			}
 		}
 		if err != nil {
 			res.Notes = append(res.Notes, "the connection token was not made ("+redacted(err, sec).Error()+"): "+tokenElsewhere)

@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Barben360/backsight/internal/config"
+	consentpkg "github.com/Barben360/backsight/internal/consent"
 	"github.com/Barben360/backsight/internal/fsutil"
 	"github.com/Barben360/backsight/internal/hindsight"
 	"github.com/Barben360/backsight/internal/output"
@@ -24,6 +25,7 @@ type foldFlags struct {
 	undo              string // the folded project whose fold is undone
 	plan              bool
 	allowSubscription bool
+	allowPreview      bool
 	answers           []string
 }
 
@@ -35,6 +37,9 @@ func (f foldFlags) resume() string {
 	cmd := retain.FoldCommand(f.from, f.into)
 	if f.allowSubscription {
 		cmd += " --allow-subscription"
+	}
+	if f.allowPreview {
+		cmd += " --allow-preview"
 	}
 	for _, a := range f.answers {
 		cmd += " --answer " + resumeWord(a)
@@ -120,6 +125,7 @@ sends under <old> keeps that name again, and what was moved stays in <new>.`,
 	cmd.Flags().BoolVar(&f.plan, "plan", false, "list what would move and what it would cost, change nothing")
 	cmd.Flags().StringArrayVar(&f.answers, "answer", nil, "answer a question: backup=done (a remote server, backed up on its host)")
 	cmd.Flags().BoolVar(&f.allowSubscription, "allow-subscription", false, "with the claude-code provider, let the server's work after the moves use your Claude subscription")
+	cmd.Flags().BoolVar(&f.allowPreview, "allow-preview", false, "with a Mistral Public Preview model, let the moves run on the current acknowledged scope")
 	return cmd
 }
 
@@ -163,7 +169,14 @@ func runFold(ctx context.Context, f foldFlags) (foldResult, error) {
 			return res, err
 		}
 	}
-	fl, err := newFlusher(d, home, cfg, sec, generation, false)
+	var previewScope *consentpkg.Record
+	if !f.plan {
+		previewScope, err = requirePreviewBulk(d, cfg, f.allowPreview, f.resume())
+		if err != nil {
+			return res, err
+		}
+	}
+	fl, err := newFlusher(d, home, cfg, sec, generation, false, previewScope)
 	if err != nil {
 		return res, err
 	}
@@ -330,7 +343,7 @@ func aliasNotWritten(res foldResult, f foldFlags, err error) (foldResult, error)
 // where it is, and doctor tells the other PCs.
 func runUndoFold(ctx context.Context, f foldFlags) (foldResult, error) {
 	res := foldResult{From: f.undo, Action: "planned", Undo: true, Documents: []foldDoc{}, Moved: []string{}}
-	if len(f.answers) > 0 || f.allowSubscription {
+	if len(f.answers) > 0 || f.allowSubscription || f.allowPreview {
 		return res, &output.Error{Code: output.Usage, Message: "--undo moves nothing and asks nothing: it takes --plan only"}
 	}
 	d, home, err := machine()

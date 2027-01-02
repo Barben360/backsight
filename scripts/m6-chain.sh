@@ -20,7 +20,7 @@
 # With no private IPv4 on the default route it fails on CI and is skipped
 # elsewhere.
 
-M6C_CHECKS=(two-clients codex-claude dedup-copied dedup-concurrent dedup-split key-rotation)
+M6C_CHECKS=(scrub two-clients codex-claude dedup-copied dedup-concurrent dedup-split key-rotation preview-consent)
 
 # shellcheck disable=SC2154 # work is main's, set before any driver call
 # m6_home <a|b|srv>: that machine's home, a directory of this run.

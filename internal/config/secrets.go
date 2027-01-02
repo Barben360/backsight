@@ -17,17 +17,19 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
+	"github.com/Barben360/backsight/internal/consent"
 	"github.com/Barben360/backsight/internal/fsutil"
 )
 
 // Secrets is secrets.toml (SPEC Appendix A.2), the only secret store in v1.
 // Its values never print: every fmt verb and JSON show which ones are set.
 type Secrets struct {
-	APIKey         string `toml:"api_key,omitempty"`
-	UIKey          string `toml:"ui_key,omitempty"`
-	DBPassword     string `toml:"db_password,omitempty"`
-	LLMAPIKey      string `toml:"llm_api_key,omitempty"`
-	BackupIdentity string `toml:"backup_identity,omitempty"`
+	APIKey                 string                   `toml:"api_key,omitempty"`
+	UIKey                  string                   `toml:"ui_key,omitempty"`
+	DBPassword             string                   `toml:"db_password,omitempty"`
+	LLMAPIKey              string                   `toml:"llm_api_key,omitempty"`
+	BackupIdentity         string                   `toml:"backup_identity,omitempty"`
+	PendingConsentRotation *consent.PendingRotation `toml:"pending_consent_rotation,omitempty"`
 }
 
 // Names maps each secret name to whether it is set.
@@ -41,6 +43,16 @@ func (s Secrets) Names() map[string]bool {
 func (s Secrets) Format(f fmt.State, _ rune) { _, _ = fmt.Fprintf(f, "Secrets%v", s.Names()) }
 
 func (s Secrets) MarshalJSON() ([]byte, error) { return json.Marshal(s.Names()) }
+
+// RedactValues returns every current secret and the previous server key held
+// by a pending rotation. Names and JSON deliberately remain boolean-only.
+func (s Secrets) RedactValues() []string {
+	values := []string{s.APIKey, s.UIKey, s.DBPassword, s.LLMAPIKey, s.BackupIdentity}
+	if s.PendingConsentRotation != nil {
+		values = append(values, s.PendingConsentRotation.PreviousAPIKey)
+	}
+	return values
+}
 
 // LoadSecrets reads path, refusing it when group or others can read it.
 func LoadSecrets(path string) (Secrets, error) {

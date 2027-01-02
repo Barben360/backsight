@@ -13,7 +13,7 @@ How to install backsight and set it up for Claude Code, Codex, Mistral Vibe or a
 - Or, instead or as well, **Codex** 0.167.0 or newer, with the `codex` command on your PATH: see [Codex](codex.md#requirements).
 - Or **Mistral Vibe** 3.2.9 or newer (3.2.10 or newer on Windows), with the `vibe` command on your PATH (`pip install mistral-vibe`): see [Mistral Vibe](vibe.md#requirements). On Windows, discoverable Git Bash is also required; the install refuses without it ([Windows](windows.md)).
 - **An LLM provider for the memory server**, which extracts memories from your sessions ([cost](../README.md#what-it-costs), [terms and data location](privacy.md#your-llm-provider)):
-  - an API key from a pay-as-you-go account: [DeepSeek](https://platform.deepseek.com/api_keys) (top up a few dollars first), [Anthropic](https://platform.claude.com/settings/keys) or [OpenAI](https://platform.openai.com/api-keys), or a compatible endpoint;
+  - an API key from a pay-as-you-go account: [DeepSeek](https://platform.deepseek.com/api_keys) (top up a few dollars first), [Anthropic](https://platform.claude.com/settings/keys), [OpenAI](https://platform.openai.com/api-keys) or [Mistral](https://docs.mistral.ai/getting-started/quickstarts/studio/activate-and-generate-api-key) (its default model, Mistral 5 Flash, is [Public Preview](privacy.md#mistral-public-preview-models); Small 4 is GA), or a compatible endpoint;
   - or [Ollama](https://ollama.com/download) on this machine, with no key (on Linux it must listen on an address the server container reaches: see [Local models with Ollama](#local-models-with-ollama));
   - or your Claude subscription, which Anthropic's terms are against: see [the subscription lane](privacy.md#the-claude-subscription-lane).
 - About **6 GB of free disk** for the server image and its models.
@@ -88,25 +88,27 @@ When it finishes, restart Claude Code (or run `/reload-plugins`) so the plugin l
 
 | Question | Choices | Default |
 |---|---|---|
-| `provider`: the LLM that extracts memories | `deepseek`, `anthropic`, `openai`, `ollama`, `claude-code` | `deepseek` |
-| `model` | depends on the provider | the provider's preset |
-| `base_url`, only with `anthropic`, `openai` or `ollama`: the provider's API address | a URL, or empty for the provider's own | the provider's own (`http://host.docker.internal:11434` with `ollama`) |
+| `provider`: the LLM that extracts memories | `deepseek`, `anthropic`, `openai`, `mistral`, `ollama`, `claude-code` | `deepseek` |
+| `model` | depends on the provider; with `mistral`: `mistral-5-flash`, `mistral-5-nano` (both Public Preview) or `mistral-small-2603` (GA) | the provider's preset (`mistral-5-flash` with `mistral`) |
+| `base_url`, only with `anthropic`, `openai`, `mistral` or `ollama`: the provider's API address | a URL, or empty for the provider's own | the provider's own (`https://api.mistral.ai/v1` with `mistral`, `http://host.docker.internal:11434` with `ollama`) |
 | `ack_subscription`, only with `claude-code`: accept the subscription's terms | `yes` | none, you must answer |
+| `ack_preview`, only with a Mistral 5 model: accept its [Public Preview terms](privacy.md#mistral-public-preview-models) (possible training use, no opt-out, no zero data retention), for the memories already on the server and for later sessions | `yes` | none, you must answer |
 | `tools`, only when Codex or Vibe is installed: which coding tools to wire | `claude-code`, `codex`, `vibe`, comma-separated for several | every tool found |
 | `retention`, only with Claude Code: how long it keeps transcripts | a number of days (`3650` offered), or `keep` (leave Claude Code's setting) | `3650` |
 | `backups`: daily encrypted backups | `on`, `off` | `on` |
 | `briefing_refresh`: how often the server may rewrite a project's briefing, the summary each session starts with; each option shows what it costs a month per active project with your model | `1h`, `6h`, `24h`, or any duration (`90m`; `0` is no floor) | `6h` |
 | `reference`, only when another Hindsight integration is wired: unwire it | `retire`, `keep` | `retire` |
-| `backfill`, only when a tool picked keeps past sessions (Claude Code's transcripts, Codex's history, Vibe's): import them in the background | `yes`, `no` | `yes` (`no` with `claude-code`) |
+| `backfill`, only when a tool picked keeps past sessions (Claude Code's transcripts, Codex's history, Vibe's): import them in the background | `yes`, `no` | `yes` (`no` with `claude-code` or a Mistral 5 model) |
 | `import`: import a folder of notes or another tool's memory files ([import](import.md)) | `yes`, `no` | `no` |
 | `import_path`, only after `import=yes`: the folder (`~` is your home folder) | a folder | none, you must answer; setup checks it holds files to import and shows their count and cost. A rerun leaves a folder already imported alone (`backsight import <folder>` sends its new files) |
-| `codex_import`, only with Codex, when its own memories hold files to send: import them in the background ([Codex](codex.md#codexs-own-memories)) | `yes`, `no` | `no` (`yes` recommended) |
+| `codex_import`, only with Codex, when its own memories hold files to send: import them in the background ([Codex](codex.md#codexs-own-memories)) | `yes`, `no` | `no` (`yes` recommended, except with a Mistral 5 model) |
 | `codex_memories`, only with Codex, when its own memories are on: turn them off | `off`, `keep` | `off` |
 | `consent`: go ahead with the plan | `yes`, `no` | none, you must answer |
 
 Notes on the choices:
 
 - **deepseek** is the default (model `deepseek-flash`, DeepSeek V4.1 Flash, not the Pro model) and among the cheapest; DeepSeek processes and stores data **in the People's Republic of China**. **anthropic** (Claude Haiku 5.5) costs about the same per session. **ollama** keeps everything on your machine, with lower quality memories and slow extraction on a CPU. **claude-code** uses your Claude subscription: Anthropic's terms say developers "may not collect, store, or intermediate Claude.ai credentials or session tokens" ([legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)), so an Anthropic API key is recommended instead; the usage also counts against your plan. Costs: [README](../README.md#what-it-costs); each provider's terms: [privacy.md](privacy.md#your-llm-provider).
+- **mistral** needs a separate Mistral API key and defaults to Mistral 5 Flash (`mistral-5-flash`), which is **Public Preview: Mistral may use what you send for training, with no opt-out and no zero data retention** ([what that covers](privacy.md#mistral-public-preview-models)). Setup stops until you accept it (`ack_preview`), and importing past sessions or files then defaults to `no`. Mistral Small 4 (`--answer model=mistral-small-2603`) is GA and has no such terms; Mistral 5 Nano (`mistral-5-nano`) is Preview too, at half Flash's price. Setup writes native `provider = "openai"`, the model and `base_url = "https://api.mistral.ai/v1"`; `mistral` is the setup answer, not a new Hindsight provider id ([configuration](configuration.md#llm-the-model-that-extracts-memories)). It is separate from Mistral Vibe authentication ([Vibe](vibe.md)).
 - **briefing_refresh**: each rewrite reads the project's memories with the server's LLM (about 105,000 input tokens). Measured on one install, a project worked on daily gets about 2 rewrites a day at `6h`, 5 at `1h` and 1 at `24h`; a project with no new memories gets none. A briefing can be as far behind as the floor; `memory_search` always finds the newest memories. Setup writes the answer to `config.toml` as `recall.briefing_refresh_interval` only when it is not `6h`; change it there later ([configuration](configuration.md)). Every PC sharing one memory should use the same value: a PC joined with `backsight connect` is not asked and keeps `6h` until you set it in its `config.toml`. On a Claude subscription, rewrites cost no money but count against your plan.
 - **retention**: Claude Code deletes transcripts after 30 days by default. Transcripts are the only source for importing past sessions and rebuilding memory, so setup offers to keep them ten years.
 - `backsight setup --plan` shows the checks, answers and steps without changing anything.
@@ -127,6 +129,8 @@ With the `claude-code` provider, run `claude setup-token` first and set its toke
 `backsight secret list` shows which secrets are set, never their values. Setup generates the server's API key, its web UI key and the database password, and, with backups on, the backup identity (in its jobs step).
 
 If the provider rejects the key (a typo, a revoked key), setup stops at the server step, says so, and leaves the server running. Set the right key with `backsight secret set llm_api_key`, then run `backsight setup --resume`: it takes the running server for its own and checks the key again.
+
+Changing `provider` or the `base_url` host requires confirming the key again: setup, direct install and SSH installation stop with exit 10 before startup until you run `backsight secret set llm_api_key` on the server's host, then resume or rerun the command. A model-only change within the same provider and endpoint keeps the confirmation. An existing install records its current scope after the key passes the provider check; the setup record holds only a non-secret scope hash and confirmation bit, never key material or a key fingerprint.
 
 ## Local models with Ollama
 

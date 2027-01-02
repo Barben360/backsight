@@ -277,3 +277,12 @@ func TestSessionStartBannerShowsTheExtractionHold(t *testing.T) {
 		t.Errorf("held\n got %q\nwant %q", got, want)
 	}
 }
+
+func TestMistralFirstSessionNotice(t *testing.T) {
+	home := hookHome(t)
+	writeMistralLLM(t, home)
+	lines := strings.Split(startBanner(t, home, "s1"), "\n")
+	if len(lines) == 0 || !strings.Contains(lines[0], "processed by mistral;") || strings.Contains(lines[0], "processed by openai;") {
+		t.Errorf("banner %q", lines)
+	}
+}

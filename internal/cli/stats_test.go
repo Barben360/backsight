@@ -692,3 +692,33 @@ func TestStatsCountsUsedMemoriesTheFloorCut(t *testing.T) {
 		t.Errorf("empty journal:\n%s", out)
 	}
 }
+
+func TestStatsMistralSmall4Price(t *testing.T) {
+	home := devInstall(t, true)
+	pointAt(t, home, fakeHindsight(t))
+	writeMistralLLM(t, home)
+	llmInput.Store(2_000_000)
+	llmThoughts.Store(1_000_000)
+	t.Cleanup(func() { llmInput.Store(0); llmThoughts.Store(0) })
+	code, out, errOut := run(t, "stats", "7")
+	// 2M fresh input at 0.15 plus 1M thinking tokens at the 0.60 output
+	// price is 0.90 USD; thinking is not free or input-priced.
+	if code != output.OK || !strings.Contains(out, "2000000 input (0 cached), 1000000 output tokens: 0.90 USD") || strings.Contains(out, "no price known") {
+		t.Errorf("exit %d\n%s%s", code, out, errOut)
+	}
+}
+
+// The host's Flash is priced from the binary's table, its thinking tokens as
+// output: 2M fresh input at 0.21 plus 1M thinking at 0.60.
+func TestStatsMistral5Price(t *testing.T) {
+	home := devInstall(t, true)
+	pointAt(t, home, fakeHindsight(t))
+	useMistral5Preview(t, home, "mistral-5-flash", true)
+	llmInput.Store(2_000_000)
+	llmThoughts.Store(1_000_000)
+	t.Cleanup(func() { llmInput.Store(0); llmThoughts.Store(0) })
+	code, out, errOut := run(t, "stats", "7")
+	if code != output.OK || !strings.Contains(out, "2000000 input (0 cached), 1000000 output tokens: 1.02 USD") || strings.Contains(out, "no price known") {
+		t.Errorf("exit %d\n%s%s", code, out, errOut)
+	}
+}

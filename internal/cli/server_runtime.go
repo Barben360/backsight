@@ -275,6 +275,9 @@ func runSwitch(ctx context.Context, e *env, to string, f switchFlags) (switchRes
 	if err != nil {
 		return res, err
 	}
+	if err := requireConsentState(d, cfg, sec); err != nil {
+		return res, err
+	}
 	st, err := state.Load(d.StateFile())
 	if err != nil {
 		return res, blocked(err)

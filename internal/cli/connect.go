@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 
 	"github.com/Barben360/backsight/internal/claudecode"
 	"github.com/Barben360/backsight/internal/config"
+	consentpkg "github.com/Barben360/backsight/internal/consent"
 	"github.com/Barben360/backsight/internal/doctor"
 	"github.com/Barben360/backsight/internal/fsutil"
 	"github.com/Barben360/backsight/internal/hindsight"
@@ -142,7 +144,10 @@ func newConnectCmd(e *env) *cobra.Command {
 }
 
 // looksLikeToken: a value that is, or starts like, a connection token.
-func looksLikeToken(s string) bool { return strings.HasPrefix(strings.TrimSpace(s), token.Prefix) }
+func looksLikeToken(s string) bool {
+	s = strings.TrimSpace(s)
+	return strings.HasPrefix(s, token.Prefix) || strings.HasPrefix(s, token.PrefixV2)
+}
 
 // readToken reads and decodes the connection token from stdin (flag "-")
 // or from file. Its errors never quote the token.
@@ -338,10 +343,59 @@ func connectConfig(d paths.Dirs, home string, raw []byte, tok token.Token) ([]by
 		return nil, config.Config{}, &output.Error{Code: output.Blocked, Message: err.Error()}
 	}
 	cfg, err := config.Parse(out, d.ConfigFile(), d, home)
+	// The base URL of this PC's former provider would name that provider as
+	// the one that reads the sessions: the host's token carries none.
+	if was, werr := config.Parse(raw, d.ConfigFile(), d, home); err == nil && werr == nil && cfg.LLM.BaseURL != "" && (was.LLM.Provider != cfg.LLM.Provider || was.LLM.Model != cfg.LLM.Model) {
+		llm := cfg.LLM
+		llm.BaseURL = ""
+		if out, err = config.SetLLM(out, llm); err == nil {
+			cfg, err = config.Parse(out, d.ConfigFile(), d, home)
+		}
+	}
 	if err != nil {
 		return nil, cfg, &output.Error{Code: output.Blocked, Message: "config.toml once connected would not load: " + err.Error()}
 	}
 	return out, cfg, nil
+}
+
+// knownConsent refuses a token whose Public Preview terms this version cannot
+// ask for: a Mistral 5 host without them, another kind, or another model.
+func knownConsent(tok token.Token) error {
+	switch preview := config.IsMistral5Model(tok.LLM.Model); {
+	case tok.Consent == nil && preview:
+		return &output.Error{Code: output.Blocked, Message: "this token names " + tok.LLM.Model + ", a Mistral Public Preview model, without its terms: on the server's host, update backsight (backsight update apply), run backsight setup, then make a new token; nothing was changed"}
+	case tok.Consent != nil && (tok.Consent.Kind != consentpkg.PreviewKind || !preview):
+		return &output.Error{Code: output.Blocked, Message: "this token asks for terms this version of backsight does not know (" + strconv.Quote(tok.LLM.Model) + "): update this PC (backsight update apply), then connect again; nothing was changed"}
+	}
+	return nil
+}
+
+// clientScope is the consent a client gives: the server, its provider and
+// model, and the terms and credential epoch of its token.
+func clientScope(tok token.Token) consentpkg.Record {
+	return consentpkg.Record{ServerID: tok.ServerID, Provider: tok.LLM.Provider, Model: tok.LLM.Model, TermsVersion: tok.Consent.TermsVersion,
+		Kind: tok.Consent.Kind, NoticeURL: tok.Consent.NoticeURL, ConsentEpoch: tok.Consent.ConsentEpoch}
+}
+
+// recordClientConsent saves the accepted scope of tok's server; nothing for
+// an ordinary host.
+func recordClientConsent(d paths.Dirs, tok token.Token) error {
+	if tok.Consent == nil {
+		return nil
+	}
+	rec, err := setup.Load(d.SetupFile())
+	if err != nil {
+		return err
+	}
+	if rec == nil {
+		rec = &setup.Record{SchemaVersion: setup.RecordVersion, Finished: true, Steps: []setup.Step{}}
+	}
+	if rec.Answers == nil {
+		rec.Answers = map[string]string{}
+	}
+	rec.Answers["ack_preview"] = "yes"
+	rec.ConfirmPreviewConsent(tok.ServerID, clientScope(tok))
+	return rec.Save(d.SetupFile())
 }
 
 // connectMeta is what resetRetain records next to the files it moved: the
@@ -814,6 +868,17 @@ func runConnect(ctx context.Context, e *env, f connectFlags) (connectResult, err
 	if err := updateIncomplete(d, "connect"); err != nil {
 		return res, err
 	}
+	// Before any call: connect writes its key where an unfinished rotation of
+	// this PC's own server keeps the one it must go back to.
+	if sec, err := config.LoadSecrets(d.SecretsFile()); err == nil && sec.PendingConsentRotation != nil {
+		return res, pendingConsentError(sec.PendingConsentRotation)
+	}
+	if err := knownConsent(tok); err != nil {
+		return res, err
+	}
+	if v, ok := answers["ack_preview"]; ok && tok.Consent != nil && v != "yes" && v != "no" {
+		return res, &output.Error{Code: output.Usage, Message: "answer ack_preview=" + v + ": want yes or no"}
+	}
 	situation, cfg, err := situationOf(d, home, tok)
 	if err != nil {
 		return res, err
@@ -884,12 +949,27 @@ func runConnect(ctx context.Context, e *env, f connectFlags) (connectResult, err
 			askAck = false
 		}
 	}
-	ack := setup.SubscriptionQuestion(true)
+	ack, ackWhy := setup.SubscriptionQuestion(true), "the server's host extracts with a Claude subscription"
+	// A host extracting with Mistral Public Preview: the same, for the exact
+	// server, model, terms and credential epoch its token names.
+	if tok.Consent != nil {
+		ack, ackWhy = setup.ClientPreviewQuestion(tok.Consent.TermsVersion, tok.Consent.NoticeURL), "the server's host extracts with a Mistral Public Preview model"
+		rec, err := setup.Load(d.SetupFile())
+		if err != nil {
+			return res, blocked(err)
+		}
+		want := clientScope(tok)
+		askAck = answers["ack_preview"] != "yes" && (answers["ack_preview"] == "no" || !rec.PreviewConsentConfirmed(tok.ServerID, want))
+	}
 	if askAck {
 		res.Questions = []setup.Question{ack}
-		res.Steps = append(res.Steps, step{Name: "ack_subscription", Status: "planned", Detail: "ask: " + ack.Prompt})
+		res.Steps = append(res.Steps, step{Name: ack.ID, Status: "planned", Detail: "ask: " + ack.Prompt})
 	}
 	if f.plan {
+		return res, nil
+	}
+	if tok.Consent != nil && answers["ack_preview"] == "no" {
+		res.Declined = true
 		return res, nil
 	}
 
@@ -912,7 +992,7 @@ func runConnect(ctx context.Context, e *env, f connectFlags) (connectResult, err
 				res.Declined = true
 				return res, nil
 			}
-			answers["ack_subscription"], askAck = "yes", false
+			answers[ack.ID], askAck = "yes", false
 		}
 		if !confirm(e, "Join this server? [y/N] ") {
 			res.Declined = true
@@ -931,11 +1011,11 @@ func runConnect(ctx context.Context, e *env, f connectFlags) (connectResult, err
 			res.Declined = true
 			return res, nil
 		}
-		answers["ack_subscription"], askAck = "yes", false
+		answers[ack.ID], askAck = "yes", false
 	}
 	if askAck {
-		return res, &output.Error{Code: output.NeedsUser, Message: "the server's host extracts with a Claude subscription: connect asks you to accept its terms before it changes anything (nothing was changed); rerun with --answer ack_subscription=yes",
-			Questions: res.Questions, Resume: resume + " --answer ack_subscription=yes"}
+		return res, &output.Error{Code: output.NeedsUser, Message: ackWhy + ": connect asks you to accept its terms before it changes anything (nothing was changed); rerun with --answer " + ack.ID + "=yes",
+			Questions: res.Questions, Resume: resume + " --answer " + ack.ID + "=yes"}
 	}
 
 	var own server.Runtime // this PC's server, stopped once its backup verified
@@ -986,8 +1066,13 @@ func runConnect(ctx context.Context, e *env, f connectFlags) (connectResult, err
 			setupAnswers = append(setupAnswers, a)
 		}
 	}
-	if answers["ack_subscription"] == "yes" && !slices.ContainsFunc(setupAnswers, func(a string) bool { k, _, _ := strings.Cut(a, "="); return strings.TrimSpace(k) == "ack_subscription" }) {
-		setupAnswers = append(setupAnswers, "ack_subscription=yes") // given at the prompt
+	if tok.Consent != nil {
+		answers["ack_preview"] = "yes" // given, or recorded for this exact scope
+	}
+	for _, id := range []string{"ack_subscription", "ack_preview"} { // given at the prompt
+		if answers[id] == "yes" && !slices.ContainsFunc(setupAnswers, func(a string) bool { k, _, _ := strings.Cut(a, "="); return strings.TrimSpace(k) == id }) {
+			setupAnswers = append(setupAnswers, id+"=yes")
+		}
 	}
 	sr, err := runSetup(ctx, e, setupFlags{answers: append(setupAnswers, "consent=yes"), answersFile: f.answersFile, nonInteractive: f.nonInteractive, configDir: f.configDir, codexHome: f.codexHome, vibeHome: f.vibeHome})
 	res.Setup = &sr
@@ -1027,8 +1112,9 @@ func connectPlan(d paths.Dirs, home string, f connectFlags, tok token.Token, sit
 		verb = "write "
 	}
 	llm := "the host's LLM for cost estimates"
+	displayProvider := config.LLM{Provider: tok.LLM.Provider, Model: tok.LLM.Model}.DisplayProvider()
 	if tok.LLM.Model != "" {
-		llm = "the host's LLM (" + tok.LLM.Provider + "/" + tok.LLM.Model + ") for cost estimates"
+		llm = "the host's LLM (" + displayProvider + "/" + tok.LLM.Model + ") for cost estimates"
 	}
 	steps := []step{{Name: "config", Status: "planned", Detail: verb + d.ConfigFile() + ": [server] url " + tok.URL + ", bank " + tok.Bank + ", mode remote; [llm] " + llm + ", never a key"}}
 	steps = append(steps, step{Name: "secrets", Status: "planned", Detail: "api_key in " + d.SecretsFile() + " " + privateNote(connectGOOS)})
@@ -1351,7 +1437,12 @@ func applyConnect(ctx context.Context, d paths.Dirs, home string, tok token.Toke
 			return rollback(fmt.Errorf("raising this PC's sends generation in %s: %w", d.StateFile(), err))
 		}
 	}
+	// The acknowledgment goes with the binding: a connect that stops before
+	// leaves none, and this PC then sends nothing to a Preview host.
 	err = connectFault("binding")
+	if err == nil {
+		err = recordClientConsent(d, tok)
+	}
 	if err == nil {
 		err = state.UpdateWithin(d, "connect", 5*time.Second, func(s *state.State) error {
 			s.RemoteServer = &state.RemoteServer{ID: tok.ServerID, URL: tok.URL, ConnectedAt: at}

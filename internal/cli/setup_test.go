@@ -2406,3 +2406,260 @@ func TestSetupPlanSaysNoBriefingFloor(t *testing.T) {
 	}
 	t.Errorf("no floor not in the plan:\n%s", out)
 }
+
+func TestSetupConfigNormalizesProviderAnswers(t *testing.T) {
+	tests := []struct {
+		name         string
+		answers      map[string]string
+		wantProvider string
+		wantModel    string
+		wantBaseURL  string
+	}{
+		{
+			name:         "Mistral answer becomes the native OpenAI triple",
+			answers:      map[string]string{"api_port": "8888", "ui_port": "9999", "provider": "mistral", "model": "mistral-small-2603", "base_url": "https://api.mistral.ai/v1"},
+			wantProvider: "openai", wantModel: "mistral-small-2603", wantBaseURL: "https://api.mistral.ai/v1",
+		},
+		{
+			name:         "an explicitly empty base URL stays empty",
+			answers:      map[string]string{"api_port": "8888", "ui_port": "9999", "provider": "ollama", "model": "qwen3:8b", "base_url": ""},
+			wantProvider: "ollama", wantModel: "qwen3:8b",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := setupConfig(tc.answers)
+			if strings.Contains(string(raw), `provider = "mistral"`) {
+				t.Fatalf("the setup alias leaked into native config:\n%s", raw)
+			}
+			if strings.Contains(string(raw), "reasoning_effort") {
+				t.Fatalf("empty reasoning effort was written:\n%s", raw)
+			}
+			d := paths.Dirs{Data: t.TempDir(), Config: t.TempDir(), State: t.TempDir()}
+			cfg, err := config.Parse(raw, "config.toml", d, "/home/u")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.LLM.Provider != tc.wantProvider || cfg.LLM.Model != tc.wantModel || cfg.LLM.BaseURL != tc.wantBaseURL {
+				t.Errorf("LLM = (%q, %q, %q), want (%q, %q, %q)\nconfig:\n%s",
+					cfg.LLM.Provider, cfg.LLM.Model, cfg.LLM.BaseURL, tc.wantProvider, tc.wantModel, tc.wantBaseURL, raw)
+			}
+		})
+	}
+}
+
+func TestSetupAdoptsMistralNativeConfig(t *testing.T) {
+	home, f := setupMachine(t)
+	withLLMKey(t, home)
+	cfg := pathsOf(home).ConfigFile()
+	raw := []byte("schema_version = 1\n[server]\nurl = \"http://127.0.0.1:18888\"\nui_port = 19999\n[llm]\nprovider = \"openai\"\nmodel = \"mistral-small-2603\"\nbase_url = \"https://api.mistral.ai/v1\"\n")
+	if err := os.WriteFile(cfg, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := run(t, "setup", "--answer", "provider=mistral", "--answer", "model=mistral-small-2603", "--answer", "consent=yes", "--non-interactive", "--json")
+	if code != output.OK {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+	if after, _ := os.ReadFile(cfg); string(after) != string(raw) {
+		t.Errorf("adoption rewrote the native config:\n%s", after)
+	}
+	rec, _ := setup.Load(pathsOf(home).SetupFile())
+	if rec == nil {
+		t.Fatal("adoption wrote no setup record")
+	}
+	if rec.Answers["provider"] != "mistral" || rec.Answers["model"] != "mistral-small-2603" || rec.Answers["base_url"] != "https://api.mistral.ai/v1" {
+		t.Errorf("record answers = %v, want the Mistral identity and native triple", rec.Answers)
+	}
+	if len(f.calls) == 0 {
+		t.Error("adoption ran no setup steps")
+	}
+}
+
+func TestSetupPreviewConsentRecordsResumesAndRotatesEpoch(t *testing.T) {
+	home, _ := setupMachine(t)
+	withLLMKey(t, home)
+	code, out, errOut := run(t, "setup", "--answer", "provider=mistral", "--answer", "model=mistral-small-2603", "--answer", "consent=yes", "--non-interactive", "--json")
+	if code != output.OK {
+		t.Fatalf("initial Small 4 setup: exit %d\n%s%s", code, out, errOut)
+	}
+	configPath := pathsOf(home).ConfigFile()
+	editModel := func(from, to string) {
+		t.Helper()
+		raw, err := os.ReadFile(configPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		edited := strings.Replace(string(raw), `model = "`+from+`"`, `model = "`+to+`"`, 1)
+		if edited == string(raw) {
+			t.Fatalf("config has no %s:\n%s", from, raw)
+		}
+		if err := os.WriteFile(configPath, []byte(edited), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	readScope := func(wantModel string) (epoch, hostID string) {
+		t.Helper()
+		rec, err := setup.Load(pathsOf(home).SetupFile())
+		if err != nil || rec == nil {
+			t.Fatalf("setup record: %+v, %v", rec, err)
+		}
+		st, err := state.Load(pathsOf(home).StateFile())
+		if err != nil || st.ConsentHostID == "" {
+			t.Fatalf("host state: %+v, %v", st, err)
+		}
+		scope, ok := rec.PreviewConsents[st.ConsentHostID]
+		if !ok || !scope.Acknowledged || scope.Provider != "openai" || scope.Model != wantModel || scope.EndpointHost != "api.mistral.ai" || scope.HostID != st.ConsentHostID {
+			t.Fatalf("Preview scope for %s: %+v, host %q", wantModel, scope, st.ConsentHostID)
+		}
+		return scope.ConsentEpoch, st.ConsentHostID
+	}
+
+	editModel("mistral-small-2603", "mistral-5-flash")
+	code, out, errOut = run(t, "setup", "--answer", "ack_preview=yes", "--answer", "consent=yes", "--non-interactive", "--json")
+	if code != output.OK {
+		t.Fatalf("acknowledged Flash setup: exit %d\n%s%s", code, out, errOut)
+	}
+	flashEpoch, hostID := readScope("mistral-5-flash")
+	if len(flashEpoch) != 32 {
+		t.Fatalf("Flash epoch is not 128-bit hex: %q", flashEpoch)
+	}
+
+	code, out, errOut = run(t, "setup", "--answer", "consent=yes", "--non-interactive", "--json")
+	if code != output.OK {
+		t.Fatalf("same-scope resume asked again: exit %d\n%s%s", code, out, errOut)
+	}
+	if epoch, _ := readScope("mistral-5-flash"); epoch != flashEpoch {
+		t.Errorf("same-scope resume changed the epoch: %q -> %q", flashEpoch, epoch)
+	}
+
+	editModel("mistral-5-flash", "mistral-5-nano")
+	recordPath := pathsOf(home).SetupFile()
+	before, err := os.ReadFile(recordPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut = run(t, "setup", "--answer", "consent=yes", "--non-interactive", "--json")
+	if code != output.NeedsUser || !strings.Contains(out, "ack_preview") {
+		t.Fatalf("model change did not require fresh acknowledgment: exit %d\n%s%s", code, out, errOut)
+	}
+	after, err := os.ReadFile(recordPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != string(before) {
+		t.Error("the refused model change wrote the setup record")
+	}
+
+	code, out, errOut = run(t, "setup", "--answer", "ack_preview=yes", "--answer", "consent=yes", "--non-interactive", "--json")
+	if code != output.OK {
+		t.Fatalf("acknowledged Nano setup: exit %d\n%s%s", code, out, errOut)
+	}
+	nanoEpoch, nanoHost := readScope("mistral-5-nano")
+	if nanoHost != hostID {
+		t.Errorf("model change replaced the stable host id: %q -> %q", hostID, nanoHost)
+	}
+	if nanoEpoch == flashEpoch || len(nanoEpoch) != 32 {
+		t.Errorf("model change did not rotate the epoch: %q -> %q", flashEpoch, nanoEpoch)
+	}
+}
+
+func TestSetupKeepsMistralIdentityAfterAModelOnlyEdit(t *testing.T) {
+	home, _ := setupMachine(t)
+	withLLMKey(t, home)
+	code, out, errOut := run(t, "setup", "--answer", "provider=mistral", "--answer", "model=mistral-small-2603", "--answer", "consent=yes", "--non-interactive", "--json")
+	if code != output.OK {
+		t.Fatalf("initial setup: exit %d\n%s%s", code, out, errOut)
+	}
+	cfg := pathsOf(home).ConfigFile()
+	raw, _ := os.ReadFile(cfg)
+	edited := strings.Replace(string(raw), `model = "mistral-small-2603"`, `model = "mistral-5-nano"`, 1)
+	if edited == string(raw) {
+		t.Fatalf("initial config has no Small 4 model to edit:\n%s", raw)
+	}
+	if err := os.WriteFile(cfg, []byte(edited), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	atATerminal(t, "\n\nn\n")
+	code, out, errOut = run(t, "setup", "--reconfigure", "--answer", "ack_preview=yes")
+	if code != output.OK || !strings.Contains(out, "provider=mistral") || !strings.Contains(out, "model=mistral-5-nano") {
+		t.Errorf("reconfigure lost the Mistral identity: exit %d\n%s%s", code, out, errOut)
+	}
+	after, _ := os.ReadFile(cfg)
+	if !strings.Contains(string(after), `provider = "openai"`) || !strings.Contains(string(after), `model = "mistral-5-nano"`) || strings.Contains(string(after), `provider = "mistral"`) {
+		t.Errorf("reconfigure changed the native triple:\n%s", after)
+	}
+}
+
+func TestSetupStopsAndRecoversForChangedLLMKeyScope(t *testing.T) {
+	home, f := setupMachine(t)
+	withLLMKey(t, home)
+	old := &setup.Record{SchemaVersion: setup.RecordVersion, Run: "old-run", Finished: true,
+		Answers: map[string]string{"provider": "openai", "model": "gpt-6-luna"}, Steps: []setup.Step{{Name: "server", Status: "done"}}}
+	old.ConfirmLLMKey("openai", "")
+	recordPath := pathsOf(home).SetupFile()
+	if err := old.Save(recordPath); err != nil {
+		t.Fatal(err)
+	}
+	rawRecord, _ := os.ReadFile(recordPath)
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(rawRecord, &fields); err != nil {
+		t.Fatal(err)
+	}
+	fields["future_field"] = json.RawMessage(`{"keep":true}`)
+	rawRecord, _ = json.Marshal(fields)
+	if err := os.WriteFile(recordPath, rawRecord, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	code, out, errOut := run(t, "setup", "--answer", "provider=mistral", "--answer", "model=mistral-small-2603", "--answer", "consent=yes", "--non-interactive", "--json")
+	if code != output.NeedsUser || !strings.Contains(out+errOut, "backsight secret set llm_api_key") {
+		t.Fatalf("changed scope was not refused: exit %d\n%s%s", code, out, errOut)
+	}
+	if len(f.calls) != 0 {
+		t.Errorf("setup started work before key reconfirmation: %v", f.commands())
+	}
+
+	withStdin(t, "fake-setup-scope-key\n")
+	if code, _, errOut := run(t, "secret", "set", "llm_api_key"); code != output.OK {
+		t.Fatalf("secret set: exit %d %s", code, errOut)
+	}
+	f.calls = nil
+	code, out, errOut = run(t, "setup", "--resume", "--non-interactive", "--json")
+	if code != output.OK {
+		t.Fatalf("resume after reconfirmation: exit %d\n%s%s", code, out, errOut)
+	}
+	rec, err := setup.Load(pathsOf(home).SetupFile())
+	if err != nil || rec == nil || !rec.LLMKeyConfirmed("mistral", "https://api.mistral.ai/v1") {
+		t.Errorf("resumed scope = %+v, %v", rec, err)
+	}
+	rawRecord, _ = os.ReadFile(recordPath)
+	fields = nil
+	if err := json.Unmarshal(rawRecord, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := fields["future_field"]; !ok {
+		t.Errorf("a new setup run dropped an unknown newer field: %s", rawRecord)
+	}
+}
+
+func TestMistralSetupPlanUsesModelFallback(t *testing.T) {
+	_, f := setupMachine(t)
+	code, out, errOut := run(t, "setup", "--plan",
+		"--answer", "provider=openai",
+		"--answer", "model=mistral-small-2603",
+		"--answer", "base_url=https://llm.example.test/v1",
+		"--json")
+	env := parseSetup(t, out)
+	var detail string
+	for _, st := range env.Data.Steps {
+		if st.Name == "server" {
+			detail = st.Detail
+		}
+	}
+	if code != output.OK || !strings.Contains(detail, "mistral/mistral-small-2603") || strings.Contains(detail, "openai/mistral-small-2603") {
+		t.Errorf("exit %d, server step %q\n%s%s", code, detail, out, errOut)
+	}
+	if len(f.calls) != 0 {
+		t.Errorf("--plan changed something: %v", f.commands())
+	}
+}

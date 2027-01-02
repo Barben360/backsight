@@ -90,10 +90,16 @@ func printCommands(f sshInstallFlags, version string) (printedCommands, error) {
 	if v, ok := answers["ack_subscription"]; ok {
 		hostAns = append(hostAns, "--answer "+shellWord("ack_subscription="+v))
 	}
+	if v, ok := answers["ack_preview"]; ok {
+		hostAns = append(hostAns, "--answer "+shellWord("ack_preview="+v))
+	}
 	for _, id := range clientAnswers {
 		if v, ok := answers[id]; ok {
 			clientAns = append(clientAns, "--answer "+shellWord(id+"="+v))
 		}
+	}
+	if v, ok := answers["ack_preview"]; ok {
+		clientAns = append(clientAns, "--answer "+shellWord("ack_preview="+v))
 	}
 	ip := "<ip>"
 	if f.private != "" {
@@ -113,7 +119,7 @@ func printCommands(f sshInstallFlags, version string) (printedCommands, error) {
 	res.Commands = append(res.Commands, printedCommand{Where: "host",
 		Cmd: fmt.Sprintf("curl -fsSL %s%s/scripts/install.sh | BACKSIGHT_RELEASE_URL=%s%s sh", printRepo, version, printRelease, version),
 		Why: "installs backsight v" + version + ", the release matching this PC: install.sh checks its signature and hash on the host"})
-	if !config.KeylessProviders[provider] {
+	if !keylessProvider(provider, answers["model"], answers["base_url"], config.KeylessProviders) {
 		res.Commands = append(res.Commands, printedCommand{Where: "host", Cmd: "backsight secret set llm_api_key",
 			Why: "asks for the LLM API key at a hidden prompt: it never goes on a command line"})
 	}

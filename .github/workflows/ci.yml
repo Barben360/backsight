@@ -546,8 +546,8 @@ jobs:
     # Skipped for a docs-only pull request (the changes job).
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    # M6 block 4 (decision 0073), on containers: the VM bench's dedup and
-    # key-rotation proofs (scripts/m6-proofs.sh). One server on the runner's
+    # M6 block 4 (decision 0073), on containers: the VM bench's dedup,
+    # key-rotation and Preview consent proofs (scripts/m6-proofs.sh). One server on the runner's
     # private address, two client homes connected to it there with a
     # token; the checks of the bench run unchanged through a local driver.
     runs-on: ubuntu-latest

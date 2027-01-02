@@ -239,6 +239,8 @@ func TestValidate(t *testing.T) {
 		{"confident score range", func(c *Config) { c.Recall.PromptConfidentScore = 1.2 }, "recall.prompt_confident_score"},
 		{"preset", func(c *Config) { c.Embeddings.Preset = "huge" }, "embeddings.preset"},
 		{"provider empty", func(c *Config) { c.LLM.Provider = "" }, "llm.provider"},
+		{"reasoning effort on a non-Mistral-5 model", func(c *Config) { c.LLM.Model, c.LLM.ReasoningEffort = "mistral-small-2603", "low" }, "llm.reasoning_effort"},
+		{"reasoning effort value", func(c *Config) { c.LLM.Model, c.LLM.ReasoningEffort = "mistral-5-flash", "medium" }, "llm.reasoning_effort"},
 		{"negative price", func(c *Config) { c.LLM.PriceOutput = -1 }, "llm.price_output"},
 		{"NaN price", func(c *Config) { c.LLM.PriceInput = math.NaN() }, "llm.price_input"},
 		{"infinite price", func(c *Config) { c.LLM.PriceCached = math.Inf(1) }, "llm.price_cached"},
@@ -537,6 +539,74 @@ func TestSetLLMEstimate(t *testing.T) {
 			t.Errorf("price %v accepted", bad)
 		}
 	}
+}
+
+func TestMistralReasoningEffortConfigRoundTrip(t *testing.T) {
+	home := t.TempDir()
+	dirs := paths.Dirs{State: home, Config: home, Data: home}
+	cfg, err := Parse([]byte("[llm]\nprovider=\"openai\"\nmodel=\"mistral-5-flash\"\nreasoning_effort=\"high\"\n"), "test", dirs, home)
+	if err != nil {
+		t.Fatalf("valid Mistral 5 effort: %v", err)
+	}
+	if cfg.LLM.ReasoningEffort != "high" {
+		t.Fatalf("effort = %q, want high", cfg.LLM.ReasoningEffort)
+	}
+
+	cfg, err = Parse([]byte("[llm]\nprovider=\"openai\"\nmodel=\"mistral-5-flash\"\n"), "test", dirs, home)
+	if err != nil {
+		t.Fatalf("empty Mistral 5 effort: %v", err)
+	}
+	if cfg.LLM.ReasoningEffort != "" {
+		t.Fatalf("omitted effort = %q, want empty", cfg.LLM.ReasoningEffort)
+	}
+
+	_, err = Parse([]byte("[llm]\nprovider=\"openai\"\nmodel=\"mistral-5-flash\"\nreasoning_effort=\"medium\"\n"), "test", dirs, home)
+	if err == nil || !strings.Contains(err.Error(), "llm.reasoning_effort") {
+		t.Fatalf("invalid effort error = %v, want llm.reasoning_effort", err)
+	}
+}
+
+func TestSetLLMEstimateMistralReasoningEffort(t *testing.T) {
+	home := t.TempDir()
+	dirs := paths.Dirs{State: home, Config: home, Data: home}
+	assertEffort := func(raw []byte, want, context string) {
+		t.Helper()
+		cfg, err := Parse(raw, "test", dirs, home)
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", context, err, raw)
+		}
+		if cfg.LLM.ReasoningEffort != want {
+			t.Fatalf("%s: effort = %q, want %q\n%s", context, cfg.LLM.ReasoningEffort, want, raw)
+		}
+	}
+
+	raw := []byte("[llm]\nprovider=\"openai\"\nmodel=\"mistral-5-flash\"\nreasoning_effort=\"high\" # keep\n")
+	got, err := SetLLMEstimate(raw, "openai", "mistral-5-flash", "USD", 0, 0, 0)
+	if err != nil {
+		t.Fatalf("same model: %v", err)
+	}
+	assertEffort(got, "high", "same model")
+	if !strings.Contains(string(got), "# keep") {
+		t.Fatalf("same model lost the effort comment:\n%s", got)
+	}
+
+	got, err = SetLLMEstimate(got, "openai", "mistral-5-nano", "USD", 0, 0, 0)
+	if err != nil {
+		t.Fatalf("Mistral 5 model change: %v", err)
+	}
+	assertEffort(got, "high", "Mistral 5 model change")
+	if !strings.Contains(string(got), "# keep") {
+		t.Fatalf("Mistral 5 model change lost the effort comment:\n%s", got)
+	}
+
+	got, err = SetLLMEstimate(got, "openai", "mistral-small-2603", "USD", 0, 0, 0)
+	if err != nil {
+		t.Fatalf("non-Mistral-5 model change: %v", err)
+	}
+	if strings.Contains(string(got), "reasoning_effort") {
+		t.Fatalf("invalid effort survived the model change:\n%s", got)
+	}
+	assertEffort(got, "", "effort removal")
 }
 
 func TestIsTailnet(t *testing.T) {

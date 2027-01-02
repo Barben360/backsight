@@ -14,12 +14,14 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Barben360/backsight/internal/config"
+	consentpkg "github.com/Barben360/backsight/internal/consent"
 	"github.com/Barben360/backsight/internal/fsutil"
 	"github.com/Barben360/backsight/internal/hindsight"
 	"github.com/Barben360/backsight/internal/output"
-	"github.com/Barben360/backsight/internal/paths"
 	"github.com/Barben360/backsight/internal/retain"
 	"github.com/Barben360/backsight/internal/server"
+	"github.com/Barben360/backsight/internal/setup"
+	"github.com/Barben360/backsight/internal/state"
 	"github.com/Barben360/backsight/internal/token"
 )
 
@@ -113,6 +115,9 @@ func newServerTokenCmd(e *env) *cobra.Command {
 			if err := requireLocal(cfg, "server token"); err != nil {
 				return err
 			}
+			if plan && sec.PendingConsentRotation != nil {
+				return pendingConsentError(sec.PendingConsentRotation)
+			}
 			url, err := clientURL(cfg)
 			if err != nil {
 				return err
@@ -133,16 +138,16 @@ func newServerTokenCmd(e *env) *cobra.Command {
 					return e.emit("server token", p, p.text)
 				}
 			}
-			d, _, err := machine()
+			d, home, err := machine()
 			if err != nil {
 				return err
 			}
 			// server.lock either way: no token on a key a running rotation
-			// rolls back, no two first server ids. A rotation also holds the
-			// maintenance lock: hooks queue and jobs skip while the server
-			// restarts on the new key.
+			// rolls back, no two first server ids. A rotation or recovery also
+			// holds the maintenance lock: hooks queue and jobs skip while the
+			// server restarts on another key.
 			var unlock func()
-			if rotate {
+			if rotate || sec.PendingConsentRotation != nil {
 				unlock, _, err = serverMaintenanceLock(d, "server token --rotate")
 			} else {
 				unlock, err = serverLock(d, "server token")
@@ -152,7 +157,19 @@ func newServerTokenCmd(e *env) *cobra.Command {
 			}
 			defer unlock()
 			// Again under the lock: another command may have changed them.
-			if _, sec, err = loadServerConfig(); err != nil {
+			if cfg, sec, err = loadServerConfig(); err != nil {
+				return err
+			}
+			ctx := cmd.Context()
+			if sec.PendingConsentRotation != nil {
+				_, _, recoveryErr := recoverPendingRotation(context.WithoutCancel(ctx), d, home, cfg)
+				if recoveryErr != nil {
+					return recoveryErr
+				}
+				return &output.Error{Code: output.RolledBack, Resume: "backsight server token",
+					Message: "the interrupted change of the server's API key was undone: the server is healthy on its previous key and [llm]; no token was made, rerun backsight server token"}
+			}
+			if err := requireConsentState(d, cfg, sec); err != nil {
 				return err
 			}
 			if sec.APIKey == "" {
@@ -161,20 +178,33 @@ func newServerTokenCmd(e *env) *cobra.Command {
 			// The server id first, on the current key: a server that does not
 			// answer leaves the key as it is. server install's warning says
 			// this command writes a missing id.
-			ctx := cmd.Context()
 			id, v, err := serverIdentity(ctx, cfg, sec)
 			if err != nil {
+				return err
+			}
+			if err := bindConsentServerID(d, id); err != nil {
 				return err
 			}
 			if rotate {
 				if err := ownProject(ctx, rt); err != nil { // issue #144
 					return err
 				}
-				if sec, v, err = rotateKey(ctx, d, cfg, sec, rt); err != nil {
+				if sec, v, err = rotateKey(ctx, d, cfg, sec); err != nil {
 					return err
 				}
 			}
-			where, err := writeToken(e, connectionToken(cfg, url, sec, id, v), out)
+			if err := requireConsentState(d, cfg, sec); err != nil {
+				return err
+			}
+			st, err := state.Load(d.StateFile())
+			if err != nil {
+				return blocked(err)
+			}
+			tok, err := connectionToken(cfg, url, sec, id, v, st.Consent)
+			if err != nil {
+				return err
+			}
+			where, err := writeToken(e, tok, out)
 			if err != nil {
 				if rotate {
 					return redacted(fmt.Errorf("the API key was rotated, but the token could not be written (%s): run backsight server token --out FILE to write it", err.Error()), sec)
@@ -182,7 +212,13 @@ func newServerTokenCmd(e *env) *cobra.Command {
 				return redacted(err, sec)
 			}
 			res := tokenResult{URL: url, Bank: cfg.Server.Bank, ServerID: id, Written: where}
-			return e.emit("server token", res, func() string { return tokenText(res, rotate) })
+			return e.emit("server token", res, func() string {
+				text := tokenText(res, rotate)
+				if tok.Consent != nil {
+					text += "This server extracts with a Mistral Public Preview model: the other PC needs backsight v" + server.Mistral5MinVersion + " or newer, and connect asks there to accept the Public Preview terms.\n"
+				}
+				return text
+			})
 		},
 	}
 	cmd.Flags().StringVar(&out, "out", "", "write the token to this file "+privateNote(runtime.GOOS)+" instead of the terminal")
@@ -235,13 +271,30 @@ func (p tokenPlan) text() string {
 	return b.String() + p.Note + "\n"
 }
 
-// connectionToken is the token other PCs join with: the server's address
-// url, its bank, sec's API key, its UI, id and version, and its LLM's
-// prices.
-func connectionToken(cfg config.Config, url string, sec config.Secrets, id string, v hindsight.Version) token.Token {
-	return token.Token{URL: url, Bank: cfg.Server.Bank, APIKey: sec.APIKey, UIURL: uiURL(cfg), HindsightVersion: v.APIVersion, ServerID: id,
+// connectionToken is the token other PCs join with. Preview issuance fails
+// closed without the exact active acknowledgment; ordinary issuance keeps
+// the legacy bst1 wire form and refuses a stale active Preview record.
+func connectionToken(cfg config.Config, url string, sec config.Secrets, id string, v hindsight.Version, active *consentpkg.Record) (token.Token, error) {
+	preview := config.IsMistral5Model(cfg.LLM.Model)
+	if !preview && active != nil {
+		return token.Token{}, consentScopeMismatch("the configuration switched away from Preview but the active consent record is still present")
+	}
+	if preview {
+		if active == nil || active.HostID == "" || active.ConsentEpoch == "" || !active.Acknowledged {
+			return token.Token{}, consentScopeMismatch("the Mistral Public Preview scope has no complete active acknowledgment")
+		}
+		desired := setup.NewPreviewScope(cfg.LLM.Provider, cfg.LLM.Model, cfg.LLM.BaseURL, active.HostID, active.ServerID, active.ConsentEpoch)
+		if !active.SameScope(desired) {
+			return token.Token{}, consentScopeMismatch("the token's native LLM scope does not match the active acknowledgment")
+		}
+	}
+	tok := token.Token{URL: url, Bank: cfg.Server.Bank, APIKey: sec.APIKey, UIURL: uiURL(cfg), HindsightVersion: v.APIVersion, ServerID: id,
 		LLM: token.LLM{Provider: cfg.LLM.Provider, Model: cfg.LLM.Model, Currency: cfg.LLM.Currency,
 			PriceInput: cfg.LLM.PriceInput, PriceCached: cfg.LLM.PriceCached, PriceOutput: cfg.LLM.PriceOutput}}
+	if preview {
+		tok.Consent = &token.ConsentMetadata{ConsentEpoch: active.ConsentEpoch, TermsVersion: active.TermsVersion, Kind: active.Kind, NoticeURL: active.NoticeURL}
+	}
+	return tok, nil
 }
 
 // serverIdentity is the server's id (written now if it has none) and its
@@ -260,68 +313,4 @@ func serverIdentity(ctx context.Context, cfg config.Config, sec config.Secrets) 
 		return "", hindsight.Version{}, redacted(fmt.Errorf("reading the server version at %s: %s", cfg.Server.URL, err.Error()), sec)
 	}
 	return id, v, nil
-}
-
-// rotateKey gives the server a new API key: secrets.toml, the server's
-// files, a restart, and health and a bank read on the new key. Any failure
-// puts the old key back and starts the server on it again; the error says
-// whether that worked. Errors mask both keys.
-func rotateKey(ctx context.Context, d paths.Dirs, cfg config.Config, old config.Secrets, rt server.Runtime) (config.Secrets, hindsight.Version, error) {
-	var next config.Secrets
-	err := config.UpdateSecrets(d.SecretsFile(), func(s *config.Secrets) error {
-		var fresh config.Secrets
-		config.GenerateMissing(&fresh) // the generator every server key comes from
-		s.APIKey = fresh.APIKey
-		next = *s
-		return nil
-	})
-	if err != nil {
-		return old, hindsight.Version{}, redacted(fmt.Errorf("writing the new API key to %s: %s: nothing was changed, the old token still works", d.SecretsFile(), err.Error()), old)
-	}
-	// Messages quote causes as text: redacted keeps only the message of a
-	// wrapped *output.Error.
-	mask := func(err error) error { return redacted(redacted(err, old), next) }
-	deploy := func(ctx context.Context, sec config.Secrets) (hindsight.Version, error) {
-		files, err := renderOn(rt, sec, "backsight server token --rotate")
-		if err != nil {
-			return hindsight.Version{}, err
-		}
-		if _, err := rt.Write(files); err != nil {
-			return hindsight.Version{}, err
-		}
-		if err := rt.Start(ctx); err != nil {
-			return hindsight.Version{}, err
-		}
-		v, err := waitHealthy(ctx, rt, cfg, sec)
-		if err != nil {
-			return v, err
-		}
-		// /health may answer without a key: a bank read proves this one.
-		cl, err := hindsight.New(cfg.Server.URL, sec.APIKey, 30*time.Second)
-		if err == nil {
-			_, err = retain.ReadServerID(ctx, cl, cfg.Server.Bank)
-		}
-		return v, err
-	}
-	v, err := deploy(ctx, next)
-	if err == nil {
-		return next, v, nil
-	}
-	cause := mask(err).Error()
-	// Put the old key back even when the command is interrupted.
-	ctx = context.WithoutCancel(ctx)
-	if rerr := config.UpdateSecrets(d.SecretsFile(), func(s *config.Secrets) error {
-		s.APIKey = old.APIKey
-		return nil
-	}); rerr != nil {
-		return old, hindsight.Version{}, mask(fmt.Errorf("the server did not run on the new API key (%s), and putting the old key back in %s failed (%s): "+
-			"secrets.toml holds the new key, which no token carries, and the old token no longer works: run backsight server start, then backsight server status; "+
-			"once it is healthy, backsight server token hands out a token with that key", cause, d.SecretsFile(), rerr.Error()))
-	}
-	if _, rerr := deploy(ctx, old); rerr != nil {
-		return old, hindsight.Version{}, mask(fmt.Errorf("the server did not run on the new API key (%s); the old key is back in secrets.toml, but the server did not start healthy on it (%s): "+
-			"the old token works again once it does: run backsight server start, then backsight server status", cause, rerr.Error()))
-	}
-	return old, hindsight.Version{}, mask(&output.Error{Code: output.RolledBack,
-		Message: fmt.Sprintf("the server did not run on the new API key (%s): the old key is back and the server runs on it, so the old token still works", cause)})
 }

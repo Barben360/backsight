@@ -75,6 +75,33 @@ With the `claude-code` provider on a server-only host (no Claude Code there), ru
 
 The resume takes the running server for its own and checks the key again. Other provider answers name the provider's reason, with other fixes: a balance to top up (DeepSeek answers 402), a model name the provider does not know, or a wrong base URL. `backsight server llm check` tests the provider again, storing nothing.
 
+### Mistral Public Preview asks for consent again
+
+Read the [commercial terms](https://legal.mistral.ai/terms/commercial-terms-of-service/) and [model lifecycle notice](https://docs.mistral.ai/inference/model-lifecycle) first: Preview inputs and outputs may be used for training, with no data-collection opt-out and no zero data retention.
+
+- **The error names `--allow-preview`**: the operation is a manual bulk reprocessing command, and each invocation needs that flag on the exact currently acknowledged scope. Rerun the printed command with it. Ordinary current-session sends and `--plan` do not need it.
+- **The error says the scope is not acknowledged, or the provider, model, endpoint, terms or consent epoch changed**: acknowledge the current scope, then rerun the original operation with `--allow-preview`:
+
+```sh
+backsight setup --answer ack_preview=yes --answer consent=yes --non-interactive
+```
+
+On a PC that joined another PC's server, setup cannot accept for it. Ask the host for a new token (`backsight server token --out <file>` there) and join again: `backsight connect --token-file <file> --answer ack_preview=yes`.
+
+- **The host's model changed and this PC's key is refused (401)**: the change replaced the server's key. This PC keeps its sessions and notes; the same new token and `backsight connect` send them.
+- **connect says to update backsight**: the token names a model or terms this version does not know. Run `backsight update apply`, then connect again.
+- **The error says `a change of the server's API key is unfinished`** (doctor's `consent` check says so too): the server stopped while its key was changing, for a new model or by `server token --rotate`. Nothing is sent meanwhile. Run `backsight server start`, which puts the previous key and model back, then make the change again.
+
+For a held backfill or import queue, rerunning `jobs tick` alone is not enough: rerun the original `backsight retain backfill --allow-preview` or `backsight import notes --allow-preview` (replace `notes` with your folder) (or `backsight import --from codex --allow-preview`) so the queue records the new historical scope. Only then can a later tick continue it.
+
+- **A restore reconcile found lost work**: run the printed `backsight retain flush --session live --allow-preview` (replace `live` with the session id); it approves the reconcile before any cursor, index or queue change, and the next tick can resend.
+- **A manual restore stopped before staging**: rerun `backsight restore backup.tar.gz.age --allow-preview` (replace the archive name). If it stopped at the purge step, finishing it is a new invocation: run `backsight server start --allow-preview`.
+- **Daily reattribute or a purge guard is waiting**: run the manual command doctor or the job names, with `--allow-preview`. Scheduled jobs never inherit that approval.
+- **doctor's `mistral` check names a temperature or reasoning conflict**: it reads the generated Docker `.env` or native `native/server.env`, and Docker's `compose.override.yaml`, without editing them or printing their values. For a generated-file conflict, run `backsight server render` and then `backsight server start`. For an override conflict, remove or correct the named setting: every temperature must be `none`, and reasoning effort must match `llm.reasoning_effort` (omitted when that setting is empty).
+- **An update rollback says “keep the newer binary or first select another model”**: the current or snapshotted config selects Mistral 5, but the previous binary is older than v1.17.0 or has no parseable version. The rollback changed no files, called no server and moved no shim. Keep the newer binary and fix the failed update step, or select another model first. Manual downgrade is unsupported for Mistral 5; older binaries strictly refuse an explicit `llm.reasoning_effort`.
+
+Small 4 and the other providers do not use this Preview gate.
+
 ### Setup seems stuck
 
 On the first run, the server step downloads the server images and its models, about 2.4 GB: several minutes on a home connection, longer on a slow one. Setup shows Docker's download progress, then the time spent while the server's first start downloads its models. If it really stops, interrupt it and run `backsight setup --resume`.
@@ -453,6 +480,7 @@ doctor's `jobs` check warns when a scheduled job is late. On Linux, `systemctl -
 - **A session left alone, "folded into a project kept out of memory"**: part of its turns go to a project folded (`projects.aliases`) into one this PC keeps out of memory now. Sending it again would delete its documents and leave those turns out: let that project be recorded again (`backsight resume --project` in its directory), or undo the fold, then run the command again.
 - **A session left alone, "directory gone"**: some of its turns ran in a directory removed since (a deleted worktree or clone), and this PC has no record of the project they went to, or today's rules would file them under another. You know where they belong: `backsight retain resend-failed --since <day> --session <id> --project <name> --answer resend=yes` sends the session again with those turns under `<name>`; `--plan` first shows it. Only the directories the session was left alone for take the name (a removed directory this PC's record files as before keeps its project), and of their turns only those this PC sent before go: a turn it never sent may have been kept out of memory when it ran, so it stays out. The name is recorded for that session's directories; `backsight retain resend-failed --since <day> --session <id> --forget-project` removes it (turns already sent again stay where they went). Or stop naming the session, sending nothing: `backsight retain resend-failed --since <day> --session <id> --dismiss` (it is named again only if it fails again). `<day>` is the `--since` of the run that listed the session, when the outage is older than the default 30 days.
 - `backsight server llm check` tests the extraction model on a fixed sample, storing nothing: it checks the key, the model, the output format and the language.
+- A provider or base URL host change since the key was confirmed: setup, `backsight server install` or SSH installation stops with exit 10 before starting the server. On the server's host, run `backsight secret set llm_api_key`, then resume or rerun the command. A model-only change within the same provider and endpoint keeps the confirmation.
 - A wrong or expired key: `backsight secret set llm_api_key`, then `backsight server render` and `backsight server start`.
 - With Ollama on Linux, the server cannot connect: Ollama listens only on `127.0.0.1` by default. See [Local models with Ollama](install.md#local-models-with-ollama).
 - `backsight stats` shows the extraction tokens and cost of the last days.

@@ -38,7 +38,7 @@
 # Secrets: a key or token is never in an argv, a trace or a result. B's
 # API key is read in a process substitution (m6_auth, curl -K). Every
 # result's detail and values, and every fail message, are scrubbed
-# (m6_scrub): connection tokens (bst1.…), and the API keys the run has
+# (m6_scrub): connection tokens (bst1. and bst2.…), and the API keys the run has
 # learnt (m6_learn_key: the server's, before and after a rotation, and each
 # client's), read from a 0600 file, never an argv.
 
@@ -78,29 +78,29 @@ m6_learn_key() {
   ) || true
 }
 
-# m6_scrub: stdin with every connection token (bst1.…) masked as [token],
+# m6_scrub: stdin with every connection token (bst1. and bst2.…) masked as [token],
 # and every key m6_learn_key learnt (16 bytes or more) as [key].
 m6_scrub() {
   local keys
   keys=$(m6_keys)
   if [ -n "$keys" ] && [ -s "$keys" ]; then
-    sed -E 's/bst1\.[A-Za-z0-9_.=-]*/[token]/g' | awk '
+    sed -E 's/bst[12]\.[A-Za-z0-9_.=-]*/[token]/g' | awk '
       NR == FNR { if (length($0) >= 16) k[++n] = $0; next }
       { for (i = 1; i <= n; i++) while ((p = index($0, k[i])) > 0) $0 = substr($0, 1, p - 1) "[key]" substr($0, p + length(k[i])); print }' "$keys" -
   else
-    sed -E 's/bst1\.[A-Za-z0-9_.=-]*/[token]/g'
+    sed -E 's/bst[12]\.[A-Za-z0-9_.=-]*/[token]/g'
   fi
 }
 
 # m6_secret_hits: how many lines of stdin hold the mock LLM key, a token
-# (bst1.) or a key m6_learn_key learnt (read from its file, never an argv).
+# (bst1. or bst2.) or a key m6_learn_key learnt (read from its file, never an argv).
 m6_secret_hits() {
   local keys
   keys=$(m6_keys)
   if [ -n "$keys" ] && [ -s "$keys" ]; then
-    grep -c -F -e mock-not-a-key -e bst1. -f "$keys" || true
+    grep -c -F -e mock-not-a-key -e bst1. -e bst2. -f "$keys" || true
   else
-    grep -c -F -e mock-not-a-key -e bst1. || true
+    grep -c -F -e mock-not-a-key -e bst1. -e bst2. || true
   fi
 }
 
@@ -118,11 +118,28 @@ m6_result() {
     --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg version "${M6_VERSION:-}" --arg commit "${M6_COMMIT:-}" '
     ($keys | split("\n") | map(select(length >= 16))) as $ks |
     def scrub: walk(if type == "object" then with_entries(select(.key | test("(^|_)token$|api_key|secret|password|(^|_)key$"; "i") | not))
-      elif type == "string" then gsub("bst1\\.[A-Za-z0-9_.=-]*"; "[token]") | reduce $ks[] as $k (.; split($k) | join("[key]")) else . end);
+      elif type == "string" then gsub("bst[12]\\.[A-Za-z0-9_.=-]*"; "[token]") | reduce $ks[] as $k (.; split($k) | join("[key]")) else . end);
     {check: $check, status: $status, detail: $detail, values: ($values | scrub), at: $at, version: $version, commit: $commit}') ||
     fail "the result of $check has values that are not JSON"
   printf 'bs-m6 %s: %s %s\n' "$check" "$status" "$detail"
   printf '%s\n' "$rec" >> "$M6_RESULTS"
+}
+
+# m6_check_scrub: both connection-token prefixes are masked in text,
+# secret-hit counts and JSON result values. The bodies are assembled fake
+# strings: this check issues no token and needs no server.
+m6_check_scrub() {
+  local body v1 v2 out hits rec
+  body=abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQR
+  v1="bst""1.$body"
+  v2="bst""2.$body"
+  out=$(printf '%s\n%s\n' "$v1" "$v2" | m6_scrub)
+  [ "$out" = $'[token]\n[token]' ] || fail "m6_scrub left a connection token: $out"
+  hits=$(printf '%s\n%s\n' "$v1" "$v2" | m6_secret_hits)
+  [ "$hits" = 2 ] || fail "m6_secret_hits counted $hits lines, want 2"
+  m6_result scrub PASS "m6_scrub and m6_secret_hits cover bst1 and bst2" "$(jq -cn --arg message "$v2" '{message: $message}')"
+  rec=$(tail -n 1 "$M6_RESULTS")
+  jq -e '.values.message == "[token]"' > /dev/null <<<"$rec" || fail "m6_result left a bst2 token in JSON values: $rec"
 }
 
 # m6_results_of <check>: how many records M6_RESULTS holds for it.
@@ -1355,6 +1372,152 @@ m6_check_key_rotation() {
   [ -n "$(m6_doc "$note")" ] || fail "the note A stored with the old key ($note) is not on the server"
   m6_result key-rotation PASS "old key 401, old token refused (exit 20, B's key unchanged); with the new token both same-server, cursors kept; kr-a, kr-b and the note on the server once, outboxes empty" \
     "$(jq -cn --argjson ta "$(jq -c '.data | {sessions, notes}' < "$M6_WORK/rotation-tick-a")" --argjson tb "$(jq -c '.data | {sessions, notes}' < "$M6_WORK/rotation-tick-b")" '{old_key_ticks: {a: $ta, b: $tb}}')"
+}
+
+# m6_model <model>: the server's config.toml on the server host names model,
+# as a user edits it.
+m6_model() {
+  local cfg
+  cfg=$(m6_paths srv | jq -r .config_file)
+  m6_sh srv "sed -i 's/^model = .*/model = \"$1\"/' $(m6_q "$cfg") && grep -q '^model = \"$1\"' $(m6_q "$cfg")" || fail "cannot set the model $1 on the server"
+}
+
+# m6_srv_setup <wanted exit> <answer…>: setup again on the server host, on the
+# model its config names; prints its envelope.
+m6_srv_setup() {
+  local want=$1 out rc=0 model
+  shift
+  model=$(m6_get srv "$(m6_paths srv | jq -r .config_file)" | m6_toml llm model)
+  out=$(m6_on srv setup --role server --non-interactive --json --answer provider=mock --answer model="$model" --answer scheduler=off --answer consent=yes "$@" < /dev/null 2> "$M6_WORK/preview-setup.err") || rc=$?
+  m6_learn_key srv
+  out=$(m6_json "setup on the server (exit $rc)" "$out") || exit 1
+  [ "$rc" = "$want" ] || fail "setup on the server ($*): exit $rc, want $want: $(jq -r '.error.message // ""' <<<"$out" | m6_scrub)"
+  printf '%s\n' "$out"
+}
+
+# m6_srv_token <who>: a new token of the server, in <who>'s home (0600),
+# with no copy left on the server; prints its format (bst1, bst2).
+m6_srv_token() {
+  local state tok
+  state=$(m6_paths srv | jq -r .state)
+  tok=$(m6_home "$1")/token3
+  m6_on srv server token --out "$state/bench-token3" --json < /dev/null > /dev/null 2> "$M6_WORK/preview-token.err" ||
+    fail "server token on the server failed: $(m6_scrub < "$M6_WORK/preview-token.err" | tail -n 1)"
+  m6_get srv "$state/bench-token3" | m6_put "$1" "$tok" || fail "cannot copy the token to $1"
+  m6_sh srv "rm -f $(m6_q "$state/bench-token3")" || fail "cannot remove the token on the server"
+  m6_sh "$1" "cut -c1-4 $(m6_q "$tok")"
+}
+
+# m6_client_files <who>: the hash of what a connect may change there.
+m6_client_files() {
+  local p
+  p=$(m6_paths "$1") || exit 1
+  m6_hash "$1" "$(jq -r .config_file <<<"$p")"
+  m6_hash "$1" "$(jq -r .secrets_file <<<"$p")"
+  m6_hash "$1" "$(jq -r .state <<<"$p")/setup.json"
+  m6_cursors "$1"
+}
+
+# m6_join <who> <wanted exit> <answer…>: connect there with token3; prints
+# its envelope.
+m6_join() {
+  local who=$1 want=$2 out rc=0
+  shift 2
+  out=$(m6_on "$who" connect --token-file "$(m6_home "$who")/token3" --answer backfill=no --answer retention=keep --answer scheduler=off "$@" \
+    --non-interactive --json < /dev/null 2> "$M6_WORK/preview-connect.err") || rc=$?
+  m6_learn_key "$who"
+  out=$(m6_json "connect on $who (exit $rc)" "$out") || exit 1
+  [ "$rc" = "$want" ] || fail "connect on $who ($*): exit $rc, want $want: $(jq -r '.error.message // ""' <<<"$out" | m6_scrub)"
+  printf '%s\n' "$out"
+}
+
+# preview-consent: the server moves to a Mistral Public Preview model (the
+# mock LLM answers under its name: nothing is paid). Its terms come first,
+# there and on each PC; the change replaces the server's key, so a PC that
+# joined before sends nothing, keeps what it has, and delivers it once after
+# it accepted them. Another model is another acknowledgment and key; back on
+# an ordinary model the token is an ordinary one.
+m6_check_preview_consent() {
+  local out fmt tick who before code epoch1 epoch2 rec p=bs-m6-pre
+  trap "m6_sh a $(m6_q "rm -f $(m6_q "$(m6_home a)/token3")") > /dev/null 2>&1 || true
+    m6_sh b $(m6_q "rm -f $(m6_q "$(m6_home b)/token3")") > /dev/null 2>&1 || true" EXIT
+  m6_live_since a "$M6_LIVE_MIN"
+  m6_live_since b "$M6_LIVE_MIN"
+  # 1. The server's own acknowledgment, before anything changes.
+  m6_model mistral-5-flash
+  out=$(m6_srv_setup 10) || exit 1
+  case $(jq -r '.error.message // ""' <<<"$out") in
+    "setup needs answers to ack_preview:"*) ;;
+    *) fail "setup on the server stopped with $(jq -r '.error.message // ""' <<<"$out" | m6_scrub), want it to need ack_preview alone" ;;
+  esac
+  code=$(m6_banks_code) || exit 1
+  [ "$code" = 200 ] || fail "B's key after the refused setup: HTTP $code, want 200 (nothing changed)"
+  m6_srv_setup 0 --answer ack_preview=yes > /dev/null || exit 1
+  code=$(m6_banks_code) || exit 1
+  [ "$code" = 401 ] || fail "B's key after the server moved to the Preview model: HTTP $code, want 401"
+  # 2. Both PCs hold: nothing sent with the old key.
+  m6_session a pc-a "$p" 1 3 r 120
+  m6_session b pc-b "$p" 1 3 r 120
+  for who in a b; do
+    tick=$(m6_tick "$who" partial) || exit 1
+    [ "$(jq -r '.data.sessions.sent // 0' <<<"$tick")" = 0 ] || fail "with the old key, the tick on $who sent $(jq -c .data.sessions <<<"$tick")"
+  done
+  # 3. B refuses, or says nothing: no file of it changes.
+  fmt=$(m6_srv_token b) || exit 1
+  [ "$fmt" = bst2 ] || fail "the Preview server's token is a $fmt one, want bst2"
+  before=$(m6_client_files b) || exit 1
+  out=$(m6_join b 10 --answer consent=yes) || exit 1
+  [ "$(jq -r '.error.questions[0].id // ""' <<<"$out")" = ack_preview ] || fail "connect on B asked $(jq -c '.error.questions' <<<"$out"), want ack_preview"
+  out=$(m6_join b 0 --answer consent=yes --answer ack_preview=no) || exit 1
+  [ "$(jq -r .data.declined <<<"$out")" = true ] || fail "connect on B with ack_preview=no did not decline: $(jq -c .data <<<"$out" | m6_scrub)"
+  [ "$(m6_client_files b)" = "$before" ] || fail "a refused connect changed B's config, key, setup record or cursors"
+  # 4. B accepts: same server, its session once, a store and a search.
+  out=$(m6_join b 0 --answer consent=yes --answer ack_preview=yes) || exit 1
+  [ "$(jq -r .data.situation <<<"$out")" = same-server ] || fail "connect on B: situation $(jq -r .data.situation <<<"$out"), want same-server"
+  rec=$(m6_get b "$(m6_paths b | jq -r .state)/setup.json") || fail "cannot read B's setup.json"
+  epoch1=$(jq -r '.preview_consents | to_entries[] | select(.value.acknowledged and .value.model == "mistral-5-flash") | .value.consent_epoch' <<<"$rec")
+  [ -n "$epoch1" ] || fail "B recorded no acknowledgment of mistral-5-flash"
+  [ -z "$(m6_doc conversation:pc-a)" ] || fail "conversation:pc-a reached the server while A held the old key"
+  m6_tick b > /dev/null || exit 1
+  m6_queue_wait
+  m6_wait_doc pc-b > /dev/null
+  out=$(m6_on b store --json --kind decision --project "$p" "bs-m6 preview-consent: the invoices keep their numbering, decided on the Preview model" < /dev/null 2> /dev/null) || fail "store on B failed"
+  out=$(jq -r .data.document <<<"$out")
+  m6_tick b > /dev/null || exit 1
+  m6_queue_wait
+  [ -n "$(m6_doc "$out")" ] || fail "B's note ($out) is not on the server"
+  m6_on b search --json --all --min-score 0 --project "$p" "invoices numbering" < /dev/null > /dev/null 2>&1 || fail "search on B failed"
+  # 5. Another model: asked again, another key and epoch. B's key of the
+  # first one no longer opens anything.
+  m6_model mistral-5-nano
+  m6_srv_setup 10 > /dev/null || exit 1
+  m6_srv_setup 0 --answer ack_preview=yes > /dev/null || exit 1
+  code=$(m6_banks_code) || exit 1
+  [ "$code" = 401 ] || fail "B's key after another Preview model: HTTP $code, want 401"
+  m6_join b 20 --answer consent=yes --answer ack_preview=yes > /dev/null || exit 1 # the first model's token
+  fmt=$(m6_srv_token b) || exit 1
+  m6_join b 10 --answer consent=yes > /dev/null || exit 1
+  m6_join b 0 --answer consent=yes --answer ack_preview=yes > /dev/null || exit 1
+  rec=$(m6_get b "$(m6_paths b | jq -r .state)/setup.json") || fail "cannot read B's setup.json"
+  epoch2=$(jq -r '.preview_consents | to_entries[] | select(.value.acknowledged and .value.model == "mistral-5-nano") | .value.consent_epoch' <<<"$rec")
+  [ -n "$epoch2" ] && [ "$epoch2" != "$epoch1" ] || fail "the other model kept the consent epoch"
+  # 6. Back on an ordinary model: an ordinary token, no terms; A, held since
+  # the first change, delivers its session once.
+  m6_model mock-model
+  m6_srv_setup 0 > /dev/null || exit 1
+  for who in a b; do
+    fmt=$(m6_srv_token "$who") || exit 1
+    [ "$fmt" = bst1 ] || fail "the ordinary server's token is a $fmt one, want bst1"
+    m6_join "$who" 0 --answer consent=yes > /dev/null || exit 1
+    m6_tick "$who" > /dev/null || exit 1
+  done
+  m6_queue_wait
+  for who in a b; do
+    m6_wait_doc "pc-$who" > /dev/null
+    out=$(m6_uuid_counts "pc-$who") || exit 1
+    [ "$out" = "$(printf 'pc-%s-r%s 1\n' "$who" 1 "$who" 2 "$who" 3)" ] || fail "conversation:pc-$who holds the records $(paste -sd ' ' <<<"$out"), want r1 r2 r3 once each"
+  done
+  m6_result preview-consent PASS "server and B each asked before any change; old keys 401 after each model; B's refusal changed nothing; pc-a and pc-b on the server once; bst2 on Preview models, bst1 after"
 }
 
 # ---- Restore and purge across clients (decision 0044 and its tombstones,

@@ -99,3 +99,16 @@ func TestPricesForLLM(t *testing.T) {
 		t.Error("an unknown model has no price")
 	}
 }
+
+func TestPricesMistralSmall4(t *testing.T) {
+	p := PricesFor("Mistral-Small-2603", 0, 0, 0, "USD")
+	want := Prices{Input: 0.15, Cached: 0.015, Output: 0.60, Currency: "USD"}
+	if p != want || !p.Known() || p.Write != 0 {
+		t.Fatalf("Small 4 prices = %+v, want %+v with no cache-write surcharge", p, want)
+	}
+	// 1M fresh input + 1M cached input + 0.5M output + 0.5M thinking:
+	// 0.15 + 0.015 + 0.60 = 0.765 USD, with thinking charged as output.
+	if got, want := p.Cost(2_000_000, 1_000_000, 500_000, 500_000), 0.765; math.Abs(got-want) > 1e-9 {
+		t.Errorf("Small 4 mixed-token cost = %v, want %v", got, want)
+	}
+}

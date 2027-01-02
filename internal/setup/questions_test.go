@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Barben360/backsight/internal/config"
+	"github.com/Barben360/backsight/internal/consent"
 	"github.com/Barben360/backsight/internal/paths"
 )
 
@@ -624,5 +625,325 @@ func TestBriefingRefreshFromAnExistingConfig(t *testing.T) {
 	_, _, err = Resolve(Inputs{Config: cfg, Answers: map[string]string{"briefing_refresh": "6h"}})
 	if err == nil || !strings.Contains(err.Error(), "recall.briefing_refresh_interval") {
 		t.Errorf("6h against a config's 1h: %v", err)
+	}
+}
+
+func TestPresetAnswerIDsAndNativeNormalization(t *testing.T) {
+	tests := []struct {
+		name                     string
+		answerID, model, baseURL string
+		wantPreset               bool
+		wantAnswerID             string
+		wantProvider             string
+		wantModel                string
+		wantBaseURL              string
+	}{
+		{name: "existing preset uses its provider id", answerID: "openai", wantPreset: true, wantAnswerID: "openai", wantProvider: "openai", wantModel: "gpt-6-luna"},
+		{name: "Mistral alias uses the native OpenAI provider", answerID: "mistral", wantPreset: true, wantAnswerID: "mistral", wantProvider: "openai", wantModel: "mistral-5-flash", wantBaseURL: "https://api.mistral.ai/v1"},
+		{name: "explicit Mistral overrides win", answerID: "mistral", model: "mistral-large", baseURL: "https://mistral.example.test/v1", wantPreset: true, wantAnswerID: "mistral", wantProvider: "openai", wantModel: "mistral-large", wantBaseURL: "https://mistral.example.test/v1"},
+		{name: "custom OpenAI endpoint stays custom", answerID: "openai", model: "house-model", baseURL: "https://llm.example.test/v1", wantPreset: true, wantAnswerID: "openai", wantProvider: "openai", wantModel: "house-model", wantBaseURL: "https://llm.example.test/v1"},
+		{name: "unlisted provider stays free text", answerID: "groq", model: "llama", wantProvider: "groq", wantModel: "llama"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			preset, ok := PresetFor(tc.answerID)
+			if ok != tc.wantPreset {
+				t.Fatalf("PresetFor(%q) found = %v, want %v", tc.answerID, ok, tc.wantPreset)
+			}
+			if ok && preset.AnswerID() != tc.wantAnswerID {
+				t.Errorf("AnswerID() = %q, want %q", preset.AnswerID(), tc.wantAnswerID)
+			}
+			provider, model, baseURL := NormalizeProvider(tc.answerID, tc.model, tc.baseURL)
+			if provider != tc.wantProvider || model != tc.wantModel || baseURL != tc.wantBaseURL {
+				t.Errorf("NormalizeProvider(%q, %q, %q) = (%q, %q, %q), want (%q, %q, %q)",
+					tc.answerID, tc.model, tc.baseURL, provider, model, baseURL, tc.wantProvider, tc.wantModel, tc.wantBaseURL)
+			}
+		})
+	}
+}
+
+func TestMistralAndOpenAIProviderQuestionsStayDistinct(t *testing.T) {
+	tests := []struct {
+		answerID    string
+		wantLabel   string
+		wantModel   string
+		wantBaseURL string
+	}{
+		{answerID: "mistral", wantLabel: "Mistral API key", wantModel: "mistral-5-flash", wantBaseURL: "https://api.mistral.ai/v1"},
+		{answerID: "openai", wantLabel: "OpenAI API key, or an OpenAI-compatible URL", wantModel: "gpt-6-luna"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.answerID, func(t *testing.T) {
+			qs, _, err := Resolve(Inputs{Answers: map[string]string{"provider": tc.answerID}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			provider := find(t, qs, "provider")
+			seen := map[string]bool{}
+			var option *Option
+			for i := range provider.Options {
+				o := &provider.Options[i]
+				if seen[o.Value] {
+					t.Errorf("duplicate provider option %q", o.Value)
+				}
+				seen[o.Value] = true
+				if o.Value == tc.answerID {
+					option = o
+				}
+			}
+			if option == nil || option.Label != tc.wantLabel {
+				t.Errorf("provider option = %+v, want label %q", option, tc.wantLabel)
+			}
+			if model := find(t, qs, "model"); model.Default != tc.wantModel {
+				t.Errorf("model default = %q, want %q", model.Default, tc.wantModel)
+			}
+			if base := find(t, qs, "base_url"); base.Default != tc.wantBaseURL {
+				t.Errorf("base URL default = %q, want %q", base.Default, tc.wantBaseURL)
+			}
+		})
+	}
+}
+
+func TestAnExistingConfigMapsNativeProviderIdentity(t *testing.T) {
+	tests := []struct {
+		name       string
+		llm        config.LLM
+		wantID     string
+		contradict string
+	}{
+		{name: "native Mistral triple", llm: config.LLM{Provider: "openai", Model: "mistral-small-2603", BaseURL: "https://api.mistral.ai/v1"}, wantID: "mistral", contradict: "openai"},
+		{name: "model-only change keeps Mistral identity", llm: config.LLM{Provider: "openai", Model: "mistral-5-nano", BaseURL: "https://api.mistral.ai/v1"}, wantID: "mistral", contradict: "openai"},
+		{name: "native OpenAI triple", llm: config.LLM{Provider: "openai", Model: "gpt-6-luna"}, wantID: "openai", contradict: "mistral"},
+		{name: "Mistral model on a custom endpoint stays OpenAI-compatible", llm: config.LLM{Provider: "openai", Model: "mistral-5-flash", BaseURL: "https://llm.example.test/v1"}, wantID: "openai", contradict: "mistral"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := adopted(t)
+			cfg.LLM = tc.llm
+			qs, _, err := Resolve(Inputs{Config: cfg, Answers: map[string]string{"provider": tc.wantID}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if provider := find(t, qs, "provider"); provider.Value != tc.wantID || provider.Source != "config" {
+				t.Errorf("provider = %+v, want config identity %q", provider, tc.wantID)
+			}
+			if model := find(t, qs, "model"); model.Value != tc.llm.Model || model.Source != "config" {
+				t.Errorf("model = %+v, want config model %q", model, tc.llm.Model)
+			}
+			if base := find(t, qs, "base_url"); base.Value != tc.llm.BaseURL || base.Source != "config" {
+				t.Errorf("base URL = %+v, want config value %q", base, tc.llm.BaseURL)
+			}
+			_, _, err = Resolve(Inputs{Config: cfg, Answers: map[string]string{"provider": tc.contradict}})
+			var ue *UsageError
+			if !errors.As(err, &ue) || !strings.Contains(ue.Msg, "llm.provider") {
+				t.Errorf("provider=%s against this config: %v, want an llm.provider contradiction", tc.contradict, err)
+			}
+		})
+	}
+}
+
+func TestPreviewQuestionRequiredExactlyForMistral5(t *testing.T) {
+	for _, model := range []string{"mistral-5-flash", "mistral-5-0-flash", "mistral-5-nano", "mistral-5-0-nano"} {
+		qs, _, err := Resolve(Inputs{Answers: map[string]string{"provider": "mistral", "model": model}})
+		if err != nil {
+			t.Fatalf("%s: %v", model, err)
+		}
+		q := find(t, qs, "ack_preview")
+		want := PreviewQuestion(false)
+		if !q.Required || q.Prompt != want.Prompt || !reflect.DeepEqual(q.Options, want.Options) {
+			t.Errorf("%s: question %+v, builder %+v", model, q, want)
+		}
+	}
+	for _, tc := range []struct{ provider, model string }{
+		{"mistral", "mistral-small-2603"},
+		{"mistral", "mistral-5-flash-latest"},
+		{"openai", "gpt-6-luna"},
+		{"anthropic", "claude-haiku-5-5"},
+	} {
+		qs, _, err := Resolve(Inputs{Answers: map[string]string{"provider": tc.provider, "model": tc.model}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if has(qs, "ack_preview") {
+			t.Errorf("%s/%s unexpectedly asks Preview acknowledgment", tc.provider, tc.model)
+		}
+	}
+
+	local, remote := PreviewQuestion(false), PreviewQuestion(true)
+	for _, want := range []string{"Public Preview", "training", "no data-collection opt-out", "no ZDR", consent.PreviewNoticeURL, consent.PreviewLifecycleURL, "existing memories", "future", "backfill=yes", "import=yes"} {
+		if !strings.Contains(strings.ToLower(local.Prompt), strings.ToLower(want)) {
+			t.Errorf("Preview prompt lacks %q: %s", want, local.Prompt)
+		}
+	}
+	if !remote.Required || len(remote.Options) != 1 || remote.Options[0].Value != "yes" || !strings.Contains(remote.Prompt, "server's host") {
+		t.Errorf("remote Preview question: %+v", remote)
+	}
+	if strings.Contains(local.Prompt, "server's host") {
+		t.Errorf("local Preview prompt names a remote host: %s", local.Prompt)
+	}
+}
+
+func TestPreviewHistoricalQuestionsDefaultAndRecommendNo(t *testing.T) {
+	inputs := func(model string) Inputs {
+		return Inputs{Answers: map[string]string{"provider": "mistral", "model": model, "ack_preview": "yes", "tools": ToolsCodex, "consent": "yes"},
+			Codex: true,
+			Backfill: func(string, bool, bool, bool) Backlog {
+				return Backlog{Tools: []ToolSessions{{Tool: ToolsCodex, Sessions: 3}}, Cost: "3 USD"}
+			},
+			Import:      importEstimate(2, "2 USD", nil),
+			CodexImport: func(string) (int, string) { return 2, "2 USD" }}
+	}
+	qs, _, err := Resolve(inputs("mistral-5-flash"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"backfill", "import", "codex_import"} {
+		q := find(t, qs, id)
+		if q.Default != "no" || q.Recommended != "no" {
+			t.Errorf("%s defaults to %q/%q, want no/no", id, q.Default, q.Recommended)
+		}
+		for _, o := range q.Options {
+			if o.Value == "yes" && !strings.Contains(o.Caveat, "Public Preview") {
+				t.Errorf("%s yes option lacks its separate Preview terms: %+v", id, o)
+			}
+			if o.Value == "yes" && id != "import" && o.Cost == "" {
+				t.Errorf("%s yes option lacks its cost: %+v", id, o)
+			}
+		}
+	}
+	withImport := inputs("mistral-5-flash")
+	withImport.Answers["import"] = "yes"
+	withImport.Answers["import_path"] = "/notes"
+	qs, _, err = Resolve(withImport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q := find(t, qs, "import_path"); len(q.Options) != 1 || q.Options[0].Cost != "2 USD" || !strings.Contains(q.Options[0].Caveat, "Public Preview") {
+		t.Errorf("the import confirmation lacks its cost and Preview terms: %+v", q)
+	}
+
+	qs, _, err = Resolve(inputs("mistral-small-2603"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q := find(t, qs, "backfill"); q.Default != "yes" || q.Recommended != "yes" {
+		t.Errorf("Small 4 backfill changed: %+v", q)
+	}
+	if q := find(t, qs, "codex_import"); q.Default != "no" || q.Recommended != "yes" {
+		t.Errorf("Small 4 Codex import changed: %+v", q)
+	}
+}
+
+func TestPreviewSavedAnswerRequiresExactScope(t *testing.T) {
+	const baseURL = "https://api.mistral.ai/v1"
+	saved := map[string]string{"provider": "mistral", "model": "mistral-5-flash", "base_url": baseURL, "ack_preview": "yes"}
+	provider, model, base := NormalizeProvider("mistral", "mistral-5-flash", baseURL)
+	recorded := NewPreviewScope(provider, model, base, "host-1", "", "epoch-1")
+	recorded.Acknowledged = true
+	resolve := func(answers map[string]string, record *consent.Record, epoch string) Question {
+		t.Helper()
+		qs, _, err := Resolve(Inputs{Answers: answers, Saved: saved, PreviewConsent: record, ConsentEpoch: epoch})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return find(t, qs, "ack_preview")
+	}
+	if q := resolve(nil, &recorded, ""); q.Value != "yes" || q.Source != "saved" {
+		t.Errorf("the same scope did not resume: %+v", q)
+	}
+	if q := resolve(nil, nil, ""); !q.Asked() {
+		t.Errorf("a saved yes without its record resumed: %+v", q)
+	}
+	for name, answers := range map[string]map[string]string{
+		"provider": {"provider": "anthropic", "model": "mistral-5-flash", "base_url": ""},
+		"model":    {"model": "mistral-5-nano"},
+		"endpoint": {"base_url": "https://llm.example.test/v1"},
+	} {
+		if q := resolve(answers, &recorded, ""); !q.Asked() {
+			t.Errorf("%s change reused the old acknowledgment: %+v", name, q)
+		}
+	}
+	oldTerms := recorded
+	oldTerms.TermsVersion = "older"
+	if q := resolve(nil, &oldTerms, ""); !q.Asked() {
+		t.Errorf("a terms change reused the old acknowledgment: %+v", q)
+	}
+	if q := resolve(nil, &recorded, "epoch-2"); !q.Asked() {
+		t.Errorf("an epoch change reused the old acknowledgment: %+v", q)
+	}
+}
+
+func TestAnExistingConfigIdentityForNativeLLM(t *testing.T) {
+	tests := []struct {
+		name     string
+		llm      config.LLM
+		wantID   string
+		wantHost string
+	}{
+		{name: "Mistral endpoint", llm: config.LLM{Provider: "openai", Model: "mistral-small-2603", BaseURL: "https://api.mistral.ai/v1"}, wantID: "mistral", wantHost: "api.mistral.ai"},
+		{name: "host case port and trailing dot normalize", llm: config.LLM{Provider: "openai", Model: "mistral-small-2603", BaseURL: "https://API.MISTRAL.AI.:443/v1"}, wantID: "mistral", wantHost: "api.mistral.ai"},
+		{name: "model-only change keeps identity", llm: config.LLM{Provider: "openai", Model: "mistral-5-nano", BaseURL: "https://api.mistral.ai/v1"}, wantID: "mistral", wantHost: "api.mistral.ai"},
+		{name: "model name never claims a custom endpoint", llm: config.LLM{Provider: "openai", Model: "mistral-5-flash", BaseURL: "https://LLM.Example.Test:8443/v1"}, wantID: "openai", wantHost: "llm.example.test"},
+		{name: "model name never claims an empty endpoint", llm: config.LLM{Provider: "openai", Model: "mistral-5-flash"}, wantID: "openai"},
+		{name: "native provider must also match", llm: config.LLM{Provider: "anthropic", Model: "mistral-5-flash", BaseURL: "https://api.mistral.ai/v1"}, wantID: "anthropic", wantHost: "api.mistral.ai"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			answerID, host := IdentityForConfig(tc.llm)
+			if answerID != tc.wantID || host != tc.wantHost {
+				t.Errorf("IdentityForConfig(%+v) = (%q, %q), want (%q, %q)", tc.llm, answerID, host, tc.wantID, tc.wantHost)
+			}
+		})
+	}
+}
+
+// The Mistral preset is a Public Preview model: the provider choice and each
+// Preview model say so before anything is picked, and the GA model is offered
+// beside them, without that caveat.
+func TestMistralOffersFlashNanoAndSmall4WithTheirTerms(t *testing.T) {
+	qs, _, err := Resolve(Inputs{Answers: map[string]string{"provider": "mistral"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	terms := func(where, caveat string) {
+		t.Helper()
+		for _, want := range []string{"Public Preview", "training", "no data-collection opt-out", "ZDR", consent.PreviewNoticeURL} {
+			if !strings.Contains(caveat, want) {
+				t.Errorf("%s: the caveat lacks %q: %q", where, want, caveat)
+			}
+		}
+	}
+	for _, o := range find(t, qs, "provider").Options {
+		if o.Value == "mistral" {
+			terms("provider", o.Caveat)
+		} else if strings.Contains(o.Caveat, "Public Preview") {
+			t.Errorf("%s carries Mistral's caveat", o.Value)
+		}
+	}
+	m := find(t, qs, "model")
+	var ids []string
+	for _, o := range m.Options {
+		ids = append(ids, o.Value)
+		switch {
+		case config.IsMistral5Model(o.Value):
+			terms(o.Value, o.Caveat)
+		case o.Caveat != "":
+			t.Errorf("%s: unexpected caveat %q", o.Value, o.Caveat)
+		}
+	}
+	if want := []string{"mistral-5-flash", "mistral-5-nano", "mistral-small-2603"}; !reflect.DeepEqual(ids, want) || m.Default != want[0] || m.Recommended != want[0] {
+		t.Errorf("options %v (default %q, recommended %q), want %v", ids, m.Default, m.Recommended, want)
+	}
+	// The default model asks for the acknowledgment without being named.
+	if !has(qs, "ack_preview") {
+		t.Error("the default model does not ask for its Preview acknowledgment")
+	}
+	// Another provider keeps its single preset option.
+	qs, _, err = Resolve(Inputs{Answers: map[string]string{"provider": "openai"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o := find(t, qs, "model").Options; len(o) != 1 || o[0].Value != "gpt-6-luna" {
+		t.Errorf("openai options %+v", o)
 	}
 }

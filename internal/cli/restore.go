@@ -70,7 +70,25 @@ type restoreResult struct {
 type restoreFlags struct {
 	identity                 string
 	plan, noSafety, nonInter bool
+	allowPreview             bool
 	answers                  []string
+}
+
+func (fl restoreFlags) resume(archive string) string {
+	cmd := "backsight restore " + resumeWord(archive)
+	if fl.identity != "" {
+		cmd += " --identity " + resumeWord(fl.identity)
+	}
+	if fl.noSafety {
+		cmd += " --no-safety"
+	}
+	if fl.allowPreview {
+		cmd += " --allow-preview"
+	}
+	for _, answer := range fl.answers {
+		cmd += " --answer " + resumeWord(answer)
+	}
+	return cmd
 }
 
 func newRestoreCmd(e *env) *cobra.Command {
@@ -113,6 +131,7 @@ func newRestoreCmd(e *env) *cobra.Command {
 	cmd.Flags().BoolVar(&fl.plan, "plan", false, "show the steps, the archive's manifest and the safety archive without acting")
 	cmd.Flags().BoolVar(&fl.noSafety, "no-safety", false, "make no safety backup first (restoring a safety archive by hand)")
 	cmd.Flags().BoolVar(&fl.nonInter, "non-interactive", false, "never prompt (a passphrase-protected SSH key then exits 10)")
+	cmd.Flags().BoolVar(&fl.allowPreview, "allow-preview", false, "accept this restore and its client re-sends on the current acknowledged Mistral Public Preview scope")
 	cmd.Flags().StringArrayVar(&fl.answers, "answer", nil, "answer a question: other_banks=revert (the server's other banks go back to the archive too)")
 	return cmd
 }
@@ -162,6 +181,26 @@ func runRestore(ctx context.Context, e *env, res *restoreResult, fl restoreFlags
 	d, _, err := machine()
 	if err != nil {
 		return err
+	}
+	if sec.PendingConsentRotation != nil {
+		return pendingConsentError(sec.PendingConsentRotation)
+	}
+	// Update apply's automatic rollback has nobody to ask. Determine that
+	// before VerifyDir's first staging write; a manual restore needs its own
+	// Preview allowance and exact currently acknowledged scope.
+	byUpdate := false
+	if held := state.Inspect(d.MaintenanceLock()); held != nil && !held.Stale && heldByUpdate(held) {
+		byUpdate = true
+	}
+	if !byUpdate {
+		if err := requireConsentState(d, cfg, sec); err != nil {
+			return err
+		}
+	}
+	if !res.Plan && !byUpdate {
+		if _, err := requirePreviewBulk(d, cfg, fl.allowPreview, fl.resume(res.Archive)); err != nil {
+			return err
+		}
 	}
 	var ids []agelib.Identity
 	if fl.identity != "" {
@@ -269,8 +308,9 @@ func runRestore(ctx context.Context, e *env, res *restoreResult, fl restoreFlags
 	}
 	// update apply's rollback restores the safety archive the upgrade took
 	// minutes before, through the previous binary: nobody to ask there, and
-	// the other banks only go back those minutes.
-	byUpdate := false
+	// the other banks only go back those minutes. Recheck the owner after the
+	// archive reads; the first check above gated any staging write.
+	byUpdate = false
 	if held := state.Inspect(d.MaintenanceLock()); held != nil && !held.Stale && heldByUpdate(held) {
 		byUpdate = true
 	}

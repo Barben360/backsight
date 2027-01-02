@@ -13,8 +13,11 @@ import (
 	"golang.org/x/term"
 
 	"github.com/Barben360/backsight/internal/config"
+	consentpkg "github.com/Barben360/backsight/internal/consent"
 	"github.com/Barben360/backsight/internal/output"
+	"github.com/Barben360/backsight/internal/paths"
 	"github.com/Barben360/backsight/internal/setup"
+	"github.com/Barben360/backsight/internal/state"
 )
 
 // stdin and stdinIsTerminal are replaced by tests.
@@ -50,6 +53,31 @@ func newSecretListCmd(e *env) *cobra.Command {
 				return &output.Error{Code: output.Blocked, Message: err.Error()}
 			}
 			list := secretStates(s, config.RequiredSecrets(cfg))
+			rec, err := setup.Load(d.SetupFile())
+			if err != nil {
+				return &output.Error{Code: output.Blocked, Message: err.Error()}
+			}
+			st, err := state.Load(d.StateFile())
+			if err != nil {
+				return &output.Error{Code: output.Blocked, Message: err.Error()}
+			}
+			previewRequired, previewConfirmed, previewScope, _, err := previewScopeForState(cfg, rec, &st)
+			if err != nil {
+				return &output.Error{Code: output.Blocked, Message: err.Error()}
+			}
+			answerID, _ := setup.IdentityForConfig(cfg.LLM)
+			for i := range list {
+				if list[i].Name != "llm_api_key" {
+					continue
+				}
+				list[i].CurrentAnswerID = answerID
+				list[i].PreviewRequired, list[i].PreviewConfirmed, list[i].PreviewScope = previewRequired, previewConfirmed, previewScope
+				if rec != nil && rec.LLMKey != nil {
+					list[i].ScopeSHA256 = rec.LLMKey.ScopeSHA256
+					list[i].ScopeConfirmed = rec.LLMKey.Confirmed
+					list[i].ScopeRecorded = true
+				}
+			}
 			return e.emit("secret list", list, func() string {
 				var b strings.Builder
 				for _, st := range list {
@@ -72,15 +100,145 @@ type secretState struct {
 	Name     string `json:"name"`
 	Set      bool   `json:"set"`
 	Required bool   `json:"required"`
+	// LLM-key scope metadata is non-secret and used by the read-only SSH probe.
+	ScopeSHA256     string `json:"scope_sha256,omitempty"`
+	ScopeConfirmed  bool   `json:"scope_confirmed,omitempty"`
+	ScopeRecorded   bool   `json:"scope_recorded,omitempty"`
+	CurrentAnswerID string `json:"current_answer_id,omitempty"`
+	// Preview metadata is non-secret scope only: never a key, its
+	// fingerprint, or the user's acknowledgment bit.
+	PreviewRequired  bool               `json:"preview_required,omitempty"`
+	PreviewConfirmed bool               `json:"preview_confirmed,omitempty"`
+	PreviewScope     *consentpkg.Record `json:"preview_scope,omitempty"`
+}
+
+// previewScopeForState builds the current Preview scope in memory. It never
+// saves the bootstrap host id, so a read-only probe or a refusal writes nothing.
+func previewScopeForState(cfg config.Config, rec *setup.Record, st *state.State) (required, confirmed bool, scope *consentpkg.Record, hostID string, err error) {
+	if !config.IsMistral5Model(cfg.LLM.Model) {
+		return false, false, nil, "", nil
+	}
+	if cfg.Server.Mode == "remote" { // the host's scope, accepted when this PC joined it
+		serverID := ""
+		if st.RemoteServer != nil {
+			serverID = st.RemoteServer.ID
+		}
+		current, ok := rec.ClientPreviewScope(serverID, cfg.LLM.Provider, cfg.LLM.Model)
+		return true, ok, &current, "", nil
+	}
+	hostID, err = st.EnsureConsentHostID()
+	if err != nil {
+		return false, false, nil, "", err
+	}
+	var recorded *consentpkg.Record
+	if rec != nil {
+		if current, ok := rec.PreviewConsents[hostID]; ok {
+			recorded = &current
+		}
+	}
+	epoch, serverID := "", ""
+	if recorded != nil {
+		epoch, serverID = recorded.ConsentEpoch, recorded.ServerID
+	}
+	current := setup.NewPreviewScope(cfg.LLM.Provider, cfg.LLM.Model, cfg.LLM.BaseURL, hostID, serverID, epoch)
+	return true, rec.PreviewConsentConfirmed(hostID, current), &current, hostID, nil
+}
+
+// confirmPreviewScope saves an accepted scope and its bootstrap host id before
+// the caller changes config or secrets. An unchanged scope keeps its epoch;
+// every provider/model/endpoint/terms change generates a fresh one.
+func confirmPreviewScope(d paths.Dirs, command string, cfg config.Config, rec *setup.Record, hostID, epoch string) (consentpkg.Record, error) {
+	if hostID == "" {
+		return consentpkg.Record{}, errors.New("the Preview consent host id is empty")
+	}
+	if rec == nil {
+		rec = &setup.Record{SchemaVersion: setup.RecordVersion, Finished: true, Answers: map[string]string{}, Steps: []setup.Step{}}
+	}
+	previous, hadPrevious := rec.PreviewConsents[hostID]
+	st, err := state.Load(d.StateFile())
+	if err != nil {
+		return consentpkg.Record{}, err
+	}
+	// The active host record wins over a stale setup intent: an epoch from
+	// an interrupted rotation was never activated and must not be reused.
+	if st.Consent != nil && st.Consent.HostID == hostID {
+		previous, hadPrevious = *st.Consent, true
+	}
+	epochGiven := epoch != ""
+	serverID := previous.ServerID
+	if !epochGiven && hadPrevious {
+		epoch = previous.ConsentEpoch
+	}
+	scope := setup.NewPreviewScope(cfg.LLM.Provider, cfg.LLM.Model, cfg.LLM.BaseURL, hostID, serverID, epoch)
+	if !epochGiven && (!hadPrevious || !previous.Acknowledged || !previous.SameScope(scope)) {
+		fresh, err := consentpkg.NewConsentEpoch()
+		if err != nil {
+			return consentpkg.Record{}, err
+		}
+		scope.ConsentEpoch = fresh
+	}
+	rec.ConfirmPreviewConsent(hostID, scope)
+	scope.Acknowledged = true
+	if err := state.Update(d, command, func(st *state.State) error {
+		st.ConsentHostID = hostID
+		return nil
+	}); err != nil {
+		return consentpkg.Record{}, err
+	}
+	if err := rec.Save(d.SetupFile()); err != nil {
+		return consentpkg.Record{}, err
+	}
+	return scope, nil
 }
 
 func secretStates(s config.Secrets, required map[string]bool) []secretState {
 	var list []secretState
 	for name, set := range s.Names() {
-		list = append(list, secretState{name, set, required[name]})
+		list = append(list, secretState{Name: name, Set: set, Required: required[name]})
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
 	return list
+}
+
+// confirmLLMKeyScope saves the current non-secret provider-key scope. An
+// existing setup run is preserved; a missing record becomes only a finished,
+// empty scope record, never resumable or undoable setup work.
+func confirmLLMKeyScope(d paths.Dirs, cfg config.Config, rec *setup.Record) error {
+	if rec == nil {
+		rec = &setup.Record{SchemaVersion: setup.RecordVersion, Finished: true, Answers: map[string]string{}, Steps: []setup.Step{}}
+	}
+	answerID, _ := setup.IdentityForConfig(cfg.LLM)
+	rec.ConfirmLLMKey(answerID, cfg.LLM.BaseURL)
+	return rec.Save(d.SetupFile())
+}
+
+// scopeFirstLLMKey is confirmLLMKeyScope before any config.toml: the key is
+// for the provider a stopped setup was given, if one was. Otherwise nobody
+// has named one yet: the scope stays unrecorded, and the install records it
+// once the key passes its provider's check.
+func scopeFirstLLMKey(d paths.Dirs, home string, rec *setup.Record) error {
+	switch {
+	case rec == nil:
+		return nil
+	case !rec.Finished && rec.Answers["provider"] != "":
+		// Named as it will be once those answers are a config.toml.
+		cfg, err := config.Parse(setupConfig(rec.Answers), d.ConfigFile(), d, home)
+		if err != nil {
+			return err
+		}
+		return confirmLLMKeyScope(d, cfg, rec)
+	default:
+		rec.LLMKey = nil
+	}
+	return rec.Save(d.SetupFile())
+}
+
+// needLLMKeyConfirmation asks for a deliberate key reconfirmation after the
+// provider identity or endpoint host changed. It names no key material.
+func needLLMKeyConfirmation(resume string) *output.Error {
+	return &output.Error{Code: output.NeedsUser, Secrets: []string{"llm_api_key"}, Resume: resume,
+		Message: "the LLM provider or endpoint scope is not confirmed; run backsight secret set llm_api_key, then rerun " + resume,
+		Actions: []output.Action{{Kind: "run_as_user", Cmd: "backsight secret set llm_api_key", Why: "the provider identity or endpoint host changed, so the key must be reconfirmed for this scope"}}}
 }
 
 func newSecretSetCmd(e *env) *cobra.Command {
@@ -108,7 +266,7 @@ func newSecretSetCmd(e *env) *cobra.Command {
 			if value == "" {
 				return &output.Error{Code: output.Usage, Message: "empty value: nothing saved"}
 			}
-			d, _, err := machine()
+			d, home, err := machine()
 			if err != nil {
 				return err
 			}
@@ -118,6 +276,24 @@ func newSecretSetCmd(e *env) *cobra.Command {
 					code = output.Usage
 				}
 				return &output.Error{Code: code, Message: err.Error()}
+			}
+			if name == "llm_api_key" {
+				cfg, cfgErr := config.Load(d.ConfigFile(), d, home)
+				if cfgErr != nil && !errors.Is(cfgErr, os.ErrNotExist) {
+					return &output.Error{Code: output.Blocked, Message: cfgErr.Error()}
+				}
+				rec, err := setup.Load(d.SetupFile())
+				if err != nil {
+					return &output.Error{Code: output.Blocked, Message: err.Error()}
+				}
+				if cfgErr != nil {
+					err = scopeFirstLLMKey(d, home, rec)
+				} else {
+					err = confirmLLMKeyScope(d, cfg, rec)
+				}
+				if err != nil {
+					return &output.Error{Code: output.Blocked, Message: err.Error()}
+				}
 			}
 			out := map[string]string{"name": name, "file": d.SecretsFile()}
 			// A setup run that stopped goes on from where it stopped.

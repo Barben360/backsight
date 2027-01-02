@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Barben360/backsight/internal/consent"
 	"github.com/Barben360/backsight/internal/fsutil"
 	"github.com/Barben360/backsight/internal/hindsight"
 	"github.com/Barben360/backsight/internal/state"
@@ -56,7 +57,10 @@ type Manifest struct {
 	StartBase         [4]int64 `json:"start_base"`
 	Paused            string   `json:"paused,omitempty"` // budget | ""
 	AllowSubscription bool     `json:"allow_subscription,omitempty"`
-	Entries           []Entry  `json:"entries"` // sorted by Rel
+	// PreviewConsent is the exact historical scope this import was explicitly
+	// allowed to send on. Jobs ticks compare it with the current acknowledgment.
+	PreviewConsent *consent.Record `json:"preview_consent,omitempty"`
+	Entries        []Entry         `json:"entries"` // sorted by Rel
 }
 
 // MergeResult counts what a new scan changed.

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -342,5 +343,99 @@ func TestPinnedVersionIsTheImageTag(t *testing.T) {
 	HindsightImage = "localhost:5000/hindsight:2.3.4"
 	if got := PinnedVersion(); got != "2.3.4" {
 		t.Errorf("registry port: %q", got)
+	}
+}
+
+var mistral5TemperatureKeys = []string{
+	"HINDSIGHT_API_LLM_TEMPERATURE",
+	"HINDSIGHT_API_LLM_TEMPERATURE_VERIFICATION",
+	"HINDSIGHT_API_LLM_TEMPERATURE_RETAIN",
+	"HINDSIGHT_API_LLM_TEMPERATURE_REFLECT",
+	"HINDSIGHT_API_LLM_TEMPERATURE_CONSOLIDATION",
+	"HINDSIGHT_API_LLM_TEMPERATURE_MENTAL_MODEL_REFRESH",
+}
+
+func checkMistral5Env(t *testing.T, f Files, effort string) {
+	t.Helper()
+	env := string(f.Env)
+	for _, key := range mistral5TemperatureKeys {
+		if want := key + "=none\n"; strings.Count(env, want) != 1 {
+			t.Errorf("want exactly one %q in:\n%s", want, env)
+		}
+	}
+	const reasoning = "HINDSIGHT_API_LLM_REASONING_EFFORT="
+	if effort == "" {
+		if strings.Contains(env, reasoning) {
+			t.Errorf("empty effort rendered an override:\n%s", env)
+		}
+	} else if want := reasoning + effort + "\n"; strings.Count(env, want) != 1 {
+		t.Errorf("want exactly one %q in:\n%s", want, env)
+	}
+	// Compose and the native units are not secret files; the environment is.
+	for _, secret := range []string{secrets.APIKey, secrets.UIKey, secrets.DBPassword, secrets.LLMAPIKey} {
+		if strings.Contains(string(f.Compose), secret) {
+			t.Errorf("secret %q in compose", secret)
+		}
+		for name, unit := range f.Units {
+			if strings.Contains(string(unit), secret) {
+				t.Errorf("secret %q in unit %s", secret, name)
+			}
+		}
+	}
+}
+
+func TestRenderMistral5TemperatureAndReasoning(t *testing.T) {
+	for _, model := range []string{"mistral-5-flash", "mistral-5-0-flash", "mistral-5-nano", "mistral-5-0-nano"} {
+		for _, effort := range []string{"", "high"} {
+			name := model + "/empty-effort"
+			if effort != "" {
+				name = model + "/" + effort
+			}
+			t.Run(name, func(t *testing.T) {
+				cfg := devConfig()
+				cfg.LLM.Provider, cfg.LLM.Model, cfg.LLM.BaseURL = "openai", model, "https://api.mistral.ai/v1"
+				cfg.LLM.ReasoningEffort = effort
+				t.Run("docker", func(t *testing.T) {
+					f, err := Render(cfg, secrets, "box")
+					if err != nil {
+						t.Fatal(err)
+					}
+					checkMistral5Env(t, f, effort)
+				})
+				t.Run("native", func(t *testing.T) {
+					testtool.SkipWindows(t, "linux-only: the native goldens use Linux systemd units")
+					withFreePort(t, 8889)
+					nativeCfg := config.Default(paths.Dirs{Data: "/srv/bs/data"}, "/home/u")
+					nativeCfg.Server.Runtime, nativeCfg.Server.Project = "native", "bs"
+					nativeCfg.LLM = cfg.LLM
+					n := Native{Cfg: nativeCfg, Dirs: paths.Dirs{Data: "/srv/bs/data"}, UnitDir: "/srv/units",
+						Env: map[string]string{"BACKSIGHT_HOME": "/srv/bs"}, UserHome: "/home/u"}.WithVersion("1.3.1-0123456789ab").(Native)
+					f, err := n.Render(secrets, "box")
+					if err != nil {
+						t.Fatal(err)
+					}
+					checkMistral5Env(t, f, effort)
+				})
+			})
+		}
+	}
+}
+
+func TestRenderMistral5SettingsStayScoped(t *testing.T) {
+	for _, model := range []string{"mistral-small-2603", "mistral-5-flash-preview", "gpt-5-mini"} {
+		t.Run(model, func(t *testing.T) {
+			cfg := devConfig()
+			cfg.LLM.Provider, cfg.LLM.Model, cfg.LLM.BaseURL = "openai", model, "https://llm.example/v1"
+			f, err := Render(cfg, secrets, "box")
+			if err != nil {
+				t.Fatal(err)
+			}
+			env := string(f.Env)
+			for _, key := range append(slices.Clone(mistral5TemperatureKeys), "HINDSIGHT_API_LLM_REASONING_EFFORT") {
+				if strings.Contains(env, key+"=") {
+					t.Errorf("%s rendered %s for an ordinary model:\n%s", model, key, env)
+				}
+			}
+		})
 	}
 }

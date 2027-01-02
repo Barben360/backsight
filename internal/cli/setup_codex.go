@@ -146,6 +146,9 @@ func (s *setupEnv) withTools(steps []setupStep, answers map[string]string, withR
 		if answers["provider"] == "claude-code" {
 			args = append(args, "--allow-subscription") // answered yes past the caveat
 		}
+		if config.IsMistral5Model(answers["model"]) { // the historical yes, as backfill's and import's
+			args, cmd = append(args, "--allow-preview"), cmd+" --allow-preview"
+		}
 		out := subcommand(ctx, args...)
 		if out.Err != nil {
 			return setup.Step{Name: "codex_import", Status: "skipped", Detail: fmt.Sprintf("not queued: %s; run %s once that is fixed", strings.TrimSuffix(errMessage(out.Err), "."), cmd)}, nil

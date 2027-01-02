@@ -88,15 +88,20 @@ func TestPricesAndCost(t *testing.T) {
 		t.Errorf("cached above input must not go negative: %v", got)
 	}
 	for model, want := range map[string]Prices{
-		"gpt-6-luna":        {Input: 0.10, Cached: 0.01, Output: 0.50, Write: 0.125}, // setup's openai default
-		"GPT-6.1-Terra":     {Input: 1, Cached: 0.05, Output: 5, Write: 1.25},
-		"gpt-6.1-sol":       {Input: 2, Cached: 0.10, Output: 10, Write: 2.5},
-		"gpt-6-astra":       {Input: 10, Cached: 1, Output: 50, Write: 12.5},
-		"claude-haiku-5-5":  {Input: 0.10, Cached: 0.01, Output: 0.50, Write: 0.125},
-		"Claude-Haiku-4-5":  {Input: 1, Cached: 0.10, Output: 5, Write: 1.25},
-		"claude-sonnet-5-5": {Input: 2, Cached: 0.10, Output: 10, Write: 2.5},
-		"claude-opus-5-5":   {Input: 4, Cached: 0.20, Output: 20, Write: 5},
-		"claude-fable-5-1":  {Input: 10, Cached: 0.25, Output: 50, Write: 12.5},
+		"gpt-6-luna":         {Input: 0.10, Cached: 0.01, Output: 0.50, Write: 0.125}, // setup's openai default
+		"GPT-6.1-Terra":      {Input: 1, Cached: 0.05, Output: 5, Write: 1.25},
+		"gpt-6.1-sol":        {Input: 2, Cached: 0.10, Output: 10, Write: 2.5},
+		"gpt-6-astra":        {Input: 10, Cached: 1, Output: 50, Write: 12.5},
+		"claude-haiku-5-5":   {Input: 0.10, Cached: 0.01, Output: 0.50, Write: 0.125},
+		"Claude-Haiku-4-5":   {Input: 1, Cached: 0.10, Output: 5, Write: 1.25},
+		"claude-sonnet-5-5":  {Input: 2, Cached: 0.10, Output: 10, Write: 2.5},
+		"claude-opus-5-5":    {Input: 4, Cached: 0.20, Output: 20, Write: 5},
+		"claude-fable-5-1":   {Input: 10, Cached: 0.25, Output: 50, Write: 12.5},
+		"mistral-5-flash":    {Input: 0.21, Cached: 0.025, Output: 0.60}, // setup's mistral default; no cache-write surcharge
+		"mistral-5-0-flash":  {Input: 0.21, Cached: 0.025, Output: 0.60},
+		"mistral-5-nano":     {Input: 0.105, Cached: 0.0125, Output: 0.30},
+		"mistral-5-0-nano":   {Input: 0.105, Cached: 0.0125, Output: 0.30},
+		"mistral-small-2603": {Input: 0.15, Cached: 0.015, Output: 0.60},
 	} {
 		want.Currency = "USD"
 		if got := PricesFor(model, 0, 0, 0, "USD"); got != want {
@@ -110,6 +115,13 @@ func TestPricesAndCost(t *testing.T) {
 	// 1M fresh input at the 0.125 write price + 1M output on setup's openai default.
 	if got := PricesFor("gpt-6-luna", 0, 0, 0, "USD").Cost(1_000_000, 0, 1_000_000, 0); got < 0.6249 || got > 0.6251 {
 		t.Errorf("gpt-6-luna cost %v", got)
+	}
+	// 1M fresh + 1M cached input, 0.5M output and 0.5M thinking tokens: thinking is billed as output.
+	if got := PricesFor("mistral-5-flash", 0, 0, 0, "USD").Cost(2_000_000, 1_000_000, 500_000, 500_000); got < 0.8349 || got > 0.8351 {
+		t.Errorf("mistral-5-flash cost %v", got)
+	}
+	if PricesFor("mistral-5-flash-latest", 0, 0, 0, "USD").Known() {
+		t.Error("an alias backsight does not list got a price")
 	}
 	if PricesFor("some-local-model", 0, 0, 0, "USD").Known() {
 		t.Error("an unknown model has no price")

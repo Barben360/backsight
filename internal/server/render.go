@@ -190,6 +190,19 @@ func hindsightEnv(env *envFile, cfg config.Config, sec config.Secrets, host, dsn
 	if cfg.LLM.BaseURL != "" {
 		env.quoted("HINDSIGHT_API_LLM_BASE_URL", cfg.LLM.BaseURL)
 	}
+	if config.IsMistral5Model(cfg.LLM.Model) {
+		// Mistral 5 rejects numeric temperatures. These are the complete
+		// global and per-operation settings in Hindsight v1.3.1's .env.example.
+		env.plain("HINDSIGHT_API_LLM_TEMPERATURE", "none")
+		env.plain("HINDSIGHT_API_LLM_TEMPERATURE_VERIFICATION", "none")
+		env.plain("HINDSIGHT_API_LLM_TEMPERATURE_RETAIN", "none")
+		env.plain("HINDSIGHT_API_LLM_TEMPERATURE_REFLECT", "none")
+		env.plain("HINDSIGHT_API_LLM_TEMPERATURE_CONSOLIDATION", "none")
+		env.plain("HINDSIGHT_API_LLM_TEMPERATURE_MENTAL_MODEL_REFRESH", "none")
+		if cfg.LLM.ReasoningEffort != "" {
+			env.plain("HINDSIGHT_API_LLM_REASONING_EFFORT", cfg.LLM.ReasoningEffort)
+		}
+	}
 	env.plain("HINDSIGHT_API_LLM_TIMEOUT", "300")
 	env.comment("Facts, observations and reflect answers always in English, whatever language you write in: English facts are recalled better.")
 	env.plain("HINDSIGHT_API_LLM_OUTPUT_LANGUAGE", "English")
@@ -371,7 +384,7 @@ func differs(path string, want []byte) (bool, error) {
 // Redact replaces every known secret value in text, for error messages that
 // quote Docker or provider output.
 func Redact(text string, sec config.Secrets) string {
-	return redact.Values(text, []string{sec.APIKey, sec.UIKey, sec.DBPassword, sec.LLMAPIKey, sec.BackupIdentity})
+	return redact.Values(text, sec.RedactValues())
 }
 
 // ImageFor is the Hindsight image the install runs: the pinned one, or the

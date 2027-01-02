@@ -205,7 +205,7 @@ func (h *hookEnv) sessionStart() []byte {
 		banner += "\n" + instructions.QuarantineLine(len(held))
 	}
 	if h.firstSession() {
-		banner = instructions.FirstSessionNoticeFor(h.adapter.ID(), h.cfg.Server.URL, h.cfg.LLM.Provider) + "\n" + banner
+		banner = instructions.FirstSessionNoticeFor(h.adapter.ID(), h.cfg.Server.URL, h.cfg.LLM.DisplayProvider()) + "\n" + banner
 	}
 	text, items, source := b.text, b.items, b.source
 	ids := make([]string, 0, len(items))

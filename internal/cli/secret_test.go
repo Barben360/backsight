@@ -8,7 +8,10 @@ import (
 	"testing"
 
 	"github.com/Barben360/backsight/internal/config"
+	consentpkg "github.com/Barben360/backsight/internal/consent"
 	"github.com/Barben360/backsight/internal/output"
+	"github.com/Barben360/backsight/internal/setup"
+	"github.com/Barben360/backsight/internal/state"
 )
 
 func withStdin(t *testing.T, content string) {
@@ -131,6 +134,74 @@ func TestSecretListNeverShowsValues(t *testing.T) {
 	}
 }
 
+func TestSecretListExposesOnlyTheCurrentPreviewScope(t *testing.T) {
+	home := isolate(t)
+	d := pathsOf(home)
+	writeConfig := func(model string) {
+		t.Helper()
+		raw := "[server]\nurl = \"http://127.0.0.1:18888\"\nui_port = 19999\n[llm]\nprovider = \"openai\"\nmodel = \"" + model + "\"\nbase_url = \"https://api.mistral.ai/v1\"\n"
+		if err := os.MkdirAll(filepath.Dir(d.ConfigFile()), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(d.ConfigFile(), []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeConfig("mistral-5-flash")
+	st := state.State{SchemaVersion: state.SchemaVersion}
+	hostID, err := st.EnsureConsentHostID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := state.Save(d.StateFile(), st); err != nil {
+		t.Fatal(err)
+	}
+	rec := &setup.Record{SchemaVersion: setup.RecordVersion, Finished: true, Answers: map[string]string{}, Steps: []setup.Step{}}
+	rec.ConfirmPreviewConsent(hostID, setup.NewPreviewScope("openai", "mistral-5-flash", "https://api.mistral.ai/v1", hostID, "", "epoch-1"))
+	if err := rec.Save(d.SetupFile()); err != nil {
+		t.Fatal(err)
+	}
+
+	read := func() (bool, bool, consentpkg.Record) {
+		t.Helper()
+		code, out, errOut := run(t, "secret", "list", "--json")
+		if code != output.OK {
+			t.Fatalf("exit %d\n%s%s", code, out, errOut)
+		}
+		var env struct {
+			Data []struct {
+				Name             string             `json:"name"`
+				PreviewRequired  bool               `json:"preview_required"`
+				PreviewConfirmed bool               `json:"preview_confirmed"`
+				PreviewScope     *consentpkg.Record `json:"preview_scope"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal([]byte(out), &env); err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range env.Data {
+			if entry.Name == "llm_api_key" {
+				if entry.PreviewScope == nil {
+					return entry.PreviewRequired, entry.PreviewConfirmed, consentpkg.Record{}
+				}
+				return entry.PreviewRequired, entry.PreviewConfirmed, *entry.PreviewScope
+			}
+		}
+		t.Fatal("secret list has no llm_api_key entry")
+		return false, false, consentpkg.Record{}
+	}
+	required, confirmed, scope := read()
+	if !required || !confirmed || scope.Model != "mistral-5-flash" || scope.ConsentEpoch != "epoch-1" || scope.Acknowledged {
+		t.Errorf("current acknowledged scope: required %v, confirmed %v, scope %+v", required, confirmed, scope)
+	}
+
+	writeConfig("mistral-5-nano")
+	required, confirmed, scope = read()
+	if !required || confirmed || scope.Model != "mistral-5-nano" || scope.ConsentEpoch != "epoch-1" {
+		t.Errorf("a hand-edited model did not invalidate the probe: required %v, confirmed %v, scope %+v", required, confirmed, scope)
+	}
+}
+
 // A keyless provider does not require an LLM key.
 func TestSecretListFollowsTheProvider(t *testing.T) {
 	home := isolate(t)
@@ -171,4 +242,120 @@ func TestSecretSetRefusesTheBackupIdentity(t *testing.T) {
 			t.Errorf("%v: secrets.toml changed: %q", args, raw)
 		}
 	}
+}
+
+func TestSecretSetCreatesOnlyACurrentScopeRecord(t *testing.T) {
+	home, f := setupMachine(t)
+	cfg := pathsOf(home).ConfigFile()
+	if err := os.MkdirAll(filepath.Dir(cfg), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	rawConfig := []byte("schema_version = 1\n[server]\nurl = \"http://127.0.0.1:18888\"\nui_port = 19999\n[llm]\nprovider = \"openai\"\nmodel = \"mistral-small-2603\"\nbase_url = \"https://api.mistral.ai/v1\"\n")
+	if err := os.WriteFile(cfg, rawConfig, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	withStdin(t, "fake-scope-key\n")
+	code, out, errOut := run(t, "secret", "set", "llm_api_key")
+	if code != output.OK {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+	rec, err := setup.Load(pathsOf(home).SetupFile())
+	if err != nil || rec == nil {
+		t.Fatalf("setup record: %+v %v", rec, err)
+	}
+	if !rec.Finished || len(rec.Answers) != 0 || len(rec.Steps) != 0 || !rec.Undo.Empty() || rec.Undo.CreatedConfig || len(rec.Undo.Retention) != 0 {
+		t.Errorf("secret set created setup work: %+v", rec)
+	}
+	if !rec.LLMKeyConfirmed("mistral", "https://api.mistral.ai/v1") || rec.LLMKeyConfirmed("openai", "https://api.mistral.ai/v1") {
+		t.Errorf("wrong key scope: %+v", rec.LLMKey)
+	}
+	rawRecord, _ := os.ReadFile(pathsOf(home).SetupFile())
+	if strings.Contains(out+errOut+string(rawRecord), "fake-scope-key") {
+		t.Error("the key or a key fingerprint reached output or setup.json")
+	}
+
+	f.calls = nil
+	code, out, errOut = run(t, "setup", "--resume", "--non-interactive", "--json")
+	if code != output.Usage || !strings.Contains(out+errOut, "no setup run") || len(f.calls) != 0 {
+		t.Errorf("the scope record became resumable: exit %d calls %v\n%s%s", code, f.calls, out, errOut)
+	}
+	code, out, errOut = run(t, "setup", "--undo", "--json")
+	if code != output.OK || !strings.Contains(out+errOut, "setup changed nothing") {
+		t.Errorf("the scope record became undoable: exit %d\n%s%s", code, out, errOut)
+	}
+}
+
+func TestSecretSetConfirmsScopeOnAnExistingRun(t *testing.T) {
+	home, _ := setupMachine(t)
+	rec := &setup.Record{SchemaVersion: setup.RecordVersion, Run: "existing-run", Answers: map[string]string{"provider": "openai"},
+		Steps: []setup.Step{{Name: "config", Status: "done"}}, Undo: setup.Undo{CreatedConfig: true}}
+	rec.ConfirmLLMKey("openai", "")
+	if err := rec.Save(pathsOf(home).SetupFile()); err != nil {
+		t.Fatal(err)
+	}
+	cfg := pathsOf(home).ConfigFile()
+	if err := os.MkdirAll(filepath.Dir(cfg), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfg, []byte("schema_version = 1\n[server]\nurl = \"http://127.0.0.1:18888\"\nui_port = 19999\n[llm]\nprovider = \"openai\"\nmodel = \"mistral-small-2603\"\nbase_url = \"https://api.mistral.ai/v1\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	withStdin(t, "fake-replacement-key\n")
+	code, out, errOut := run(t, "secret", "set", "llm_api_key", "--json")
+	if code != output.OK || !strings.Contains(out, setupResume) {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+	got, err := setup.Load(pathsOf(home).SetupFile())
+	if err != nil || got == nil {
+		t.Fatalf("setup record: %+v %v", got, err)
+	}
+	if got.Run != "existing-run" || got.Answers["provider"] != "openai" || len(got.Steps) != 1 || !got.Undo.CreatedConfig || got.Finished {
+		t.Errorf("secret set replaced the existing run: %+v", got)
+	}
+	if !got.LLMKeyConfirmed("mistral", "https://api.mistral.ai/v1") || got.LLMKeyConfirmed("openai", "") {
+		t.Errorf("the changed scope was not reconfirmed: %+v", got.LLMKey)
+	}
+	if strings.Contains(out+errOut, "fake-replacement-key") {
+		t.Error("the replacement key reached output")
+	}
+}
+
+func TestSecretSetScopeList(t *testing.T) {
+	home, _ := setupMachine(t)
+	withLLMKey(t, home)
+	cfg := pathsOf(home).ConfigFile()
+	if err := os.MkdirAll(filepath.Dir(cfg), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfg, []byte("schema_version = 1\n[server]\nurl = \"http://127.0.0.1:18888\"\nui_port = 19999\n[llm]\nprovider = \"openai\"\nmodel = \"mistral-small-2603\"\nbase_url = \"https://api.mistral.ai/v1\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec := &setup.Record{SchemaVersion: setup.RecordVersion, Finished: true, Answers: map[string]string{}, Steps: []setup.Step{}}
+	rec.ConfirmLLMKey("mistral", "https://api.mistral.ai/v1")
+	if err := rec.Save(pathsOf(home).SetupFile()); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := run(t, "secret", "list", "--json")
+	if code != output.OK {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+	var envelope struct {
+		Data []secretState `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(out), &envelope); err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range envelope.Data {
+		if state.Name != "llm_api_key" {
+			continue
+		}
+		if !state.ScopeRecorded || !state.ScopeConfirmed || state.ScopeSHA256 != setup.LLMKeyScope("mistral", "https://api.mistral.ai/v1") || state.CurrentAnswerID != "mistral" {
+			t.Errorf("scope probe = %+v", state)
+		}
+		if strings.Contains(out+errOut, "fakellmkey") {
+			t.Error("the scope probe exposed the key")
+		}
+		return
+	}
+	t.Fatal("secret list has no llm_api_key entry")
 }

@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Barben360/backsight/internal/config"
+	"github.com/Barben360/backsight/internal/consent"
 	"github.com/Barben360/backsight/internal/fsutil"
 	"github.com/Barben360/backsight/internal/hindsight"
 	"github.com/Barben360/backsight/internal/paths"
@@ -81,6 +83,17 @@ type Flusher struct {
 	// server answers at the joined address (Reconcile): nothing is sent
 	// until a later run reconciles (decisions 0044, 0073).
 	Hold string
+	// LLM is the complete native scope checked against active host consent
+	// before every flush or reconcile.
+	LLM config.LLM
+	// Remote: this PC is a client, and LLM its host's.
+	Remote bool
+	// PreviewModel is the configured Mistral 5 model, when any. A reconcile
+	// that found lost work proceeds only with this manual operation's exact
+	// acknowledged PreviewScope; scheduled flushers have neither allowance.
+	PreviewModel string
+	AllowPreview bool
+	PreviewScope *consent.Record
 	// Folds: the folds recorded on the server (FoldsDocument), which a
 	// re-attribution never undoes and a re-send never goes against. Never
 	// where a flush sends.

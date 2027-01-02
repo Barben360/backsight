@@ -17,9 +17,14 @@ func ptr(v float64) *float64 { return &v }
 func perToken(perMillion float64) *float64 { return ptr(perMillion / 1e6) }
 
 var table = map[string]retain.Prices{
-	"claude-sonnet-5-5": {Input: 2, Write: 2.5, Cached: 0.10, Output: 10},
-	"deepseek-flash":    {Input: 0.30, Cached: 0.006, Output: 1.20},
-	"gpt-6-luna":        {Input: 0.10, Cached: 0.01, Output: 0.50},
+	"claude-sonnet-5-5":  {Input: 2, Write: 2.5, Cached: 0.10, Output: 10},
+	"deepseek-flash":     {Input: 0.30, Cached: 0.006, Output: 1.20},
+	"gpt-6-luna":         {Input: 0.10, Cached: 0.01, Output: 0.50},
+	"mistral-5-flash":    {Input: 0.21, Cached: 0.025, Output: 0.60},
+	"mistral-5-0-flash":  {Input: 0.21, Cached: 0.025, Output: 0.60},
+	"mistral-5-nano":     {Input: 0.105, Cached: 0.0125, Output: 0.30},
+	"mistral-5-0-nano":   {Input: 0.105, Cached: 0.0125, Output: 0.30},
+	"mistral-small-2603": {Input: 0.15, Cached: 0.015, Output: 0.60},
 }
 
 func matching() map[string]entry {
@@ -27,6 +32,11 @@ func matching() map[string]entry {
 		"anthropic/claude-sonnet-5-5": {Input: perToken(2), Output: perToken(10), Cached: perToken(0.10), Write: perToken(2.5)},
 		"deepseek/deepseek-flash":     {Input: perToken(0.30), Output: perToken(1.20), Cached: perToken(0.006), Write: ptr(0)}, // LiteLLM lists 0 for no write price
 		"gpt-6-luna":                  {Input: perToken(0.10), Output: perToken(0.50), Cached: perToken(0.01), Write: perToken(0.10)},
+		"mistral/mistral-5-flash":     {Input: perToken(0.21), Output: perToken(0.60), Cached: perToken(0.025), Write: ptr(0)},
+		"mistral/mistral-5-0-flash":   {Input: perToken(0.21), Output: perToken(0.60), Cached: perToken(0.025), Write: ptr(0)},
+		"mistral/mistral-5-nano":      {Input: perToken(0.105), Output: perToken(0.30), Cached: perToken(0.0125), Write: ptr(0)},
+		"mistral/mistral-5-0-nano":    {Input: perToken(0.105), Output: perToken(0.30), Cached: perToken(0.0125), Write: ptr(0)},
+		"mistral/mistral-small-2603":  {Input: perToken(0.15), Output: perToken(0.60), Cached: perToken(0.015), Write: ptr(0)},
 	}
 }
 
@@ -179,7 +189,7 @@ func TestRunExitStatus(t *testing.T) {
 		{"matching", writeList(t, matching()), 0, "lists every model"},
 		{"a changed price", writeList(t, changed), 1, "| `gpt-6-luna` | output | 0.5 | 0.6 |"},
 		{"a model no longer listed", writeList(t, oneMissing), 1, "`gpt-6-luna`"},
-		{"most models missing", writeList(t, mostMissing), 2, "only 1 of the table's 3 models"},
+		{"most models missing", writeList(t, mostMissing), 2, "only 1 of the table's 8 models"},
 		{"not JSON", garbage, 2, "not LiteLLM's price list"},
 		{"no file", filepath.Join(t.TempDir(), "none.json"), 2, "pricedrift:"},
 	} {
@@ -212,5 +222,22 @@ func TestRunHalfMissingIsADifference(t *testing.T) {
 		if got := run(writeList(t, list), four, &out, &errw); got != c.want {
 			t.Errorf("%d of 4 listed: exit %d, want %d (err %q)", len(c.listed), got, c.want, errw.String())
 		}
+	}
+}
+
+// The binary's own Mistral rows match the fixture, so a drift on any of them
+// is a diff and none is reported missing.
+func TestMistralTableRowsMatchThePublicList(t *testing.T) {
+	rows := map[string]retain.Prices{}
+	for m, p := range retain.TablePrices() {
+		if strings.HasPrefix(m, "mistral-") {
+			rows[m] = p
+		}
+	}
+	if len(rows) != 5 {
+		t.Fatalf("%d Mistral rows, want 5: %v", len(rows), rows)
+	}
+	if diffs, missing := compare(rows, matching()); len(diffs) != 0 || len(missing) != 0 {
+		t.Errorf("diffs %+v, missing %v", diffs, missing)
 	}
 }

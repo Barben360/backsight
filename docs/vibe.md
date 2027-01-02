@@ -34,6 +34,8 @@ The plugin comes from the same source as the Claude Code plugin and Codex's, so 
 - What backsight itself needs: Linux, macOS or Windows 11 x86_64 ([Windows](#windows) requires Git Bash for Vibe), and an LLM provider for the server ([install](install.md#requirements)). Claude Code and Codex are not needed for Vibe alone.
 - No MCP server of yours whose name normalizes to `backsight` in Vibe ([the memory server's name](#the-memory-servers-name)).
 
+**Mistral Vibe authentication is not a Mistral extraction API key.** A Vibe subscription or client sign-in does not provide `llm_api_key`, and setup never fills it from Vibe. Choosing setup's `mistral` provider requires a separate [Mistral API key](https://docs.mistral.ai/getting-started/quickstarts/studio/activate-and-generate-api-key); Small 4 is the GA model in this lane. See [install](install.md#requirements) and [configuration](configuration.md#llm-the-model-that-extracts-memories).
+
 ## Install
 
 `backsight setup` looks for Vibe in its home: `--vibe-home <dir>` when given, else the home recorded at install, else `$VIBE_HOME` when set, else `~/.vibe`. When it finds a working `vibe` there, it asks which tools to wire (question `tools`): `claude-code`, `codex`, `vibe`, comma-separated for several. The default is every tool found. The question is asked when Codex or Vibe is found; with neither, setup asks nothing new and wires the tools it finds as before.

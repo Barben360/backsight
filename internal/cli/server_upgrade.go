@@ -83,6 +83,9 @@ func runServerUpgrade(ctx context.Context, res *serverUpgradeResult, plan, allow
 	if err != nil {
 		return err
 	}
+	if err := requireConsentState(d, cfg, sec); err != nil {
+		return err
+	}
 	rt := ownGroupRuntime(cfg)
 	res.Runtime, res.Target = rt.Kind(), rt.Version()
 	if res.Current, err = rt.Deployed(); err != nil {

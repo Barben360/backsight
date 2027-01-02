@@ -335,6 +335,9 @@ type LLM struct {
 	Provider string `toml:"provider" json:"provider"`
 	Model    string `toml:"model" json:"model"`
 	BaseURL  string `toml:"base_url" json:"base_url"`
+	// ReasoningEffort is explicit only for the recognized Mistral 5 models.
+	// Empty omits the native setting and lets the server use its default.
+	ReasoningEffort string `toml:"reasoning_effort,omitempty" json:"reasoning_effort,omitempty"`
 	// Prices per million tokens; 0 uses the binary's table (decision 0051).
 	PriceInput  float64 `toml:"price_input" json:"price_input"`
 	PriceCached float64 `toml:"price_cached" json:"price_cached"`
@@ -706,6 +709,9 @@ func (c Config) ValidateOn(goos, goarch string) error {
 	}
 	if c.LLM.Provider == "" {
 		bad("llm.provider", "must not be empty")
+	}
+	if err := ValidMistralReasoningEffort(c.LLM.Model, c.LLM.ReasoningEffort); err != nil {
+		bad("llm.reasoning_effort", "%v", err)
 	}
 	for key, v := range map[string]float64{"llm.price_input": c.LLM.PriceInput, "llm.price_cached": c.LLM.PriceCached, "llm.price_output": c.LLM.PriceOutput} {
 		if v < 0 || math.IsNaN(v) || math.IsInf(v, 0) {

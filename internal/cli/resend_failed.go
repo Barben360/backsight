@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	consentpkg "github.com/Barben360/backsight/internal/consent"
 	"github.com/Barben360/backsight/internal/output"
 	"github.com/Barben360/backsight/internal/paths"
 	"github.com/Barben360/backsight/internal/project"
@@ -50,6 +51,7 @@ type resendFailedFlags struct {
 	all               bool     // with releaseHeld: every session held
 	under             []string // with releaseHeld: the held turns of these directories alone
 	allowSubscription bool
+	allowPreview      bool
 	answers           []string
 }
 
@@ -75,6 +77,9 @@ func (f resendFailedFlags) resume() string {
 	}
 	if f.allowSubscription {
 		cmd += " --allow-subscription"
+	}
+	if f.allowPreview {
+		cmd += " --allow-preview"
 	}
 	for _, a := range f.answers {
 		cmd += " --answer " + resumeWord(a)
@@ -150,6 +155,7 @@ directory or under it; --plan lists the sessions and turns that would go.`,
 	cmd.Flags().StringArrayVar(&f.under, "dir", nil, "with --release-held: only the held turns that ran in this directory or under it (an absolute path; repeatable)")
 	cmd.Flags().StringArrayVar(&f.answers, "answer", nil, "answer a question: resend=yes|no, backup=done (a remote server, backed up on its host)")
 	cmd.Flags().BoolVar(&f.allowSubscription, "allow-subscription", false, "with the claude-code provider, let the extraction run on your Claude subscription")
+	cmd.Flags().BoolVar(&f.allowPreview, "allow-preview", false, "with a Mistral Public Preview model, let these re-sends run on the current acknowledged scope")
 	return cmd
 }
 
@@ -217,7 +223,14 @@ func runResendFailed(ctx context.Context, f resendFailedFlags) (resendFailedResu
 		return res, err
 	}
 	sendsConfigLoaded()
-	fl, err := newFlusher(d, home, cfg, sec, generation, false)
+	var previewScope *consentpkg.Record
+	if !f.plan && !f.dismiss && !f.forgetProject && answers["resend"] != "no" {
+		previewScope, err = requirePreviewBulk(d, cfg, f.allowPreview, f.resume())
+		if err != nil {
+			return res, err
+		}
+	}
+	fl, err := newFlusher(d, home, cfg, sec, generation, false, previewScope)
 	if err != nil {
 		return res, err
 	}

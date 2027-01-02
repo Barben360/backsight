@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Barben360/backsight/internal/config"
+	"github.com/Barben360/backsight/internal/consentgate"
 	"github.com/Barben360/backsight/internal/fsutil"
 	"github.com/Barben360/backsight/internal/hindsight"
 	"github.com/Barben360/backsight/internal/state"
@@ -151,6 +153,14 @@ const epochSkew = time.Hour
 // First of all, the server must be the one this client joined
 // (checkServer): another one holds every send, with nothing reconciled.
 func (f *Flusher) Reconcile(ctx context.Context) (Reconciled, error) {
+	if err := PendingRotationHold(f.Dirs); err != nil {
+		f.Hold = err.Error()
+		return Reconciled{}, err
+	}
+	if err := consentgate.Check(f.Dirs, f.LLM, f.Remote); err != nil {
+		f.Hold = err.Error()
+		return Reconciled{}, err
+	}
 	if err := f.checkServer(ctx); err != nil {
 		f.Hold = err.Error()
 		return Reconciled{}, err
@@ -347,6 +357,12 @@ func (f *Flusher) recordRestoredAt(st state.State, ep Epoch) error {
 // error: while one exists nothing is sent, whatever the maintenance lock
 // says (its owner may be a restore or an update killed half way).
 func (f *Flusher) restoreHold() error {
+	if err := PendingRotationHold(f.Dirs); err != nil {
+		return err
+	}
+	if err := consentgate.Check(f.Dirs, f.LLM, f.Remote); err != nil {
+		return err
+	}
 	switch {
 	case state.RestoreIncomplete(f.Dirs):
 		return errors.New("a restore is in progress or did not finish (" + f.Dirs.RestoreMarker() + "): run backsight doctor")
@@ -463,6 +479,13 @@ func (f *Flusher) dropSession(ctx context.Context, sid string, cur Cursor, queue
 	}
 	if !lostAny {
 		return false, nil, nil // the server holds every record this session sent
+	}
+	// Only now, when loss is known, does Preview approval matter: a no-loss
+	// reconcile stays ungated. Hold before any dropped mark, index, queue,
+	// report or cursor write; a manual command carries the exact scope.
+	if config.IsMistral5Model(f.PreviewModel) && (!f.AllowPreview || f.PreviewScope == nil ||
+		!f.PreviewScope.Acknowledged || f.PreviewScope.Model != f.PreviewModel) {
+		return false, nil, fmt.Errorf("restore lost work on a Mistral Public Preview model; run backsight retain flush --session %s --allow-preview to approve the reconcile and resend", sid)
 	}
 	early := !pos.found && len(recs) > 0 && !f.RetainSince.IsZero() && recs[0].Timestamp.Before(f.RetainSince)
 	mark.PastSince = early && !queued // resent by live retain, past retain_since

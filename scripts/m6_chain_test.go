@@ -110,7 +110,7 @@ func TestM6ChainRunsTheDedupAndRotationProofs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("M6_DRY=1: %v", err)
 	}
-	want := "two-clients codex-claude dedup-copied dedup-concurrent dedup-split key-rotation"
+	want := "scrub two-clients codex-claude dedup-copied dedup-concurrent dedup-split key-rotation preview-consent"
 	if got := strings.Join(strings.Fields(string(out)), " "); got != want {
 		t.Errorf("checks listed: %q, want %q", got, want)
 	}
