@@ -69,6 +69,7 @@ func TestMistralDoctorAcceptsRenderedDockerAndNativeEnvironments(t *testing.T) {
 			composeDir := putMistralConfig(t, f, tc.runtime, "mistral-5-flash", tc.effort)
 			envFile := filepath.Join(composeDir, ".env")
 			if tc.runtime == "native" {
+				testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 				envFile = filepath.Join(composeDir, "native", "server.env")
 			}
 			put(t, envFile, testMistralEnv(tc.effort), 0o600)
@@ -90,6 +91,7 @@ func TestMistralDoctorNamesGeneratedEnvironmentConflicts(t *testing.T) {
 			composeDir := putMistralConfig(t, f, runtime, "mistral-5-flash", "")
 			envFile := filepath.Join(composeDir, ".env")
 			if runtime == "native" {
+				testtool.SkipMacOS(t, "the native runtime is refused there (config.NativeRefusal)")
 				envFile = filepath.Join(composeDir, "native", "server.env")
 			}
 			raw := strings.Replace(testMistralEnv(""), "HINDSIGHT_API_LLM_TEMPERATURE_RETAIN=none", "HINDSIGHT_API_LLM_TEMPERATURE_RETAIN=0.1", 1) +

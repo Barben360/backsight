@@ -1,7 +1,7 @@
 # 0106 — Mistral API key: a first-class extraction provider, with versioned Preview consent
 
 - **Date**: 2027-01-01
-- **Status**: proposed (the author approved the design on 2027-01-01; acceptance of this decision through pull-request review is pending)
+- **Status**: accepted (the author approved the design on 2027-01-01 and asked for the merge and the release on 2027-01-02)
 - **Decided by**: the author chose the native OpenAI-compatible route, Mistral 5 Flash as the final default and remote consent now; the agent settled the implementation interfaces in the three linked plans, open to veto
 - **Issue**: https://github.com/Barben360/backsight/issues/520
 - **Design and plans**: `docs/superpowers/specs/2027-01-01-mistral-api-provider-design.md`; `docs/superpowers/plans/2027-01-01-mistral-provider-core.md`, `2027-01-01-mistral5-local.md`, `2027-01-01-mistral5-remote-consent.md`
@@ -140,7 +140,9 @@ Differences from the text above, and what it left open:
 - **Refused before any call (D5, D7).** A `bst1` token that carries consent, a `bst2` one without it, a Mistral 5 model without consent, a consent kind or model this version does not know, and connect on a PC whose own server has an unfinished rotation.
 - **SSH (D7).** This PC's acknowledgment is asked before the host changes, even when the host already accepted, unless this PC's record has the host's epoch.
 - **The other PCs are announced.** setup and `server install` on an exposed server say that every other PC must join again; `server token` says what a `bst2` token needs.
-- **Not proven yet.** The real-key proofs (Docker and native) need the author. The automated chain runs the real server with its mock LLM under the Mistral 5 names.
+- **Proven with a real key (2027-01-02, Linux, throwaway installs on `mistral-5-flash`).** Docker, with one remote client, and native: the provider check passes; a two-idea note gives two facts of the same document and two observations; the exact marker finds the first and a query on the second finds it; stats price the tokens ($0.0049 for 17,297 on Docker). Setup without `ack_preview` exits 10 and writes no config; connect refused twice changes no file, then joins with a `bst2` token. The environment holds the six `none` temperatures and no effort line.
+- **Checked the same day on Mistral's pages**: the prices, the Public Preview status and the terms (effective 2026-09-25) are the ones above.
+- **Not proven with a real key**: Windows native, Nano and Small 4. CI covers them with fakes, and the two-PC chain runs the real server with its mock LLM under the Mistral 5 names.
 
 From the review of the whole branch:
 
